@@ -14,7 +14,7 @@
         "Security"
       ],
       "updatedAt": "2026-11-12",
-      "sourceCommit": "working-tree",
+      "sourceCommit": "5f56f97",
       "sourcePath": "docs/GROK_BOT_ARCHITECTURE_REVIEW.md",
       "readingMinutes": 14,
       "sections": [

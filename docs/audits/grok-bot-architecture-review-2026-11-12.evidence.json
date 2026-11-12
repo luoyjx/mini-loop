@@ -414,6 +414,23 @@
           "stop_reason": null,
           "sampling_interval_seconds": 0.5,
           "log": "/tmp/mini-loop-grok-review-2026-11-12/architecture-preview.log"
+        },
+        "research-site-final": {
+          "command": [
+            "npm",
+            "test"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop/research-site",
+          "exit_code": 0,
+          "duration_seconds": 4.209,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 818.14,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/research-site-final.log"
         }
       }
     },
@@ -422,13 +439,16 @@
       "Go test/vet: no Go implementation changes",
       "verify_invariants/verify_scans/verify_guards: no package, scanner or guard changes",
       "Grok execution and live provider/external tool calls: not performed"
-    ]
+    ],
+    "post_report_commit": "5f56f97",
+    "post_commit_index_delta": "Only new report sourceCommit changed from working-tree to 5f56f97; full npm test rerun passed."
   },
   "retained_files_sha256": {
     "archify-delivery.json": "fe9ea63a8e4a0f8e3276fe1308c6b95b1b13d934e8c6848ab9df2c1a350ad746",
     "canonical-preview.png": "bdde6243135886395b878f902b412f655ed7a4d133e62135fc58614ca5e237c0",
     "focused-python.log.json": "79a1d59f4d5acf48bcde547500445e5c4292429d657283a98b295479bd552cc4",
     "research-install.log.json": "a26b66602e151d0f6c3d0c8e1e35b53c902d6d9a91dd4f16cc3d650385cb5269",
+    "research-site-final.log.json": "ff396d8d1f0c1fdedef64c2a830d869befc8916b23de92bb9e9e8be996fe85a9",
     "research-site-initial.log.json": "41892ecc669447ac51bcc871d71e44ae18de174a4b221ae044073c109d070e77",
     "research-site.log.json": "607668babed312a5265bc59a214c61a76512736ca5497a9a8adb50408166ce4a"
   }
