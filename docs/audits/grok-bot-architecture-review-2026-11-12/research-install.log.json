@@ -1,0 +1,5 @@
+{
+  "encoding": "utf-8",
+  "decoded_sha256": "b1dd75a3344feee2604a805a314ffe991a7dcb90fadf3eb16731f4c7f2704d5b",
+  "text": "(node:27377) [DEP0174] DeprecationWarning: Calling promisify on a function that returns a Promise is likely a mistake.\n(Use `node --trace-deprecation ...` to show where the warning was created)\nnpm WARN EBADENGINE Unsupported engine {\nnpm WARN EBADENGINE   package: '@openai/sites-vite-plugin@0.1.0',\nnpm WARN EBADENGINE   required: { node: '>=22.13.0' },\nnpm WARN EBADENGINE   current: { node: 'v22.12.0', npm: '7.0.15' }\nnpm WARN EBADENGINE }\nnpm WARN EBADENGINE Unsupported engine {\nnpm WARN EBADENGINE   package: 'eslint-visitor-keys@5.0.1',\nnpm WARN EBADENGINE   required: { node: '^20.19.0 || ^22.13.0 || >=24' },\nnpm WARN EBADENGINE   current: { node: 'v22.12.0', npm: '7.0.15' }\nnpm WARN EBADENGINE }\n\nadded 588 packages in 36s\n"
+}

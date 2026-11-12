@@ -271,7 +271,13 @@ separate:
 
 ## Architecture
 
-Architecture review: **2026-11-11**, baseline `16ee882`.
+Architecture review: **2026-11-12**, baseline `99c5721`.
+The [Grok Bot architecture comparison](docs/GROK_BOT_ARCHITECTURE_REVIEW.md)
+records eight scoped runtime/harness improvements, including compaction retention,
+durable approval semantics, execution environments and provider contracts. This
+is a documentation-only review: topology, authority, persistence and defaults
+remain unchanged. Its [marked review image](docs/audits/grok-bot-architecture-review-2026-11-12.png)
+shows proposed work, not delivered runtime capabilities.
 The [Agent Server production execution plan](docs/AGENT_SERVER_PRODUCTION_EXECUTION_PLAN.md)
 now records the P1.4 live-provider harness ready but its real execution unauthorized, plus the passed P1.5 controlled-fault and P1.6 protocol-boundary run. The controlled research/artifact pilot keeps Temporal
 as its only scheduling authority, while the [current Task protocol](deepagents-server/docs/CURRENT_TASK_PROTOCOL.md)

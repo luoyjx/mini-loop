@@ -1,0 +1,5 @@
+{
+  "encoding": "utf-8",
+  "decoded_sha256": "401d47fe3d32b590cbc98b45ebc18c5659b069aa9791826b0c79eae6c14a34eb",
+  "text": ".....................................................                    [100%]\n=============================== warnings summary ===============================\npython/tests/test_event_stream.py::test_the_observe_stream_delivers_incrementally\n  /Users/yanjixiong/github/mini-loop/.venv/lib/python3.11/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions\n    warnings.warn(  # deprecated in 14.0 - 2024-11-09\n\npython/tests/test_event_stream.py::test_the_observe_stream_delivers_incrementally\n  /Users/yanjixiong/github/mini-loop/.venv/lib/python3.11/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated\n    from websockets.server import WebSocketServerProtocol\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n53 passed, 2 warnings in 2.55s\n"
+}

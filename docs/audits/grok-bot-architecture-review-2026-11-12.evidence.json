@@ -1,0 +1,435 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-12",
+  "kind": "documentation_only_static_architecture_comparison",
+  "mini_loop_baseline": "99c5721f5dc28a6b44d3c2dbe349989fe974021b",
+  "runtime_changed": false,
+  "grok_archive": {
+    "name": "grok-bot-0.18-reconstructed-main.zip",
+    "sha256": "1ca6144f71973056e83deb5b65f18a8ff01fb646359c4c9c9b2e59dd9b9234df",
+    "zip_comment": "a9f633e09d49a85829b8236331b9e21f7e612634",
+    "comment_is_remote_verified_commit": false
+  },
+  "grok_files": [
+    {
+      "path": "README.md",
+      "sha256": "81a8c2c4f9718752f3f392c90029be8a296f1bb73d1552f27f961e17b658ca44"
+    },
+    {
+      "path": "PROVENANCE.md",
+      "sha256": "ce0f08a247393f6abf2658006aed123bf9ee48616db39ca3667647b68ee27232"
+    },
+    {
+      "path": "source/packages/agent/index.ts",
+      "sha256": "fa5733d648a9db5eff6a8589ca58e8898f832f8ca936d82b73bd2fe18daa8510"
+    },
+    {
+      "path": "source/host/runner/production-turn-agent-owner.ts",
+      "sha256": "111ffe79e588303cdbb490add721d10a92235960004ddf0701622c000c90bf3e"
+    },
+    {
+      "path": "source/host/runner/turn-agent-composition.ts",
+      "sha256": "c3ec08fcb9a73fc6100a2ac7c8a07ace0233fb74dc0eacd5069ffbeecae7fa67"
+    },
+    {
+      "path": "source/packages/agent-summarization/pipeline.ts",
+      "sha256": "ed2b96d334abd4f4436fb5d7d168e93106fc3d444aa660617161a78fe2fd43d8"
+    },
+    {
+      "path": "source/host/runner/subagent-runtime.ts",
+      "sha256": "6125663b5efe5ac2679350ab0594d378d5e1c34ba27846d714d0ae7bb3374336"
+    },
+    {
+      "path": "source/node-agent-coordinator/main.ts",
+      "sha256": "df0646e67a00d7cb7ee00c1e5e9c8014f42df6c3b65d710c7e273a6923cdf33b"
+    },
+    {
+      "path": "source/node-agent-coordinator/inference-router.ts",
+      "sha256": "f7eb9a0573ca082c67779af3d5b9c11381fc254d95ff5539a495ff5b46e39f2a"
+    },
+    {
+      "path": "source/node-agent-coordinator/routed-mcp-bridge.ts",
+      "sha256": "7a3aeec65b91f1809c656f8ff0f426dba67d16099b54a10fa4151912725cb97c"
+    },
+    {
+      "path": "source/host/extensions/inference/provider-session.ts",
+      "sha256": "040d95a139675288cac2a865b0c5ab7ed7bb8b9b2f5e1d730240665ccffd7323"
+    },
+    {
+      "path": "source/host/extensions/inference/codex-direct-responses.ts",
+      "sha256": "1b55a8a89448e9c062e56d0f09d9401d541d1d76f6a7efdb3a3f7079999b419e"
+    },
+    {
+      "path": "source/electron-main/box/local-docker-host-connector.ts",
+      "sha256": "55a45f084771f101fb8b035a3e01f265109e1842c27dc8b6f7f42edeb7e21e53"
+    },
+    {
+      "path": "source/host/local-exec/local-exec-provider.ts",
+      "sha256": "9453f79cd78c09d280ea817ac17c3c4f0369392343e9320c231cff6920046f16"
+    },
+    {
+      "path": "source/box-exec-daemon/main.ts",
+      "sha256": "b753ffabddee525deedadd70361e59d0f6f7e631854b86358463caa213a918fb"
+    },
+    {
+      "path": "scripts/clean-build.mjs",
+      "sha256": "3ff4707a17a2eda84e8d66d308fdc4035a374a4649a46a9df80c8d55df63b93a"
+    },
+    {
+      "path": "scripts/lib/clean-build.mjs",
+      "sha256": "75aa3811284927d75b8fad0d6adf88c530142433fdf6b0bc204cac4084470552"
+    }
+  ],
+  "local_sources": [
+    {
+      "path": "README.md",
+      "baseline_sha256": "05f610a4585b0f4c9cd4056df93566578d5501f48e9612491ba4b6b2e68350b9"
+    },
+    {
+      "path": "deepagents-server/README.md",
+      "baseline_sha256": "b77b98c794e5278e5877d44a5c14b3d84b49a2fb1c026b9a541b91f710533ef0"
+    },
+    {
+      "path": "deepagents-server/docs/TASK_ACCEPTANCE.md",
+      "baseline_sha256": "4d241cbee6a785d0edba0dd3eda3094df3f9375d422ba3fdaa9c26877c239a05"
+    },
+    {
+      "path": "go/assistant/outbox.go",
+      "baseline_sha256": "b2dc8af96094c121b69e5885a7f1bfea4c94471fadd8b3bcc6c9705c0cb7e5f5"
+    },
+    {
+      "path": "python/mini_loop/compaction.py",
+      "baseline_sha256": "07d1aa41f0c19bb1e2792e9fa791a8fd87d03a3f194ba79c8d181f21d5698cc2"
+    },
+    {
+      "path": "go/agent/compaction.go",
+      "baseline_sha256": "77d599558c04054d6c8c40f2466ab619b96f5c58be95069a8ba0a6d289bf130f"
+    },
+    {
+      "path": "python/tests/test_compaction_provenance.py",
+      "baseline_sha256": "6508b4b66697f402fed28b42657a901995bb41ee4bc13b1e5dec7812ddb12b6d"
+    },
+    {
+      "path": "python/tests/test_compaction_pairing.py",
+      "baseline_sha256": "78f41e0cec17698a79916e5c11fa1fcdcf064710cdf9261e344e6b409768f2bf"
+    },
+    {
+      "path": "python/tests/test_compaction_failure.py",
+      "baseline_sha256": "1a3878b5b4f9a3709bc43f314a8d475a379c01b92e721da43c6c7bb6f215dbfd"
+    },
+    {
+      "path": "python/mini_loop/actions.py",
+      "baseline_sha256": "88e79470f10061ed628966ea70417d67d28171ffefbd2c2e5d6bde0a35f746eb"
+    },
+    {
+      "path": "python/mini_loop/session.py",
+      "baseline_sha256": "99685f8645cee17e0bfe1c274f2ef34a91f1b8bce9980b5753a1635a4409f944"
+    },
+    {
+      "path": "go/agent/restore.go",
+      "baseline_sha256": "dde6b2fa8a19922d73be0721a0fa71b5c6e4a7dd2e2700ed26e61996a434e5ff"
+    },
+    {
+      "path": "python/tests/test_actions_durable.py",
+      "baseline_sha256": "eaaa3cc5e44a82d0a966a18ab9935abdf9bec2f17afc57c6ec9f353dca460a03"
+    },
+    {
+      "path": "python/tests/test_durable_approvals.py",
+      "baseline_sha256": "db008983c1ab91be2a806f98a24928f4811392582865358409f53006f3407329"
+    },
+    {
+      "path": "docs/AGENT_SERVER_PRODUCTION_EXECUTION_PLAN.md",
+      "baseline_sha256": "a2e9e7b20b43edc17a17078279e879fe34567a54d3cbafd39c524e989c3d7b5a"
+    },
+    {
+      "path": "python/mini_loop/sandbox.py",
+      "baseline_sha256": "d1b71fff2d04bfdeed5be600d8913fcc205a6f83de37fc98fce4eee299c0ecbe"
+    },
+    {
+      "path": "go/sandbox/sandbox.go",
+      "baseline_sha256": "b0a53f96c35faf9588865d92f3e38dc4a334261fb9b2c2179a99294fb69d403e"
+    },
+    {
+      "path": "deepagents-server/src/mini_loop_deepagents/task_server/runtime.py",
+      "baseline_sha256": "8c72dabb9ac8530b074b929aac5a82adc8907f3cf5abfdefedf3f117c82b1452"
+    },
+    {
+      "path": "python/mini_loop/manager.py",
+      "baseline_sha256": "453824566a6ab1d77892b0abe4ef7dcd3b41cde92b4669fb5d53c12d4cef0584"
+    },
+    {
+      "path": "python/mini_loop/subagents.py",
+      "baseline_sha256": "d4dd47a98fd5840e06c0da49b940db34b5ee8b671ccc214886fad3812034d102"
+    },
+    {
+      "path": "go/agent/concurrency.go",
+      "baseline_sha256": "beb803373abc98500d84b0b7fb5b1aadc44bafaebc200e45cc393438520d47fd"
+    },
+    {
+      "path": "deepagents-server/src/mini_loop_deepagents/task_server/worker.py",
+      "baseline_sha256": "d26ec95263b5a19bbc740bbdee7b0b3fa22e40ae3bb94ad7eff6e9ca778f9640"
+    },
+    {
+      "path": "python/mini_loop/providers.py",
+      "baseline_sha256": "19b2aaade7606e8ddea10dd2ce9b1ea274326937184d908c356353915a18d597"
+    },
+    {
+      "path": "go/provider/client.go",
+      "baseline_sha256": "1e8a7eaaf4a575ec8c3fbc12543d21a4c4e97ca709bfbe68fb4e5db272e93238"
+    },
+    {
+      "path": "python/mini_loop/agent.py",
+      "baseline_sha256": "c8e88035edc59d81812bc8b0d83e56519eb93427898d332d3cef4d2be66263b6"
+    },
+    {
+      "path": "go/agent/subagents.go",
+      "baseline_sha256": "50a4cddac16f689c2b8e85fba38ea58fc4b54587e871a4940f0d50f302650189"
+    },
+    {
+      "path": "python/mini_loop/server.py",
+      "baseline_sha256": "d24e4a5371b48b0ab95c9f0b6cdf39f121f5684507e40c9426f066d5034cc479"
+    },
+    {
+      "path": "go/agent/catchup.go",
+      "baseline_sha256": "dde27ca7ac3f1b35a3f45e7b79bfd5ab254f942f1fe47ce6f68651d0f1841185"
+    },
+    {
+      "path": "python/tests/test_event_stream.py",
+      "baseline_sha256": "6640e4b8d20663205f41047714bdf754fc60a5d25d87dfaf418aaa4983230827"
+    },
+    {
+      "path": "EXTENDING.md",
+      "baseline_sha256": "dfe382acad2a326bf3c84f7e7548a76fc5c42c876c50dcb2200da76e01cadc1e"
+    },
+    {
+      "path": "GO_PARITY_MATRIX.md",
+      "baseline_sha256": "e2dfb0a796903c24de250e2b1ad98828e3b4b8c0c632c1d3d093a12124cd3be0"
+    },
+    {
+      "path": "docs/architecture/README.md",
+      "baseline_sha256": "3c1bb786432bcb1d881e0df2df82a6fc57c4a89629f92bd25a39f87b14b82af8"
+    },
+    {
+      "path": "python/mini_loop/audit.py",
+      "baseline_sha256": "bc66eead3d48fc32a4af9d79614644f749748c3beff43622aa10500ca593146f"
+    }
+  ],
+  "findings": {
+    "G1": "static quality risk plus deterministic input projection",
+    "G2": "conditional durable approval integration",
+    "G3": "conditional remote execution lifecycle",
+    "G4": "conditional cluster and task-tree budget",
+    "G5": "conditional second wire or agent engine capability contract",
+    "G6": "subagent operational identity and terminal events",
+    "G7": "bounded event catch-up range contract",
+    "G8": "current documentation versus historical evidence"
+  },
+  "validation": {
+    "focused_python": {
+      "passed": 53,
+      "warnings": 2
+    },
+    "research_site": {
+      "indexed_documents": 24,
+      "render_tests_passed": 5,
+      "build_exit_code": 0,
+      "initial_failure": "vinext missing; existing locked dependencies installed with npm ci",
+      "node_version": "v22.12.0",
+      "declared_minimum_node": ">=22.13.0",
+      "node_engine_warning_not_resolved": true
+    },
+    "archify": {
+      "schemaVersion": 1,
+      "ok": true,
+      "command": "deliver",
+      "type": "architecture",
+      "input": "/Users/yanjixiong/github/mini-loop/docs/mini-loop-system.architecture.json",
+      "output": "/Users/yanjixiong/github/mini-loop/docs/mini-loop-system.architecture.html",
+      "specification": {
+        "sha256": "a259c1fd19f8660edcfdce2216c5a78b50d1b059df2a0e7c9a1e3dea5f42896d",
+        "bytes": 212680
+      },
+      "artifact": {
+        "sha256": "0107ac73fbec7d01ab0793b413009e9e154f2720873bb7271e9a749d58bd0686",
+        "bytes": 951315
+      },
+      "validation": {
+        "checksPassed": 9,
+        "checkCount": 9,
+        "compositionProfile": "showcase",
+        "compositionStatus": "pass",
+        "errors": 0,
+        "warnings": 0
+      }
+    },
+    "visual_review": {
+      "status": "passed",
+      "scope": "Actual regenerated default light viewport inspected; image overlay inspected and one repair applied; no complete interactive regression claimed.",
+      "canonical_spec_and_html_unchanged": true
+    },
+    "compaction_probe": {
+      "kind": "deterministic_input_projection_only",
+      "operation": "json.dumps(messages, default=str)[-80_000:]",
+      "serialized_characters": 90148,
+      "projected_characters": 80000,
+      "early_constraint_in_original": true,
+      "early_constraint_in_summary_material": false,
+      "recent_request_in_summary_material": true,
+      "limits": "Verifies input truncation only; no model invocation or full compaction integration."
+    },
+    "resources": {
+      "host_capacity_gib": 64,
+      "task_rss_budget_mib": 2048,
+      "priority": "nice -n 10",
+      "parallel_heavy_runs": false,
+      "monitor": "owned process tree RSS and macOS memory pressure sampled every 0.5s",
+      "receipts": {
+        "focused-python": {
+          "command": [
+            ".venv/bin/python",
+            "-m",
+            "pytest",
+            "-q",
+            "python/tests/test_actions_durable.py",
+            "python/tests/test_durable_approvals.py",
+            "python/tests/test_subagent_provider.py",
+            "python/tests/test_subagent_depth.py",
+            "python/tests/test_compaction_provenance.py",
+            "python/tests/test_compaction_pairing.py",
+            "python/tests/test_compaction_failure.py",
+            "python/tests/test_event_stream.py",
+            "python/tests/test_mcp_boundary.py"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop",
+          "exit_code": 0,
+          "duration_seconds": 3.167,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 84.16,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/focused-python.log"
+        },
+        "research-site": {
+          "command": [
+            "npm",
+            "test"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop/research-site",
+          "exit_code": 127,
+          "duration_seconds": 2.082,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 270.3,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/research-site.log"
+        },
+        "research-install": {
+          "command": [
+            "npm",
+            "ci",
+            "--no-audit",
+            "--no-fund"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop/research-site",
+          "exit_code": 0,
+          "duration_seconds": 36.199,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 363.17,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/research-install.log"
+        },
+        "research-site-retry": {
+          "command": [
+            "npm",
+            "test"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop/research-site",
+          "exit_code": 0,
+          "duration_seconds": 5.262,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 801.53,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/research-site-retry.log"
+        },
+        "archify": {
+          "command": [
+            "node",
+            "/Users/yanjixiong/.codex/skills/archify/bin/archify.mjs",
+            "deliver",
+            "architecture",
+            "docs/mini-loop-system.architecture.json",
+            "docs/mini-loop-system.architecture.html",
+            "--quality",
+            "showcase",
+            "--json"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop",
+          "exit_code": 0,
+          "duration_seconds": 0.52,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 0.23,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/archify.log"
+        },
+        "architecture-preview": {
+          "command": [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--user-data-dir=/tmp/mini-loop-grok-review-2026-11-12/chrome",
+            "--window-size=1800,1200",
+            "--hide-scrollbars",
+            "--timeout=10000",
+            "--screenshot=/tmp/mini-loop-grok-review-2026-11-12/architecture-preview.png",
+            "file:///Users/yanjixiong/github/mini-loop/docs/mini-loop-system.architecture.html"
+          ],
+          "cwd": "/Users/yanjixiong/github/mini-loop",
+          "exit_code": 0,
+          "duration_seconds": 5.436,
+          "rss_budget_mib": 2048,
+          "sampled_peak_tree_rss_mib": 1122.5,
+          "host_pressure_levels": [
+            1
+          ],
+          "stop_reason": null,
+          "sampling_interval_seconds": 0.5,
+          "log": "/tmp/mini-loop-grok-review-2026-11-12/architecture-preview.log"
+        }
+      }
+    },
+    "skipped": [
+      "Full Python suite: documentation-only change; 9 targeted files run",
+      "Go test/vet: no Go implementation changes",
+      "verify_invariants/verify_scans/verify_guards: no package, scanner or guard changes",
+      "Grok execution and live provider/external tool calls: not performed"
+    ]
+  },
+  "retained_files_sha256": {
+    "archify-delivery.json": "fe9ea63a8e4a0f8e3276fe1308c6b95b1b13d934e8c6848ab9df2c1a350ad746",
+    "canonical-preview.png": "bdde6243135886395b878f902b412f655ed7a4d133e62135fc58614ca5e237c0",
+    "focused-python.log.json": "79a1d59f4d5acf48bcde547500445e5c4292429d657283a98b295479bd552cc4",
+    "research-install.log.json": "a26b66602e151d0f6c3d0c8e1e35b53c902d6d9a91dd4f16cc3d650385cb5269",
+    "research-site-initial.log.json": "41892ecc669447ac51bcc871d71e44ae18de174a4b221ae044073c109d070e77",
+    "research-site.log.json": "607668babed312a5265bc59a214c61a76512736ca5497a9a8adb50408166ce4a"
+  }
+}

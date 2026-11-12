@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/yanjixiong/github/mini-loop/docs/mini-loop-system.architecture.json",
+  "output": "/Users/yanjixiong/github/mini-loop/docs/mini-loop-system.architecture.html",
+  "specification": {
+    "sha256": "a259c1fd19f8660edcfdce2216c5a78b50d1b059df2a0e7c9a1e3dea5f42896d",
+    "bytes": 212680
+  },
+  "artifact": {
+    "sha256": "0107ac73fbec7d01ab0793b413009e9e154f2720873bb7271e9a749d58bd0686",
+    "bytes": 951315
+  },
+  "validation": {
+    "checksPassed": 9,
+    "checkCount": 9,
+    "compositionProfile": "showcase",
+    "compositionStatus": "pass",
+    "errors": 0,
+    "warnings": 0
+  }
+}

@@ -1,0 +1,13 @@
+Use case: infographic-diagram, edit existing architecture image.
+Edit the supplied mini-loop layered architecture base as a documentation-only review overlay. Preserve the entire original architecture image, all existing nodes, arrows, lane boundaries, defaults and authority statements. Do not add any runtime node, service or connection. Do not rewrite or repair the original text. Expand the canvas to the right with a clean, spacious review panel on a dark navy background, and keep the original image fully visible on the left. Use crisp white Chinese typography, amber review markers, and restrained teal separators. The panel must be easy to read at full resolution.
+Panel heading, exact text: "Grok Bot 对照评估"
+Subtitle, exact text: "2026-11-12 · 建议，尚未实施"
+Small banner, exact text: "运行拓扑与默认值未改变"
+Four vertically stacked review cards:
+"01 上下文保留" / "完整摘要前保留早期约束与必要尾部" / "G1 · 对应 L3"
+"02 恢复与审批" / "区分会话恢复、审批等待和动作未知" / "G2 · 对应 L2 / L5 / Task"
+"03 执行与预算" / "按业务补远程环境生命周期与全局配额" / "G3 / G4 · 对应 L4 / Worker"
+"04 能力与契约" / "明确 Provider、子代理及事件补发边界" / "G5 / G6 / G7 · 对应 L3 / L4"
+Final small note: "G8：现状文档与历史证据分离"
+Footer, exact text: "已有 ToolGate、动作日志与状态权威继续保留"
+Do not draw cross-panel arrows. The panel references existing lane names in text only. Do not imply all independent runtimes share approvals, sandbox, persistence, scheduler or provider. No claim of production HA, all-provider parity or completed implementation. This is a readable annotated review artifact, not a new proposed deployment diagram. Preserve the original base image without cropping.
