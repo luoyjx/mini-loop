@@ -141,9 +141,12 @@ func (s *Session) injectControls() {
 	}
 }
 
-// Steer parks input for the next model round/turn, even when currently idle.
+// Steer parks input for the next model round/turn, even when currently idle. It
+// refuses with ErrSessionLeaseLost while another process holds an idle session:
+// that one rewrites the row without knowing of the text, and writing the row from
+// here would put back a plan and steers that it has already dealt with.
 func (s *ManagedSession) Steer(text string) (int, error) {
-	if err := s.core.persistence.steeringReady(); err != nil {
+	if err := s.core.persistence.claimIdle(context.Background()); err != nil {
 		return 0, err
 	}
 	s.mu.Lock()
@@ -200,9 +203,13 @@ func (s *ManagedSession) SubmitSteering(text string) (SteeringReceipt, error) {
 		go func() { defer func() { s.admission <- struct{}{} }(); s.runActive(ctx, text, run, active) }()
 		return SteeringReceipt{s.ID(), 0, false, DeliveryNewTurn}, nil
 	default:
-		queued := s.core.control.steer(text)
+		// Whoever holds admission may still be claiming the session, and that
+		// claim may replace the queue or be refused. Steer waits for it.
 		s.mu.Unlock()
-		s.core.persistence.refreshRecord()
+		queued, err := s.Steer(text)
+		if err != nil {
+			return SteeringReceipt{}, err
+		}
 		return SteeringReceipt{s.ID(), queued, true, DeliverySteering}, nil
 	}
 }

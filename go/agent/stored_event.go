@@ -493,15 +493,30 @@ func decodeStoredEventPayload(kind SessionEventKind, data []byte) (SessionEvent,
 		}
 		event.permission = PermissionEvent(v)
 		return event, err
+	case EventTokenBudgetExhausted:
+		v, err := storedPayload[TokenBudgetEvent](data)
+		event.tokenBudget = v
+		return event, err
 	case EventSubagentStart, EventSubagentEnd, EventSubagentRefused:
 		v, err := storedPayload[struct {
-			Role    AgentRole `json:"role"`
-			Prompt  string    `json:"prompt"`
-			Summary string    `json:"summary"`
-			Depth   int       `json:"child_depth"`
-			Limit   int       `json:"limit"`
+			RunID   SubagentRunID  `json:"run_id"`
+			Role    AgentRole      `json:"agent_type"`
+			OldRole AgentRole      `json:"role"` // written before the names agreed
+			Prompt  string         `json:"prompt"`
+			Status  SubagentStatus `json:"status"`
+			Summary string         `json:"summary"`
+			Error   string         `json:"error"`
+			Depth   int            `json:"child_depth"`
+			Limit   int            `json:"limit"`
 		}](data)
-		event.subagent = SubagentEvent{kind: kind, role: v.Role, prompt: v.Prompt, summary: v.Summary, childDepth: v.Depth, limit: v.Limit}
+		if kind == EventSubagentEnd && v.Status == "" {
+			// Rows written before the status existed were only sent on success.
+			v.Status = SubagentCompleted
+		}
+		if v.Role == "" {
+			v.Role = v.OldRole
+		}
+		event.subagent = SubagentEvent{kind: kind, runID: v.RunID, role: v.Role, prompt: v.Prompt, status: v.Status, summary: v.Summary, failure: v.Error, childDepth: v.Depth, limit: v.Limit}
 		return event, err
 	case EventCompact:
 		v, err := storedPayload[struct {
@@ -513,6 +528,8 @@ func decodeStoredEventPayload(kind SessionEventKind, data []byte) (SessionEvent,
 			Transcript string              `json:"transcript"`
 			Messages   int                 `json:"replaced_messages"`
 			Tokens     int                 `json:"replaced_tokens_estimate"`
+			Retained   int                 `json:"retained_user_messages"`
+			Omitted    int                 `json:"omitted_user_messages"`
 			Input      protocol.UsageCount `json:"summary_input_tokens"`
 			Output     protocol.UsageCount `json:"summary_output_tokens"`
 			Model      string              `json:"summary_model"`
@@ -531,7 +548,7 @@ func decodeStoredEventPayload(kind SessionEventKind, data []byte) (SessionEvent,
 		case CompactFailed:
 			event.compact.failure = v.Error
 		case CompactAuto:
-			event.compact.summary = SummaryReceipt{Transcript: v.Transcript, ReplacedMessages: v.Messages, ReplacedTokensEstimate: v.Tokens, InputTokens: v.Input, OutputTokens: v.Output, Model: v.Model}
+			event.compact.summary = SummaryReceipt{Transcript: v.Transcript, ReplacedMessages: v.Messages, ReplacedTokensEstimate: v.Tokens, InputTokens: v.Input, OutputTokens: v.Output, Model: v.Model, RetainedUserMessages: v.Retained, OmittedUserMessages: v.Omitted}
 		default:
 			return SessionEvent{}, fmt.Errorf("unsupported stored compaction kind %q", v.Kind)
 		}

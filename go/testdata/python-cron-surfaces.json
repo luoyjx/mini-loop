@@ -604,7 +604,7 @@
     "cron.py": "6a6e4edd21eb0608ca376dfa390074a87f6ee6ea6967d247dc8762ccd70bdb50",
     "permissions.py": "c3d04838c50fb100b7f9f1c6d0042d28b36ef3be60e469a10b82d455ba854a6f",
     "registry.py": "b1982e49250d08888e987a8bbed433e49b67a6a662976b32f079260c89f3f027",
-    "server.py": "d24e4a5371b48b0ab95c9f0b6cdf39f121f5684507e40c9426f066d5034cc479"
+    "server.py": "0410378409a62ff30ce1ffe746ad59b6e74dbcfddccc4232b7daebcd278ff477"
   },
   "tools": [
     {

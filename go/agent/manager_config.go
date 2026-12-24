@@ -32,7 +32,10 @@ type SessionDefaults struct {
 	PermissionMode                       PermissionMode
 	MaxRounds, MaxTokens, TokenThreshold int
 	SubagentMaxDepth, SubagentMaxRounds  int
-	System                               *string
+	// TurnTokenBudget bounds what one turn and everything it delegates may
+	// spend. ProjectDocMaxBytes loads AGENTS.md into bound sessions. Zero is off.
+	TurnTokenBudget, ProjectDocMaxBytes int
+	System                              *string
 }
 
 type SessionBinding struct {

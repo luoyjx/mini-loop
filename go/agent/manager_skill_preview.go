@@ -126,12 +126,14 @@ func (manager *SessionManager) startPersonalSkillOperation(ctx context.Context, 
 	session.skillOperation = operation
 	session.mu.Unlock()
 	manager.mu.Unlock()
-	operation.unbind = session.core.persistence.bindTurn(cancel)
+	operation.unbind = func() {}
 	if err = session.core.persistence.requireLease(operationCtx); err != nil {
 		err = operation.failure(err)
 		operation.finish()
 		return nil, err
 	}
+	// Bound only now: a bound operation counts as proof that the lease is held.
+	operation.unbind = session.core.persistence.bindTurn(cancel)
 	return operation, nil
 }
 

@@ -303,22 +303,28 @@ func (record SessionEventRecord) MarshalJSON() ([]byte, error) {
 		return marshalEvent(h, e.recovery)
 	case EventPermission:
 		return marshalEvent(h, permissionEventJSON(e.permission))
+	case EventTokenBudgetExhausted:
+		return marshalEvent(h, e.tokenBudget)
 	case EventSubagentStart:
 		v := e.subagent
 		return marshalEvent(h, struct {
-			Role   AgentRole `json:"role"`
-			Prompt string    `json:"prompt"`
-		}{v.role, v.prompt})
+			RunID  SubagentRunID `json:"run_id"`
+			Role   AgentRole     `json:"agent_type"`
+			Prompt string        `json:"prompt"`
+		}{v.runID, v.role, v.prompt})
 	case EventSubagentEnd:
 		v := e.subagent
 		return marshalEvent(h, struct {
-			Role    AgentRole `json:"role"`
-			Summary string    `json:"summary"`
-		}{v.role, v.summary})
+			RunID   SubagentRunID  `json:"run_id"`
+			Role    AgentRole      `json:"agent_type"`
+			Status  SubagentStatus `json:"status"`
+			Summary string         `json:"summary"`
+			Error   string         `json:"error,omitempty"`
+		}{v.runID, v.role, v.status, v.summary, v.failure})
 	case EventSubagentRefused:
 		v := e.subagent
 		return marshalEvent(h, struct {
-			Role  AgentRole `json:"role"`
+			Role  AgentRole `json:"agent_type"`
 			Depth int       `json:"child_depth"`
 			Limit int       `json:"limit"`
 		}{v.role, v.childDepth, v.limit})
@@ -352,10 +358,12 @@ func (record SessionEventRecord) MarshalJSON() ([]byte, error) {
 				Transcript string              `json:"transcript"`
 				Messages   int                 `json:"replaced_messages"`
 				Tokens     int                 `json:"replaced_tokens_estimate"`
+				Retained   int                 `json:"retained_user_messages"`
+				Omitted    int                 `json:"omitted_user_messages"`
 				Input      protocol.UsageCount `json:"summary_input_tokens"`
 				Output     protocol.UsageCount `json:"summary_output_tokens"`
 				Model      string              `json:"summary_model"`
-			}{v.kind, s.Transcript, s.ReplacedMessages, s.ReplacedTokensEstimate, s.InputTokens, s.OutputTokens, s.Model})
+			}{v.kind, s.Transcript, s.ReplacedMessages, s.ReplacedTokensEstimate, s.RetainedUserMessages, s.OmittedUserMessages, s.InputTokens, s.OutputTokens, s.Model})
 		}
 	case SessionEventKind(ApprovalRequiredEvent):
 		return marshalEvent(h, e.approval.snapshot)

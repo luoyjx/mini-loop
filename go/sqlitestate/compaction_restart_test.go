@@ -107,10 +107,11 @@ func TestCompactionNativeSQLiteRecovery(t *testing.T) {
 			wantEpoch := agent.TranscriptEpoch(1)
 			if fault == nil {
 				wantEpoch = 2
-				if len(history) != 2 {
+				// The user's request verbatim, the note, then the answer.
+				if len(history) != 3 || !sameRestartMessages(history[:1], archived[:1]) {
 					t.Fatal("current summary head length", history)
 				}
-				text, _ := history[0].Content.Plain()
+				text, _ := history[1].Content.Plain()
 				if !strings.Contains(text, "durable handoff") {
 					t.Fatal("current summary head", history)
 				}

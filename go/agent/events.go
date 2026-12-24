@@ -46,11 +46,30 @@ const (
 	EventSubagentRefused SessionEventKind = "subagent_refused"
 )
 
+// SubagentRunID joins a subagent_start to the one subagent_end that answers it.
+type SubagentRunID string
+type SubagentStatus string
+
+const (
+	SubagentCompleted SubagentStatus = "completed"
+	SubagentFailed    SubagentStatus = "failed"
+	SubagentCancelled SubagentStatus = "cancelled"
+)
+
 type SubagentEvent struct {
-	kind              SessionEventKind
-	role              AgentRole
-	prompt, summary   string
-	childDepth, limit int
+	kind                     SessionEventKind
+	runID                    SubagentRunID
+	role                     AgentRole
+	status                   SubagentStatus
+	prompt, summary, failure string
+	childDepth, limit        int
+}
+
+func (event SubagentEvent) RunID() SubagentRunID { return event.runID }
+
+// Outcome reports how a delegation ended, with the error text of a failed one.
+func (event SubagentEvent) Outcome() (SubagentStatus, string, bool) {
+	return event.status, event.failure, event.kind == EventSubagentEnd
 }
 
 func (event SubagentEvent) Role() AgentRole { return event.role }
@@ -126,6 +145,7 @@ type SessionEvent struct {
 	done                DoneEvent
 	cancelled           CancelledEvent
 	recovery            RecoveryEvent
+	tokenBudget         TokenBudgetEvent
 }
 
 func (event SessionEvent) Stuck() (StuckEvent, bool) {
@@ -234,6 +254,10 @@ type sessionEvents struct {
 	mu          sync.Mutex
 	next        EventSequence
 	records     []SessionEventRecord
+	// unstored marks the records that no store holds. lostThrough is the newest
+	// of them to have left the backlog: no client can be given that one again.
+	unstored    map[EventSequence]struct{}
+	lostThrough EventSequence
 	scope       EventScope
 	parent      *sessionEvents
 	secrets     TextMasker
@@ -294,8 +318,10 @@ func (events *sessionEvents) appendScopedRecorded(event SessionEvent, scope Even
 				TrajectoryDisabledState: &TrajectoryDisabledState{StatePersisted: state.Error == nil, PersistError: state.Error}}
 		}
 	}
+	stored := false
 	if events.persistence != nil {
-		if err := events.persistence.capture(&record); err != nil {
+		var err error
+		if stored, err = events.persistence.capture(&record); err != nil {
 			return
 		}
 		epoch := events.persistence.currentEpoch()
@@ -320,17 +346,28 @@ func (events *sessionEvents) appendScopedRecorded(event SessionEvent, scope Even
 			}
 		}
 	}
-	events.publish(record)
+	events.publish(record, stored)
 	events.notifySink(record)
 	if events.parent != nil {
 		events.parent.appendScopedRecorded(event, scope, details, nil)
 	}
 }
-func (events *sessionEvents) publish(record SessionEventRecord) {
+func (events *sessionEvents) publish(record SessionEventRecord, stored bool) {
 	events.mu.Lock()
 	defer events.mu.Unlock()
 	if !record.Event.Ephemeral() {
+		if !stored {
+			if events.unstored == nil {
+				events.unstored = make(map[EventSequence]struct{})
+			}
+			events.unstored[record.Sequence] = struct{}{}
+		}
 		if len(events.records) == EventBacklog {
+			evicted := events.records[0].Sequence
+			if _, lost := events.unstored[evicted]; lost {
+				delete(events.unstored, evicted)
+				events.lostThrough = evicted
+			}
 			copy(events.records, events.records[1:])
 			events.records = events.records[:len(events.records)-1]
 		}

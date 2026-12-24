@@ -8768,3 +8768,171 @@ rules remain unchanged. Normal returned errors keep the existing API contract.
 This is a Go-native panic boundary, not a change to Python exception projections.
 Full local-declaration inventory is review evidence, not an exemption mechanism
 or a completed escape/data-flow proof.
+
+## 2026-12-25 second reading of the Codex harness (rounds 268-277)
+
+Five gaps found by comparing this harness with Codex at `f70b6e7`. Each is in
+Python and Go, and each has mutation guards. The survey, the source references and
+what was deliberately left out are in [the parity plan](CODEX_PARITY_PLAN.md).
+
+**A summary cannot keep what it was never shown (268).** Full compaction summarised
+the last 80,000 characters of the transcript and replaced everything with the
+result. A constraint stated at the start of a long session was in neither. User
+messages are now kept verbatim within a token budget, the first one and then the
+newest backwards, and the summary is asked about the rest. Two traps came with it. Snipping by message count fires
+without pressure, and every snip rewrites the cached prefix, so it now waits for
+half the threshold and removes enough to stay quiet. The todo board is sent only
+when it changes, so a compaction that removed it left the model without one; it is
+now sent again.
+
+**A start without an end reads as still running (269).** `subagent_end` was emitted
+only on success. The end now comes from a `finally` or `defer`, exactly once, with
+a `run_id` and a status. In Python that was not enough: the emit itself awaits, so a
+cancellation could land inside it and split the pair. Both emits now finish first
+and deliver the cancellation after.
+
+**Two counters that agree until something streams (270).** `seq` numbers every
+event; the store's `ordinal` numbers only the rows it kept. SSE resume read one as
+the other. In a probe with streaming on, 60 of 260 stored events were skipped
+without a word. After a restart the counter restarted from the row count, so an old
+client ignored everything new as already seen. Go has a type for each and never had
+the bug. The rest of the round makes real holes visible: `stream_reset` carries a
+reason and no id, because a notice must not move the cursor the browser resumes
+from. A cursor is ahead only of what the store holds as well. The live counter alone
+called a valid cursor impossible when a second process wrote the rows.
+
+**A limit on rounds is not a limit on spending (271).** Each child had its own round
+limit, so delegation multiplied it. The budget is one object for the whole tree and
+is charged at the provider call. Charging per logical answer would let recovery's
+retries ride free. When the budget runs out during a continuation, the part already
+paid for is returned; an exception would have thrown it away. Returning it had to be
+qualified twice: see round 273.
+
+**A checkout's instructions are input, not authority (272).** `AGENTS.md` is read
+only for bound workspaces, only inside the project, and is never shown to a
+reviewer. A scratch workspace gets none: the first version of that test wrote the
+file after the session was built and so passed without the guard, which the mutation
+run exposed.
+
+**What an independent review found in the first version (273).** The five rounds
+passed their own tests and guards. A review by readers who had not written them
+confirmed 23 defects and raised three more. Most came from one of four mistakes:
+
+- *A partial result passed on as a whole one.* A reply cut off by the budget was
+  returned as the answer, its half-written tool call was executed, and half a
+  compaction summary replaced the transcript. A reviewer that ran out of budget while
+  writing "to decide whether to ALLOW this" had approved the command. A child that
+  died on a provider error had `completed`.
+- *A guard that covered the new path and not its neighbour.* Full compaction kept
+  the user's words, but a snip then deleted the summary holding everything else.
+  Recalled memory sits in front of a prompt and hid the prefixes that tell harness
+  text from the user's.
+- *A cut placed by arithmetic.* Clipping assumed that the ends of a text cost what its
+  average costs. Cutting before masking left half a secret that no masker matches.
+- *A hole detected by its shape.* Gaps in `seq` were read as losses, so replayed
+  events raised false alarms, and events whose write had failed raised none. Loss is
+  now recorded where it happens: at the queue that sheds and the backlog that evicts.
+
+Go shared most of these. It alone failed to bill a decision query whose reply was
+rejected, because the check sat below the meter.
+
+**What a second review found in the fixes (274).** Another 29 findings, all confirmed;
+two of them describe the same defect. Round 273's own fixes had introduced eight, and
+five others were older than any of these rounds:
+
+- *A protection without an end.* Finishing an emit despite a cancellation was right for
+  the record and wrong for the observer behind it. An embedder's sink that never
+  answered kept a cancelled turn alive for ever, and held the lock that every other
+  task needed to record anything. In Python an event is now recorded and published
+  under one lock, and the sink is called afterwards under another, for a limited time
+  once the turn is cancelled. The Go sink still runs inside the emit lock.
+- *A refusal that caused itself.* Half a summary no longer replaced the transcript, but
+  a budget smaller than one summary then refused every later turn at the same place.
+  Under a budget the summary gets the ordinary output limit from the start.
+- *An observation taken as a claim.* A restore repaired the open tool call of a turn
+  that another process was still running. A lease won back after it lapsed was taken as
+  proof that nobody had held it. A session is now claimed, then read again, then
+  repaired, and a handle compares itself with the store whenever it claims.
+- *Text cut before it was masked, once more.* Round 273 fixed the retained messages.
+  The summary request was cut the same way and is recorded in the trajectory.
+- *Words read for the wrong meaning.* A budget refusal holds token counts, and "42900"
+  was handled as a 429. A reviewer's last reply was empty, so an earlier "before I
+  answer ALLOW or DENY" was the verdict.
+
+One guard of round 271 had stopped guarding: a later fix made its test pass without the
+code it was meant to protect. Only running the mutations again shows that.
+
+**What a third review found in those (275).** Twenty-two more, two pairs of them the same
+defect. The first four are the ones to learn from:
+
+- *A limit that began with the wrong event.* The second given to a sink was counted from
+  a cancellation that arrived while it was being waited for. The end of a cancelled
+  subagent is sent because of a cancellation that has already arrived, so there the wait
+  still had no end, and that is the ordinary way to cancel a delegation. The record itself
+  always finishes, however slow the disk is.
+- *A verdict read from an unfinished sentence, for the third time.* Round 273 rejected
+  answers by how they began, round 274 empty last replies. A refusal that broke off
+  after "whether to ALLOW" still approved, and so did a finished "DEFER: I cannot tell
+  whether to ALLOW this", which the prompt itself asks for. The rule is now positive: the
+  last reply must have ended by itself, and the first of ALLOW, DENY and DEFER counts.
+- *A kind of message recognised by its place.* The message that woke a teammate was the
+  one after an assistant message, until the first snip put a marker in front of it. The
+  two writers already produce different text, and that is what is compared now.
+- *A rule applied where it was found missing.* Sessions were claimed before a repair, but
+  teammates were never claimed at all, `steer()` wrote the row without a claim, and a fork
+  copied the open tool call that a repair no longer closed.
+
+**What a fourth review found in those (276).** Ten more. One was serious, and round 275
+had put it there:
+
+- *A protection given without what it needs.* Teammates got a lease so that nobody could
+  repair their running turn. A lease lasts 120 seconds and is renewed when the transcript
+  grows, so a teammate that waited longer for an approval ran the approved command and
+  then lost its turn to nobody, and its lead heard nothing. Ordinary sessions had always
+  had this limit. A lapsed lease now counts as lost only if another process holds the
+  session or has changed its transcript. The check comes before the transcript is written.
+  What an overtaken turn emits after it stays out of the other process's log; in Python
+  its own clients still see it, in Go only the caller gets the error.
+- *A limit put on the callers instead of on the thing.* Three callers of `emit` had been
+  given the one-second limit. The event that ends a cancelled model request was not among
+  them, so a stuck sink still made the most ordinary cancellation wait for ever. The limit
+  now sits where the sink is called and applies to every event of a cancelled task. It
+  starts there too: before, a slow disk used up the time and a healthy sink heard nothing.
+- *One entrance checked, the other not.* In Go, `Steer` claimed the session and the HTTP
+  route's own path did not. A steer that arrived while a message was still claiming was
+  acknowledged and then lost with the queue that the claim replaced. In Python, `steer()`
+  after `delete()` wrote the deleted row back.
+
+**What a fifth review found in those (277).** Ten more, eight different ones, none
+serious. The sessions half needs two processes on one store:
+
+- *A loss noticed in the middle of an ending.* With the check before the write, a turn
+  that was cancelled after another process had taken it over found out while it recorded
+  its end. `cancel()` raised, and the clients heard nothing. The transcript is now
+  settled first and the end is told afterwards.
+- *Evidence that the loser leaves behind.* A process finds out that it has lost a session
+  by writing, so an event of its own lands in the holder's log. The holder took that for
+  a sign that somebody had overtaken it. Only transcript rows count during a turn now.
+- *A limit decided when the sink was asked.* A workflow event that was already with a
+  stuck sink when shutdown began still blocked it for ever. Stopping a run now also ends
+  the waits that are in progress.
+- *A counter used as a sign of change.* A reload warned live clients if its event number
+  had grown. A process that had used up more numbers itself, for streamed fragments, said
+  nothing. The number of stored events decides now.
+
+The final mutation run found one more, older than any of these rounds. A guard of round
+157 no longer failed, because its test had only looked at the approval row. With a
+stricter test it showed that a session deleted during a turn came back: the turn went on
+for a moment and wrote its rows again, and the next start restored the session. Python
+now detaches the store from a deleted session. Go already did.
+
+Limits: retention and snipping rest on token estimates, not a tokenizer. The budget
+is process-local, starts again after a restart, and is overrun by requests already
+in flight. After a crash, fragment numbers that were never stored are issued again,
+and a subagent that was running has a start and no end. The lease has no heartbeat, so a
+process that starts during a step longer than 120 seconds can take a running session. If
+a process whose lease had lapsed stored events under numbers ahead of the holder's, a
+client that resumes past them misses live events up to that number. Go sends a
+`stream_reset` when it skips such rows; Python delivers them in stored order, which can
+repeat events. In Go an event sink that never returns still blocks the session, as it did
+before. No real-model run has measured whether answers improve.

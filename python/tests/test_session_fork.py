@@ -160,3 +160,38 @@ def test_listings_tell_a_fork_from_an_original(tmp_path):
     child = asyncio.run(manager.fork_session(source.id))
     assert source.info()["forked_from"] is None
     assert child.info()["forked_from"]["session"] == source.id
+
+
+def test_a_fork_of_a_turn_that_runs_elsewhere_is_usable(tmp_path):
+    """The copy ends inside a tool call, and nobody will finish that one."""
+
+    from mini_loop.storage import SQLiteStateStore
+
+    def manager():
+        return SessionManager(
+            Settings(fake_llm=True, workspace_root=tmp_path / "ws",
+                     skills_dir=tmp_path / "skills", trajectory_enabled=False),
+            FakeAsyncAnthropic(responder=lambda _r: ([text("ok")], "end_turn")),
+            state_store=SQLiteStateStore(tmp_path / "state.db"))
+
+    first, second = manager(), manager()
+    source = first.create()
+    source.agent.messages.extend([
+        {"role": "user", "content": "one"},
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "bash", "input": {"command": "x"}}]},
+    ])
+    source._flush_messages()
+    [copy] = second.restore_sessions()
+    events = first.state_store.event_cursor(source.id)
+
+    child = asyncio.run(second.fork_session(copy.id))
+    assert asyncio.run(child.run("go on")) == "ok"
+    assert "InvalidTranscript" not in str(child.agent.messages)
+    assert first.state_store.message_count(source.id) == 2, "the running turn was touched"
+    assert first.state_store.event_cursor(source.id) == events
+
+    first.state_store.release_lease(source.id, first.instance_id)  # it died after all
+    later = asyncio.run(second.fork_session(copy.id))
+    assert asyncio.run(later.run("go on")) == "ok"
+    assert first.state_store.message_count(source.id) == 3, "claimed, so repaired"

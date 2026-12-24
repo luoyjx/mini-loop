@@ -84,12 +84,14 @@ type Settings struct {
 	MaxTurns                          int              `json:"max_turns"`
 	SubagentMaxRounds                 int              `json:"subagent_max_rounds"`
 	SubagentMaxDepth                  int              `json:"subagent_max_depth"`
+	TurnTokenBudget                   int              `json:"turn_token_budget"`
 	BashTimeout                       int              `json:"bash_timeout"`
 	FallbackModel                     *string          `json:"fallback_model"`
 	RateLimitPerMinute                int              `json:"rate_limit_per_minute"`
 	ApprovalTimeout                   Seconds          `json:"approval_timeout"`
 	WorkspaceRoot                     string           `json:"workspace_root"`
 	BindableRoots                     []string         `json:"bindable_roots"`
+	ProjectDocMaxBytes                int              `json:"project_doc_max_bytes"`
 	SpillDir                          *string          `json:"spill_dir"`
 	SkillsDir                         string           `json:"skills_dir"`
 	UserResourcesRoot                 *string          `json:"user_resources_root"`
@@ -337,6 +339,10 @@ func Load(env map[string]string, options LoadOptions) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
+	s.TurnTokenBudget, err = integer("MINILOOP_TURN_TOKEN_BUDGET", 0)
+	if err != nil {
+		return s, err
+	}
 	s.BashTimeout, err = integer("MINILOOP_BASH_TIMEOUT", 120)
 	if err != nil {
 		return s, err
@@ -365,6 +371,10 @@ func Load(env map[string]string, options LoadOptions) (Settings, error) {
 			return s, err
 		}
 		s.BindableRoots = append(s.BindableRoots, value)
+	}
+	s.ProjectDocMaxBytes, err = integer("MINILOOP_PROJECT_DOC_MAX_BYTES", 0)
+	if err != nil {
+		return s, err
 	}
 	rawSpillDir := text("MINILOOP_SPILL_DIR", "./var/spill")
 	if pytext.Strip(rawSpillDir) != "" {
@@ -579,6 +589,12 @@ func (s Settings) Validate() error {
 	}
 	if s.SubagentMaxDepth < 1 {
 		return errors.New("subagent_max_depth must be at least 1")
+	}
+	if s.TurnTokenBudget < 0 {
+		return errors.New("turn_token_budget must be 0 (off) or positive")
+	}
+	if s.ProjectDocMaxBytes < 0 {
+		return errors.New("project_doc_max_bytes must be 0 (off) or positive")
 	}
 	if s.MaxTokens < 1 {
 		return errors.New("max_tokens must be at least 1")

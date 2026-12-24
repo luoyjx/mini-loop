@@ -44,8 +44,14 @@ type BashExecutor interface {
 type runtimeShellBinding struct{ executor BashExecutor }
 
 type Session struct {
-	shellBinding                                      atomic.Pointer[runtimeShellBinding]
-	requestProjections                                map[requestProjectionKey]protocol.Message
+	shellBinding       atomic.Pointer[runtimeShellBinding]
+	requestProjections map[requestProjectionKey]protocol.Message
+	// runError is why the last turn ended on an error. The answer says so too,
+	// but only as prose; whoever delegated the turn needs the fact.
+	runError string
+	// lastStop is how the model ended its last reply of this turn. The answer
+	// does not say whether that reply was finished.
+	lastStop                                          protocol.StopReason
 	tokenEfficiency                                   *efficiency.Runtime
 	observationRaw                                    ObservationRawConfig
 	conciseResponse                                   bool
@@ -88,6 +94,8 @@ type Session struct {
 	model                                             string
 	maxTokens                                         int
 	tokenThreshold                                    int
+	turnTokenBudget                                   int
+	projectInstructions                               string
 	systemBuilder                                     SystemBuilder
 	explicitSystem                                    *string
 	forkedFrom                                        *ForkLineage
@@ -310,9 +318,12 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 	s.stuckNudges = 0
 	s.repairedToolUses = nil
 	s.activityID = ""
+	s.runError, s.lastStop = "", ""
 	s.currentRun = run.clone()
 	s.events.setScope(EventScope{s.label, s.depth, run.clone()})
 	defer func() { s.currentRun = RunContext{} }()
+	ctx, budget := withTurnBudget(ctx, s.turnTokenBudget)
+	budgetReminded := false
 	prompt, err := s.rewritePrompt(ctx, prompt)
 	if err != nil {
 		return "", err
@@ -325,6 +336,11 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 	var lastText string
 	resumptions := 0
 	for round := 0; round < s.maxRounds; round++ {
+		// Before the injectors: what they hand over is consumed, and a turn that
+		// will not make another request would swallow it unread.
+		if budget.exhausted() {
+			return stoppedText(s.stopForBudget(budget), lastText), nil
+		}
 		envelope := s.envelope
 		if err := s.injectMessages(ctx); err != nil {
 			return "", err
@@ -334,6 +350,9 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 			return "", err
 		}
 		if err := s.compact(ctx, envelope, false); err != nil {
+			return "", err
+		}
+		if err := s.restoreRuntimeFacts(ctx, envelope); err != nil {
 			return "", err
 		}
 		if err := s.validateDispatchTranscript(s.messages); err != nil {
@@ -361,7 +380,13 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 			if errors.Is(err, ErrStateTranscript) || errors.Is(err, ErrSessionLeaseLost) {
 				return "", err
 			}
+			if errors.Is(err, ErrTokenBudgetExhausted) {
+				// Spent between the check above and this request, by the
+				// compaction summary or by a sibling.
+				return stoppedText(s.stopForBudget(budget), lastText), nil
+			}
 			detail := providerRunError(err)
+			s.runError = detail
 			text := "[Error] " + detail
 			s.appendMessages(protocol.Message{Role: protocol.RoleAssistant, Content: protocol.BlockContent(protocol.NewTextBlock(text))})
 			s.events.append(SessionEvent{kind: EventError, runError: RunErrorEvent{kind: ErrorProvider, detail: detail}})
@@ -376,6 +401,7 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 			content = protocol.BlockContent(reply.Content...)
 		}
 		blocks := append([]protocol.Block(nil), reply.Content...)
+		s.lastStop = reply.StopReason
 		s.appendMessages(protocol.Message{Role: protocol.RoleAssistant, Content: content})
 		var roundText string
 		hasTools := false
@@ -411,6 +437,12 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 			lastText = roundText
 		}
 		if len(results) == 0 {
+			if reply.StopReason == protocol.StopMaxTokens && budget.exhausted() {
+				// Cut off, and the rest is unaffordable. Returned bare, half an
+				// answer reads as a whole one.
+				s.appendText(roundText, PhaseCommentary)
+				return stoppedText(s.stopForBudget(budget), lastText), nil
+			}
 			if reply.StopReason.Resumable() {
 				resumptions++
 				if resumptions <= maxResumptions {
@@ -472,6 +504,10 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 		}
 		s.roundsWithoutTools = 0
 		results = s.remindTodos(blocks, results)
+		if text, due := budget.reminder(); due && !budgetReminded {
+			results = append(results, protocol.NewTextBlock(text))
+			budgetReminded = true
+		}
 		s.publishLive()
 		signal, inspectErr := s.stuckDetector.Inspect(s.stuckState())
 		if inspectErr != nil {
@@ -493,8 +529,11 @@ func (s *Session) RunWithContext(ctx context.Context, prompt string, run RunCont
 			results = append(results, protocol.NewTextBlock(signal.Reminder()))
 		}
 		s.appendMessages(protocol.Message{Role: protocol.RoleUser, Content: protocol.BlockContent(results...)})
-		if s.compression != nil && s.compression.take() {
-			if err := s.compact(ctx, envelope, true); err != nil {
+		if !budget.exhausted() && s.compression != nil && s.compression.take() {
+			if err := s.compact(ctx, envelope, true); errors.Is(err, ErrTokenBudgetExhausted) {
+				// The transcript is as it was; the model can ask again.
+				return stoppedText(s.stopForBudget(budget), lastText), nil
+			} else if err != nil {
 				return "", err
 			}
 		}

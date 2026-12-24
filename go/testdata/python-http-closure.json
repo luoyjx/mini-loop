@@ -773,9 +773,9 @@
     "Teamless HTTP remains outside this fixture: the current native manager lacks a public no-team binding seam."
   ],
   "source_sha256": {
-    "mini_loop/manager.py": "453824566a6ab1d77892b0abe4ef7dcd3b41cde92b4669fb5d53c12d4cef0584",
-    "mini_loop/server.py": "d24e4a5371b48b0ab95c9f0b6cdf39f121f5684507e40c9426f066d5034cc479",
-    "mini_loop/workflows/service.py": "e5539b1cfcf9fdde01631feffe1af858ca42b58d78a05effbe97ec01aaa9c95c",
+    "mini_loop/manager.py": "bce2b5a2cf59da3774362bacb08b044e3f05251401eaf8843cb5bb1e16625560",
+    "mini_loop/server.py": "0410378409a62ff30ce1ffe746ad59b6e74dbcfddccc4232b7daebcd278ff477",
+    "mini_loop/workflows/service.py": "11a84d3d27a39705ef192921308759fe36389fe32e57cb68e1fc1db709d2fdcc",
     "mini_loop/workflows/store.py": "b9f05a07464eb98c39b1fd2f17d6c744ecfc04b5826223be2fba6c8c7c2653e3",
     "tools/http_closure_contracts.py": "c0753e9b390eddade470db16564934938099c8fd22a6280cd85277fc53b5e911"
   },

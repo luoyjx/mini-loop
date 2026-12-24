@@ -23,7 +23,20 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
-__all__ = ["SubagentProvider", "InProcessSubagents"]
+__all__ = ["SubagentProvider", "SubagentFailed", "InProcessSubagents"]
+
+
+class SubagentFailed(Exception):
+    """The delegated run ended on an error instead of a summary.
+
+    ``report`` is the text the parent model receives, as it always has. Raising
+    is how a provider tells the loop that this text is not a finished task: a
+    returned string says "completed", whatever it contains.
+    """
+
+    def __init__(self, error: str, report: str) -> None:
+        super().__init__(error)
+        self.report = report
 
 
 @runtime_checkable
@@ -36,7 +49,11 @@ class SubagentProvider(Protocol):
         agent_type: str,
         run_context: Any,
     ) -> str:
-        """Execute one delegated task and return its final summary."""
+        """Execute one delegated task and return its final summary.
+
+        Raise ``SubagentFailed`` when the run ended on an error that the parent
+        should read rather than handle.
+        """
         ...
 
 
@@ -49,6 +66,7 @@ class InProcessSubagents:
 
     async def run(self, parent, *, prompt, agent_type, run_context):
         from .agent import Agent
+        from .project_instructions import instructions_section
 
         child_context = run_context.derive_peer_agent(delegated_by=parent.label)
         is_explore = agent_type.strip().lower() == "explore"
@@ -62,9 +80,13 @@ class InProcessSubagents:
             "delegation_depth": parent.depth + 1,
         }
         self.last_lineage = lineage
+        # The checkout's rules bind whoever works in it, delegated or not.
+        instructions = instructions_section(parent)
         state: dict = {"lineage": lineage}
         if is_explore:
             state["permission_mode"] = "readonly"
+        if instructions:
+            state["project_instructions"] = parent.state["project_instructions"]
         child = Agent(
             client=parent.client,
             settings=parent.settings,
@@ -84,7 +106,8 @@ class InProcessSubagents:
                 transport=parent.transport,
             ),
             system=f"You are a {agent_type} subagent in {parent.workspace}. "
-                   f"Use tools to {verb}, then give a concise final summary. No preamble.",
+                   f"Use tools to {verb}, then give a concise final summary. No preamble."
+                   + (f"\n\n{instructions}" if instructions else ""),
             emit=parent.emit,
             llm_semaphore=parent.semaphore,
             tool_semaphore=parent.tool_semaphore,
@@ -93,6 +116,7 @@ class InProcessSubagents:
             max_rounds=parent.settings.subagent_max_rounds,
             state=state,
         )
+        child.token_budget = parent.token_budget
         if is_explore:
             # "Explore is read-only" is a promise the `task` tool makes to the
             # model, and it was only a tool-list convention: the default
@@ -102,7 +126,10 @@ class InProcessSubagents:
             # Read-only mode denies every mutating-risk tool -- bash included --
             # so the promise holds by construction, whatever the registry carries.
             assert child.state["permission_mode"] == "readonly"
-        return await child.run(prompt, run_context=child_context)
+        report = await child.run(prompt, run_context=child_context)
+        if child.run_error is not None:
+            raise SubagentFailed(child.run_error, report)
+        return report
 
 
 #: The module's runtime-invariant posture (tools/verify_invariants.py).

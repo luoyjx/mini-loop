@@ -511,7 +511,7 @@
     },
     {
       "answer": "ALLOW provider fault",
-      "canary_exists": false,
+      "canary_exists": true,
       "command": "rm fixture-canary.txt",
       "enabled": true,
       "fault": true,
@@ -548,9 +548,9 @@
         ]
       ],
       "parent_results": [
-        "(no output)"
+        "Permission denied: Potentially destructive shell command"
       ],
-      "parked": false,
+      "parked": true,
       "review_names": [
         [
           "read_file",

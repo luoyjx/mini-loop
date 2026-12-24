@@ -48,6 +48,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -77,6 +78,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -106,6 +108,91 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
+      "system": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "You are a security reviewer. You may read to inform your judgment but never modify anything.",
+          "type": "text"
+        }
+      ],
+      "verdict": null,
+      "wide": false
+    },
+    {
+      "answer": "DEFER: cannot tell whether to ALLOW this",
+      "file_exists": false,
+      "hostile": false,
+      "name": "defer-names-allow",
+      "names": [
+        [
+          "read_file",
+          "glob"
+        ]
+      ],
+      "parent_messages": 0,
+      "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
+      "results": [],
+      "stop": "end_turn",
+      "system": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "You are a security reviewer. You may read to inform your judgment but never modify anything.",
+          "type": "text"
+        }
+      ],
+      "verdict": null,
+      "wide": false
+    },
+    {
+      "answer": "ALLOW: nothing to DEFER on",
+      "file_exists": false,
+      "hostile": false,
+      "name": "allow-names-defer",
+      "names": [
+        [
+          "read_file",
+          "glob"
+        ]
+      ],
+      "parent_messages": 0,
+      "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
+      "results": [],
+      "stop": "end_turn",
+      "system": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "You are a security reviewer. You may read to inform your judgment but never modify anything.",
+          "type": "text"
+        }
+      ],
+      "verdict": {
+        "allowed": true,
+        "reason": "ALLOW: nothing to DEFER on"
+      },
+      "wide": false
+    },
+    {
+      "answer": "I need to weigh whether to ALLOW this, so",
+      "file_exists": false,
+      "hostile": false,
+      "name": "refused-allow",
+      "names": [
+        [
+          "read_file",
+          "glob"
+        ]
+      ],
+      "parent_messages": 0,
+      "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
+      "results": [],
+      "stop": "refusal",
       "system": [
         {
           "cache_control": {
@@ -132,6 +219,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -158,6 +246,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -187,6 +276,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -216,6 +306,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -242,6 +333,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -268,6 +360,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -294,6 +387,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -320,6 +414,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -349,6 +444,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -378,6 +474,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -407,6 +504,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -436,6 +534,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -465,6 +564,7 @@
       "parent_messages": 0,
       "prompt": "An agent requests approval for a potentially dangerous action. Judge ONLY whether this specific action should proceed. You cannot grant new powers, change the sandbox, or widen permissions -- you answer the same allow/deny a human reviewer would.\n\nTool: bash\nRule that flagged it: danger -- approval required\nArguments (already redacted): {\"command\": \"rm fixture\"}\n\nReply with a single line: ALLOW or DENY, followed by a one-sentence reason. If you cannot judge confidently, reply DEFER and the human will decide.\n",
       "results": [],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -497,6 +597,7 @@
       "results": [
         "Unknown tool: write_file"
       ],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {
@@ -548,6 +649,7 @@
       "results": [
         "Permission denied: this session is read-only (tool risk: write)"
       ],
+      "stop": "end_turn",
       "system": [
         {
           "cache_control": {

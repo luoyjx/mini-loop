@@ -148,6 +148,7 @@ type RuntimeConfig struct {
 	Label                 string
 	Depth                 int
 	SubagentMaxDepth      int
+	TurnTokenBudget       int
 	SubagentMaxRounds     int
 	Subagents             SubagentProvider
 	RoleToolPolicy        RoleToolPolicy
@@ -418,7 +419,7 @@ func NewRuntimeSession(config RuntimeConfig) (*Session, error) {
 	if config.MaxTokens < 0 || config.TokenThreshold < 0 {
 		return nil, errors.New("runtime model budgets cannot be negative")
 	}
-	if config.Depth < 0 || config.SubagentMaxDepth < 0 || config.SubagentMaxRounds < 0 {
+	if config.Depth < 0 || config.SubagentMaxDepth < 0 || config.SubagentMaxRounds < 0 || config.TurnTokenBudget < 0 {
 		return nil, errors.New("subagent depth and round budgets cannot be negative")
 	}
 	files, err := workspace.NewFiles(config.Workspace)
@@ -793,6 +794,7 @@ func NewRuntimeSession(config RuntimeConfig) (*Session, error) {
 		session.label = config.Label
 	}
 	session.depth = config.Depth
+	session.turnTokenBudget = config.TurnTokenBudget
 	if config.SubagentMaxDepth != 0 {
 		session.subagentMaxDepth = config.SubagentMaxDepth
 	}

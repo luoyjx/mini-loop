@@ -35,6 +35,8 @@ type SummaryReceipt struct {
 	InputTokens            protocol.UsageCount
 	OutputTokens           protocol.UsageCount
 	Model                  string
+	// User messages carried across verbatim, and those that did not fit.
+	RetainedUserMessages, OmittedUserMessages int
 }
 type CompactionEvent struct {
 	kind    CompactionKind
@@ -90,27 +92,41 @@ func hasBlock(message protocol.Message, kind protocol.BlockKind) bool {
 	return false
 }
 
+// SnipCompact removes the conversation middle down to a low-water mark, keeping
+// tool pairs whole and carrying the user's own messages and the last compaction
+// summary out of the removed range.
 func SnipCompact(messages []protocol.Message, maxMessages int) ([]protocol.Message, int) {
+	return snipCompact(messages, maxMessages, RetainedUserTokens, nil)
+}
+
+func snipCompact(messages []protocol.Message, maxMessages, retainTokens int, secrets TextMasker) ([]protocol.Message, int) {
 	if len(messages) <= maxMessages || maxMessages < 4 {
 		return append([]protocol.Message(nil), messages...), 0
 	}
+	target := max(4, maxMessages*snipLowWaterPercent/100)
 	headEnd := min(3, len(messages))
 	if hasBlock(messages[headEnd-1], protocol.BlockToolUse) {
 		for headEnd < len(messages) && hasBlock(messages[headEnd], protocol.BlockToolResult) {
 			headEnd++
 		}
 	}
-	tailBudget := max(1, maxMessages-headEnd-1)
+	tailBudget := max(1, target-headEnd-1)
 	tailStart := max(headEnd, len(messages)-tailBudget)
 	if tailStart > 0 && hasBlock(messages[tailStart], protocol.BlockToolResult) && hasBlock(messages[tailStart-1], protocol.BlockToolUse) {
 		tailStart--
 	}
-	removed := tailStart - headEnd
-	if removed <= 0 {
+	// Half the room the cut opens: filling all of it would put the transcript
+	// straight back at the limit.
+	kept, _ := retainUserMessages(messages[headEnd:tailStart], retention{
+		budgetTokens: retainTokens, maxCount: max(1, (maxMessages-target)/2), keepHandoff: true, secrets: secrets,
+	})
+	removed := tailStart - headEnd - len(kept)
+	if removed <= 1 {
 		return append([]protocol.Message(nil), messages...), 0
 	}
 	result := append([]protocol.Message(nil), messages[:headEnd]...)
 	result = append(result, protocol.Message{Role: protocol.RoleUser, Content: protocol.PlainContent(fmt.Sprintf("[snipped %d messages from conversation middle]", removed))})
+	result = append(result, retainedMessages(kept)...)
 	return append(result, messages[tailStart:]...), removed
 }
 
@@ -176,7 +192,7 @@ func (compactor InMemoryCompactor) Compact(ctx context.Context, value Compaction
 	if err := ctx.Err(); err != nil {
 		return CompactionResult{Messages: value.Messages}, err
 	}
-	messages, _ := SnipCompact(value.Messages, compactor.MaxMessages)
+	messages, _ := snipCompact(value.Messages, compactor.MaxMessages, retainedBudget(compactor.TokenThreshold), value.Secrets)
 	messages, _ = MicroCompact(messages)
 	return CompactionResult{Messages: messages}, nil
 }
@@ -254,10 +270,14 @@ func (compactor DefaultCompactor) MaybeCompact(ctx context.Context, value Compac
 	if err != nil {
 		return result, err
 	}
+	// Below half the threshold the transcript stays byte-stable so the provider
+	// cache keeps paying. A message count alone is not pressure.
 	var count int
-	result.Messages, count = SnipCompact(result.Messages, compactor.MaxMessages)
-	if count > 0 {
-		result.Events = append(result.Events, CompactionEvent{kind: CompactSnip, count: count})
+	if value.Meter.UsedFor(result.Messages, value.Envelope) > compactor.TokenThreshold/2 {
+		result.Messages, count = snipCompact(result.Messages, compactor.MaxMessages, retainedBudget(compactor.TokenThreshold), value.Secrets)
+		if count > 0 {
+			result.Events = append(result.Events, CompactionEvent{kind: CompactSnip, count: count})
+		}
 	}
 	if value.Meter.UsedFor(result.Messages, value.Envelope) > compactor.TokenThreshold/2 {
 		result.Messages, count = MicroCompact(result.Messages)
@@ -315,12 +335,18 @@ func (compactor DefaultCompactor) Compact(ctx context.Context, value CompactionC
 	if _, err := value.Files.Write(ctx, protocol.WriteFileInput{Path: path, Content: archive.String()}); err != nil {
 		return result, err
 	}
-	conversation, err := protocol.PythonJSON(value.Messages, true, false)
+	conversation, err := summaryInput(value.Messages, summaryInputChars, value.Secrets)
 	if err != nil {
 		return result, err
 	}
-	conversation = conversation[max(0, len(conversation)-80_000):]
-	request := protocol.ModelRequest{Model: value.Model, MaxTokens: 2000, Messages: []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent(CompactionPrompt + "\n" + conversation)}}, Purpose: protocol.PurposeCompaction}
+	maxTokens := summaryMaxTokens
+	if turnBudget(ctx) != nil {
+		// A cut-off summary is refused below. With no budget left for a second
+		// request, every later turn would repeat the first, so it gets the
+		// ordinary limit from the start.
+		maxTokens = DefaultMaxTokens
+	}
+	request := protocol.ModelRequest{Model: value.Model, MaxTokens: maxTokens, Messages: []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent(CompactionPrompt + "\n" + conversation)}}, Purpose: protocol.PurposeCompaction}
 	if value.CachePolicy != nil {
 		request, err = value.CachePolicy.Annotate(request)
 		if err != nil {
@@ -337,6 +363,12 @@ func (compactor DefaultCompactor) Compact(ctx context.Context, value CompactionC
 	if err := reply.Validate(); err != nil {
 		return result, err
 	}
+	if reply.StopReason == protocol.StopMaxTokens && turnBudget(ctx).exhausted() {
+		// Recovery hands back a cut-off reply when the turn cannot pay for the
+		// rest. As an answer that is better than nothing; as the only record of
+		// the work it would replace, it is worse than waiting.
+		return result, fmt.Errorf("%w before the compaction summary was complete; the transcript is unchanged", ErrTokenBudgetExhausted)
+	}
 	var summary strings.Builder
 	for _, block := range reply.Content {
 		if text, ok := block.Text(); ok {
@@ -346,7 +378,16 @@ func (compactor DefaultCompactor) Compact(ctx context.Context, value CompactionC
 	if pytext.Strip(summary.String()) == "" {
 		return result, errors.New("compaction summary came back empty; refusing to replace the transcript with nothing")
 	}
-	result.Messages = []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent(fmt.Sprintf("[Context compressed. Full transcript: %s]\n%s\n%s", resolved, SummaryPrefix, maskedText(value.Secrets, summary.String())))}}
-	result.Events = []CompactionEvent{{kind: CompactAuto, summary: SummaryReceipt{Transcript: resolved, ReplacedMessages: len(value.Messages), ReplacedTokensEstimate: EstimateTokens(value.Messages), InputTokens: reply.Usage.InputTokens, OutputTokens: reply.Usage.OutputTokens, Model: reply.Model}}}
+	kept, omitted := retainUserMessages(value.Messages, retention{
+		budgetTokens: retainedBudget(compactor.TokenThreshold), maxCount: unlimitedRetainedMessages, secrets: value.Secrets,
+	})
+	note := ""
+	if len(kept)+omitted > 0 {
+		note = fmt.Sprintf("[User messages kept verbatim above: %d; omitted: %d]\n", len(kept), omitted)
+	}
+	// The summary stays last so the model resumes from the handoff instead of
+	// answering the oldest question again.
+	result.Messages = append(retainedMessages(kept), protocol.Message{Role: protocol.RoleUser, Content: protocol.PlainContent(fmt.Sprintf("%s Full transcript: %s]\n%s%s\n%s", handoffPrefix, resolved, note, SummaryPrefix, maskedText(value.Secrets, summary.String())))})
+	result.Events = []CompactionEvent{{kind: CompactAuto, summary: SummaryReceipt{Transcript: resolved, ReplacedMessages: len(value.Messages), ReplacedTokensEstimate: EstimateTokens(value.Messages), InputTokens: reply.Usage.InputTokens, OutputTokens: reply.Usage.OutputTokens, Model: reply.Model, RetainedUserMessages: len(kept), OmittedUserMessages: omitted}}}
 	return result, nil
 }

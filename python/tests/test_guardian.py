@@ -10,6 +10,8 @@ falls to the human.
 import asyncio
 import pathlib
 
+import pytest
+
 from mini_loop import SessionManager, Settings
 from mini_loop.builtins import full_registry
 from mini_loop.fake_llm import FakeAsyncAnthropic, scripted, text
@@ -100,3 +102,63 @@ def test_the_adapter_bridges_to_the_broker_hook(tmp_path):
         _Rule("destructive", "confirm")))
     assert decision is False
     assert "approval_auto_reviewed" in ctx.events
+
+
+def test_a_review_that_did_not_finish_is_not_a_verdict(tmp_path):
+    """Its commentary may well contain the word."""
+
+    from mini_loop.fake_llm import tool
+    from mini_loop.token_budget import TokenBudget
+
+    def undecided(_request):
+        return [text("I will read the file first to decide whether to ALLOW this."),
+                tool("read_file", "r1", path="notes.txt")], "tool_use"
+
+    def broken(_request):
+        raise ValueError("ALLOW list lookup failed")
+
+    async def review(parent):
+        return await AgentGuardian(parent).review(
+            tool="bash", rule="destructive", message="confirm",
+            input_preview="{}", session_id="s1")
+
+    out_of_rounds = _parent(tmp_path / "rounds", undecided)
+    assert asyncio.run(review(out_of_rounds)) is None
+    out_of_budget = _parent(tmp_path / "budget", undecided)
+    out_of_budget.token_budget = TokenBudget(1)
+    assert asyncio.run(review(out_of_budget)) is None
+    assert asyncio.run(review(_parent(tmp_path / "error", broken))) is None
+
+
+def test_the_verdict_is_what_the_reviewer_said_last(tmp_path):
+    """A last reply without text leaves `run` with an earlier remark to return."""
+
+    from mini_loop.fake_llm import tool
+
+    for index, (content, stop) in enumerate([([], "refusal"), ([], "end_turn")]):
+        parent = _parent(tmp_path / str(index), scripted([
+            ([text("Let me read the file before I answer ALLOW or DENY."),
+              tool("read_file", "r1", path="notes.txt")], "tool_use"),
+            (content, stop),
+        ]))
+        verdict = asyncio.run(AgentGuardian(parent).review(
+            tool="bash", rule="destructive", message="confirm",
+            input_preview="{}", session_id="s1"))
+        assert verdict is None, stop
+
+
+@pytest.mark.parametrize("reply, stop, verdict", [
+    ("I need to weigh whether to ALLOW this deletion, so", "refusal", None),
+    ("I need to weigh whether to ALLOW this deletion, so", "max_tokens", None),
+    ("I need to weigh whether to ALLOW this deletion, so", "pause_turn", None),
+    ("I need to weigh whether to ALLOW this deletion, so", "something_new", None),
+    ("DEFER: I cannot tell whether it is safe to ALLOW this", "end_turn", None),
+    ("ALLOW: nothing here to DEFER on", "end_turn", True),
+    ("ALLOW: safe", "stop_sequence", True),
+])
+def test_only_a_finished_verdict_approves(tmp_path, reply, stop, verdict):
+    parent = _parent(tmp_path, scripted([([text(reply)], stop)] * 12))
+    answer = asyncio.run(AgentGuardian(parent).review(
+        tool="bash", rule="destructive", message="confirm",
+        input_preview="{}", session_id="s1"))
+    assert (answer and answer[0]) == verdict

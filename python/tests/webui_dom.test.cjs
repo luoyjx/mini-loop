@@ -385,6 +385,37 @@ test("tool errors expand the disclosure and retain attacker-controlled output as
   assert.equal(row.querySelectorAll("img").length, 0);
 });
 
+test("a subagent that failed or was cancelled does not read as done", async () => {
+  const a = await app();
+  a.run("onEvent({type:'subagent_start', agent_type:'Explore', run_id:'sub_1', prompt:'look'});");
+  a.run("onEvent({type:'subagent_end', agent_type:'Explore', run_id:'sub_1', status:'failed', summary:'', error:'RuntimeError: lost'});");
+  a.run("onEvent({type:'subagent_end', agent_type:'Explore', run_id:'sub_2', status:'cancelled', summary:''});");
+  a.run("onEvent({type:'subagent_end', agent_type:'Explore', summary:'stored before the status existed'});");
+  const rows = a.get("ledger").children.map((row) => row.textContent);
+  assert.match(rows[1], /subagent failed/);
+  assert.match(rows[1], /RuntimeError: lost/);
+  assert.match(rows[2], /subagent cancelled/);
+  assert.match(rows[3], /subagent done/);
+});
+
+test("a hole in the event stream drops the draft and keeps calls open", async () => {
+  const a = await app();
+  a.run("onEvent({type:'tool_use', name:'bash', span_id:'b1', input:{command:'make'}});");
+  a.run("onEvent({type:'stream_start', stream_id:'s'}); onEvent({type:'assistant_delta', stream_id:'s', text:'Draft'});");
+  a.run("onEvent({type:'stream_reset', reason:'cursor_expired', cursor:5});");
+  const ledger = a.get("ledger");
+  assert.match(ledger.textContent, /events missed/);
+  assert.match(ledger.textContent, /cursor_expired/);
+  assert.doesNotMatch(ledger.textContent, /Draft/, "half an answer beside the whole one");
+  assert.match(ledger.children[0].textContent, /Unknown/);
+
+  // The result may still come, and then the row must say so.
+  a.run("onEvent({type:'tool_result', span_id:'b1', error:true, output:'BUILD FAILED', duration_ms:5})");
+  assert.match(ledger.children[0].textContent, /BUILD FAILED/);
+  assert.equal(ledger.children[0].dataset.state, "complete");
+  assert.equal(a.run("streams.size + openSpans.size"), 0);
+});
+
 test("activity groups collect only explicitly associated tool rows", async () => {
   const a = await app();
   a.run("onEvent({type:'activity_update', activity_id:'act_1', title:'Inspect the workspace.', source:'commentary', provisional:false})");

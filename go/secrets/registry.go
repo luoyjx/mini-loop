@@ -50,6 +50,7 @@ type lookupFlight struct{ done chan struct{} }
 type credential struct {
 	source   Lookup
 	value    *string
+	pattern  *regexp.Regexp
 	failedAt *time.Time
 	tooShort bool
 	flight   *lookupFlight
@@ -238,23 +239,46 @@ func (registry *Registry) MaskText(text string) string {
 	if text == "" {
 		return text
 	}
-	values := []string{}
+	type secret struct {
+		length  int
+		pattern *regexp.Regexp
+	}
+	secrets := []secret{}
 	for _, name := range registry.Names() {
 		value := registry.value(name)
-		if value != "" && utf8.RuneCountInString(value) >= registry.minimum {
-			values = append(values, value)
+		if length := utf8.RuneCountInString(value); value != "" && length >= registry.minimum {
+			secrets = append(secrets, secret{length, registry.pattern(name, value)})
 		}
 	}
-	sort.SliceStable(values, func(i, j int) bool { return utf8.RuneCountInString(values[i]) > utf8.RuneCountInString(values[j]) })
-	for _, value := range values {
-		parts := make([]string, 0, utf8.RuneCountInString(value))
-		for _, char := range value {
-			parts = append(parts, regexp.QuoteMeta(string(char)))
-		}
-		pattern := regexp.MustCompile(strings.Join(parts, "(?:"+ansiEscape+")*"))
-		text = pattern.ReplaceAllStringFunc(text, func(string) string { return registry.replacement })
+	sort.SliceStable(secrets, func(i, j int) bool { return secrets[i].length > secrets[j].length })
+	for _, item := range secrets {
+		text = item.pattern.ReplaceAllStringFunc(text, func(string) string { return registry.replacement })
 	}
 	return text
+}
+
+// pattern compiles a value once and keeps the result beside it. Every event is
+// masked, and finding a safe cut masks thousands of times. Registering the name
+// again replaces the credential, and the pattern with it.
+func (registry *Registry) pattern(name Name, value string) *regexp.Regexp {
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	source := registry.sources[name]
+	if source == nil || source.value == nil || *source.value != value {
+		return maskPattern(value)
+	}
+	if source.pattern == nil {
+		source.pattern = maskPattern(value)
+	}
+	return source.pattern
+}
+
+func maskPattern(value string) *regexp.Regexp {
+	parts := make([]string, 0, utf8.RuneCountInString(value))
+	for _, char := range value {
+		parts = append(parts, regexp.QuoteMeta(string(char)))
+	}
+	return regexp.MustCompile(strings.Join(parts, "(?:"+ansiEscape+")*"))
 }
 func (registry *Registry) MaskApprovalInput(input protocol.ToolInput) protocol.ToolInput {
 	return protocol.MapToolInputStrings(input, registry.MaskText)

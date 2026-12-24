@@ -137,7 +137,7 @@ func (provider cancelChildProvider) Complete(ctx context.Context, request protoc
 	}
 	return fakeReply([]protocol.Block{protocol.NewToolUse("task", protocol.TaskToolInput(protocol.TaskInput{Prompt: "explore"}))}, protocol.StopToolUse), nil
 }
-func TestCancelledChildRepairsParentTaskAndEmitsNoCompletion(t *testing.T) {
+func TestCancelledChildRepairsParentTaskAndEndsAsCancelled(t *testing.T) {
 	started := make(chan struct{})
 	provider := cancelChildProvider{started}
 	session, err := NewRuntimeSession(runtimeConfig(t.TempDir(), provider))
@@ -162,10 +162,12 @@ func TestCancelledChildRepairsParentTaskAndEmitsNoCompletion(t *testing.T) {
 	if result.Content != unknownToolResult {
 		t.Fatal("cancelled task pretended to complete")
 	}
-	for _, record := range session.Events() {
-		if record.Event.Kind() == EventSubagentEnd {
-			t.Fatal("cancelled child emitted completion")
-		}
+	_, ends := subagentLifecycle(session.Events())
+	if len(ends) != 1 {
+		t.Fatal("cancelled child left its start unanswered", ends)
+	}
+	if status, _, _ := ends[0].Outcome(); status != SubagentCancelled {
+		t.Fatal("cancelled child reported", status)
 	}
 }
 

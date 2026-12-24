@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -43,6 +44,12 @@ func (manager *SessionManager) teammateIdleLoop(ctx context.Context, session *Ma
 			return ctx.Err()
 		case <-timer.C:
 		}
+		// Keeps the lease through a long wait, and comes before a message is taken:
+		// one that this process may not act on stays unread. An unreadable store is
+		// reported by the next turn.
+		if err := core.persistence.claimIdle(ctx); errors.Is(err, ErrSessionLeaseLost) {
+			return err
+		}
 		inbox, err := manager.consumeTeamInbox(ctx, core)
 		if err != nil {
 			return err
@@ -59,6 +66,8 @@ func (manager *SessionManager) teammateIdleLoop(ctx context.Context, session *Ma
 			if err != nil {
 				return err
 			}
+			// Compact JSON: compaction knows this request from a report injected
+			// in mid-turn by its shape (teamRequestPrefix).
 			result, err := session.RunWithContext(ctx, "<team_inbox>\n"+text+"\n</team_inbox>", run)
 			if err != nil {
 				return err
@@ -131,7 +140,12 @@ func (manager *SessionManager) teammateIdleLoop(ctx context.Context, session *Ma
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	return manager.notifyLead(ctx, session, "Idle timeout reached; teammate shut down.")
+}
+
+func (manager *SessionManager) notifyLead(ctx context.Context, session *ManagedSession, text string) error {
+	identity := session.core.team
 	kind := teams.MessageType("idle_notification")
-	_, err := manager.teamProtocols.Deliver(ctx, teams.SendRequest{From: core.team.Key(), To: teams.Key(core.team.Team, teams.Lead), Content: "Idle timeout reached; teammate shut down.", Type: &kind})
+	_, err := manager.teamProtocols.Deliver(ctx, teams.SendRequest{From: identity.Key(), To: teams.Key(identity.Team, teams.Lead), Content: text, Type: &kind})
 	return err
 }

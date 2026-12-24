@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
 from ..actions import InMemoryActionJournal
+from ..agent import OBSERVER_GRACE_S, finish_despite_cancel
 from ..config import Settings
 from ..events import WorkflowEvent
 from ..run_context import EXPLICIT_HUMAN, WORKFLOW_LAUNCH, RunContext
@@ -112,6 +113,9 @@ class WorkflowService:
         self._terminal_event_runs: set[str] = set()
         self._result_enqueued_event_runs: set[str] = set()
         self._observability_errors: list[dict[str, str]] = []
+        #: Runs that somebody waits for to end, and the events on their way.
+        self._hurried: set[str] = set()
+        self._telling: dict[str, set[asyncio.Future]] = {}
         self._closed = False
 
     def _definition(self, definition: WorkflowDefinition | Mapping[str, Any]) -> WorkflowDefinition:
@@ -553,7 +557,31 @@ class WorkflowService:
                 agent_id=agent_id,
                 parent_agent_id=parent_agent_id,
             )
-            await session.emit(event.as_session_event())
+            # A task of its own, so that `_hurry` can end the wait for a sink that
+            # was asked before anybody wanted this run to stop. The run's own task
+            # is not cancelled then, and `emit` could not know.
+            told = asyncio.ensure_future(session.emit(event.as_session_event()))
+            on_their_way = self._telling.setdefault(run.run_id, set())
+            on_their_way.add(told)
+            try:
+                _, interrupted = await finish_despite_cancel(
+                    told,
+                    grace=OBSERVER_GRACE_S,
+                    cancelled=bool(
+                        self._closed
+                        or run.cancel_reason is not None
+                        or run.run_id in self._hurried
+                        or asyncio.current_task().cancelling()
+                    ),
+                )
+            finally:
+                on_their_way.discard(told)
+                if not on_their_way:
+                    self._telling.pop(run.run_id, None)
+            if interrupted is not None:
+                raise interrupted
+            if not told.cancelled():
+                told.result()
         except Exception as error:
             # Observability is never allowed to mutate workflow source-of-truth
             # state.  Keep a bounded process-local diagnostic instead.
@@ -563,6 +591,14 @@ class WorkflowService:
                 "error": f"{type(error).__name__}: {error}"[:500],
             })
             del self._observability_errors[:-100]
+
+    def _hurry(self, run_id: str) -> None:
+        """From now on the sink gets a limited time for each event of this run."""
+
+        self._hurried.add(run_id)
+        loop = asyncio.get_running_loop()
+        for told in self._telling.get(run_id, ()):
+            loop.call_later(OBSERVER_GRACE_S, told.cancel)
 
     async def _emit_terminal(
         self,
@@ -657,6 +693,7 @@ class WorkflowService:
         run = self.store.get_run(run_id)
         if session_id is not None and run.session_id != session_id:
             raise NotFoundError(f"run {run_id} not found")
+        self._hurry(run_id)
         cancelled = await self.engine.cancel(run_id, reason=reason)
         task = self._tasks.get(run_id)
         if task is not None:
@@ -810,6 +847,8 @@ class WorkflowService:
         if self._closed:
             return
         self._closed = True
+        for run_id in list(self._tasks):  # finished runs may still be reporting
+            self._hurry(run_id)
         for run in self.store.list_runs():
             if not run.is_terminal:
                 await self.cancel(run.run_id, reason="service shutdown")

@@ -42,6 +42,11 @@ func (manager *SessionManager) Fork(ctx context.Context, owner OwnerID, id Sessi
 	if err != nil {
 		return nil, err
 	}
+	// The newest transcript, repaired, if nobody else is driving the session.
+	claim := source.core.persistence.claimIdle(ctx)
+	if claim != nil && !errors.Is(claim, ErrSessionLeaseLost) {
+		return nil, claim
+	}
 	source.mu.Lock()
 	if !source.accepting {
 		source.mu.Unlock()
@@ -59,7 +64,7 @@ func (manager *SessionManager) Fork(ctx context.Context, owner OwnerID, id Sessi
 	// release so SubmitSteering cannot mistake a fork reservation for a live turn.
 	seed, request, err := func() (forkSnapshot, CreateSessionRequest, error) {
 		defer func() { source.admission <- struct{}{}; source.mu.Unlock() }()
-		return source.forkSnapshot()
+		return source.forkSnapshot(claim == nil)
 	}()
 	if err != nil {
 		return nil, err
@@ -68,21 +73,28 @@ func (manager *SessionManager) Fork(ctx context.Context, owner OwnerID, id Sessi
 	if err != nil {
 		return nil, err
 	}
-	source.emitFor(RunContext{}, SessionEvent{kind: EventSessionForked, sessionForked: SessionForkedEvent{child.ID(), seed.lineage.MessageCount}})
+	if claim == nil {
+		source.emitFor(RunContext{}, SessionEvent{kind: EventSessionForked, sessionForked: SessionForkedEvent{child.ID(), seed.lineage.MessageCount}})
+	}
 	return child, nil
 }
 
-func (source *ManagedSession) forkSnapshot() (forkSnapshot, CreateSessionRequest, error) {
+func (source *ManagedSession) forkSnapshot(held bool) (forkSnapshot, CreateSessionRequest, error) {
 	source.core.mu.Lock()
 	defer source.core.mu.Unlock()
-	if len(source.core.messages) > 0 {
-		if err := protocol.ValidateTranscript(source.core.messages); err != nil {
-			return forkSnapshot{}, CreateSessionRequest{}, err
-		}
-	}
 	seed := forkSnapshot{lineage: ForkLineage{source.ID(), len(source.core.messages)}, messages: make([]protocol.Message, len(source.core.messages))}
 	for i, message := range source.core.messages {
 		seed.messages[i] = protocol.Message{Role: message.Role, Content: message.Content.Clone()}
+	}
+	if !held {
+		// The copy may end inside a turn that another process is running. That
+		// one goes on; the copy has nobody to finish it.
+		seed.messages, _ = repairRestoredMessages(seed.messages, nil)
+	}
+	if len(seed.messages) > 0 {
+		if err := protocol.ValidateTranscript(seed.messages); err != nil {
+			return forkSnapshot{}, CreateSessionRequest{}, err
+		}
 	}
 	return seed, CreateSessionRequest{Owner: source.Owner(), PermissionMode: source.core.permissionMode(), System: clonePointer(source.core.explicitSystem)}, nil
 }

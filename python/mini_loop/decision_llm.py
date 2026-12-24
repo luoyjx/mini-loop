@@ -192,6 +192,7 @@ class LLMDecisionProvider:
             system=_SYSTEM, emit=parent.emit, llm_semaphore=parent.semaphore,
             label=f"{parent.label}/decision", depth=parent.depth + 1,
         )
+        child.token_budget = parent.token_budget
         messages = [{
             "role": "user",
             "content": json.dumps(request.to_dict(), ensure_ascii=False, allow_nan=False),

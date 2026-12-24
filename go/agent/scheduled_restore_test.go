@@ -222,7 +222,7 @@ func TestScheduledRestorePendingScratchRetriesOwnProjection(t *testing.T) {
 	}
 	store.mu.Lock()
 	delete(store.holders, row.SessionID)
-	store.faults["renew"] = errors.New("renew failed after projection")
+	store.faults["renew"] = errors.New("renew failed")
 	store.mu.Unlock()
 	if _, err = session.Run(context.Background(), "continue"); err == nil {
 		t.Fatal("failed repair admitted")
@@ -231,13 +231,25 @@ func TestScheduledRestorePendingScratchRetriesOwnProjection(t *testing.T) {
 	saved := store.rows[row.SessionID]
 	delete(store.faults, "renew")
 	store.mu.Unlock()
-	if saved.Workspace != fresh || saved.System != nil {
-		t.Fatal("partial write not present", saved)
+	if saved.Workspace != row.Workspace {
+		t.Fatal("written without a lease", saved)
 	}
-	// Projection identity advances with a successful upsert even if renewal then
-	// faults; a retry must load its own row without mistaking it for foreign state.
 	if _, err = session.Run(context.Background(), "continue"); err != nil {
-		t.Fatal("own projection rejected on retry", err)
+		t.Fatal("retry refused", err)
+	}
+	store.mu.Lock()
+	saved = store.rows[row.SessionID]
+	store.mu.Unlock()
+	if saved.Workspace != fresh || saved.System != nil {
+		t.Fatal("projection not written", saved)
+	}
+	// Projection identity advances with a successful upsert: a later reload must
+	// load its own row without mistaking it for foreign state.
+	session.core.persistence.mu.Lock()
+	session.core.persistence.pendingRestore = true
+	session.core.persistence.mu.Unlock()
+	if _, err = session.Run(context.Background(), "again"); err != nil {
+		t.Fatal("own projection rejected on reload", err)
 	}
 	if session.Info().PendingSteering != 0 || session.PersistenceStatus().RestorePending {
 		t.Fatal(session.Info())

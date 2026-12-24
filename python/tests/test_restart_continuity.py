@@ -67,6 +67,8 @@ def _worked_session(tmp_path):
 
 def _restore(tmp_path):
     store = SQLiteStateStore(tmp_path / "state.db")
+    # The process that died no longer renews its lease; it has run out.
+    store._db.execute("UPDATE sessions SET lease_until = 0")
     manager = _manager(tmp_path, store)
     manager.restore_sessions()
     return manager, store

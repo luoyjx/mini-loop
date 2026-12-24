@@ -19,9 +19,23 @@ type EventSubscription struct {
 	events *sessionEvents
 	queue  chan SessionEventRecord
 	once   sync.Once
+	// shed is the newest event this consumer will not be given: its queue
+	// discarded it, or another process wrote it. A gap in the numbers cannot
+	// say this: replayed events have gaps that lost nothing.
+	shed EventSequence
 }
 
 func (subscription *EventSubscription) Events() <-chan SessionEventRecord { return subscription.queue }
+
+// TakeShed reports the newest event this consumer has missed since the last
+// call, or zero.
+func (subscription *EventSubscription) TakeShed() EventSequence {
+	subscription.events.mu.Lock()
+	defer subscription.events.mu.Unlock()
+	shed := subscription.shed
+	subscription.shed = 0
+	return shed
+}
 func (subscription *EventSubscription) Close() {
 	subscription.once.Do(func() {
 		subscription.events.mu.Lock()
@@ -39,7 +53,8 @@ func (subscription *EventSubscription) offer(record SessionEventRecord) {
 	default:
 	}
 	select {
-	case <-subscription.queue:
+	case dropped := <-subscription.queue:
+		subscription.shed = max(subscription.shed, dropped.Sequence)
 	default:
 	}
 	select {
@@ -84,6 +99,20 @@ func (events *sessionEvents) subscribe(replay bool) *EventSubscription {
 	}
 	events.subscribers[subscription] = struct{}{}
 	return subscription
+}
+
+// unstoredAfter reports the last number issued, the newest event that neither the
+// backlog nor a store holds, and the backlog records after the cursor that only
+// the backlog holds.
+func (events *sessionEvents) unstoredAfter(cursor EventSequence) (issued, lost EventSequence, only []SessionEventRecord) {
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	for _, record := range events.records {
+		if _, unstored := events.unstored[record.Sequence]; unstored && record.Sequence > cursor {
+			only = append(only, record.clone())
+		}
+	}
+	return events.next, events.lostThrough, only
 }
 func (events *sessionEvents) subscriberCount() int {
 	events.mu.Lock()

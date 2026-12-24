@@ -500,7 +500,10 @@ function onEvent(event) {
     return;
   }
   if (type === "subagent_end") {
-    ledgerRow("ref", "◀", "subagent done", event.summary || "", depth);
+    // Events written before the status existed were only sent on success.
+    const outcome = event.status || "completed";
+    ledgerRow("ref", "◀", outcome === "completed" ? "subagent done" : "subagent " + outcome,
+      event.summary || event.error || "", depth);
     return;
   }
   if (type === "subagent_refused") {
@@ -528,6 +531,18 @@ function onEvent(event) {
   }
   if (type === "error") {
     alertRow(String(event.error || event.detail || "error"));
+    return;
+  }
+  if (type === "stream_reset") {
+    // Events between the last one shown and the next one will not arrive. A
+    // draft has a hole in it, and the answer it was becoming replaces it. A call
+    // may have ended in the gap, but its result can also still come: the row
+    // stays open for it and only stops claiming to know.
+    for (const r of streams.values()) r.row.remove();
+    streams.clear();
+    for (const r of openSpans.values()) r.dur.textContent = "Unknown";
+    ledgerRow("ref", "!", "events missed", event.reason || "", depth);
+    loadSessions(); loadGoal(); refreshApprovals();
     return;
   }
   if (type === "compact" || type === "stuck") {

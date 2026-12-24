@@ -177,6 +177,9 @@ class Settings:
     # role policy, not a stated rule -- and programmatic callers and custom
     # subagent providers bypass it entirely. The quota is the stated rule.
     subagent_max_depth: int = field(default_factory=lambda: _env_int("MINILOOP_SUBAGENT_MAX_DEPTH", 2))
+    # Tokens one turn may spend together with everything it delegates
+    # (token_budget.py). 0 leaves spend bounded by round counts alone.
+    turn_token_budget: int = field(default_factory=lambda: _env_int("MINILOOP_TURN_TOKEN_BUDGET", 0))
 
     bash_timeout: int = field(default_factory=lambda: _env_int("MINILOOP_BASH_TIMEOUT", 120))
 
@@ -222,6 +225,12 @@ class Settings:
             for item in os.getenv("MINILOOP_BINDABLE_ROOTS", "").split(os.pathsep)
             if item.strip()
         )
+    )
+    # Bytes of AGENTS.md a session bound to a checkout is given
+    # (project_instructions.py). 0 loads none: a file in a repository becomes
+    # part of the prompt only when the operator says so.
+    project_doc_max_bytes: int = field(
+        default_factory=lambda: _env_int("MINILOOP_PROJECT_DOC_MAX_BYTES", 0)
     )
     # Where oversized tool output is preserved when truncated. Empty string
     # disables preservation (truncation reverts to drop-the-middle).
@@ -404,6 +413,10 @@ class Settings:
         # the quota.
         if self.subagent_max_depth < 1:
             raise ValueError("subagent_max_depth must be at least 1")
+        if self.turn_token_budget < 0:
+            raise ValueError("turn_token_budget must be 0 (off) or positive")
+        if self.project_doc_max_bytes < 0:
+            raise ValueError("project_doc_max_bytes must be 0 (off) or positive")
         if self.rate_limit_per_minute < 0:
             raise ValueError("rate_limit_per_minute must be 0 (off) or positive")
         if self.workflow_max_concurrent_agents < 1:

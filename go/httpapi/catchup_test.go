@@ -180,6 +180,10 @@ func TestObserveCatchupActualTCPWindowDedupAndLive(t *testing.T) {
 	}
 	var added []agent.SessionEventRecord
 	store.onRead = func(ctx context.Context) error {
+		// Once: admitting this turn reads the same store again.
+		store.mu.Lock()
+		store.onRead = nil
+		store.mu.Unlock()
 		_, err := session.Run(ctx, "during catch-up")
 		store.mu.Lock()
 		added = append([]agent.SessionEventRecord(nil), store.events[session.ID()][len(initial):]...)
@@ -295,6 +299,7 @@ func TestEventCursorActualPythonHeaders(t *testing.T) {
 			IDs          []agent.EventSequence
 			Count        int
 			StreamError  *string `json:"stream_error"`
+			Resets       []struct{ Reason agent.StreamResetReason }
 		}
 	}
 	data, err := os.ReadFile("../testdata/python-event-catchup.json")
@@ -311,6 +316,15 @@ func TestEventCursorActualPythonHeaders(t *testing.T) {
 		t.Run(recipe.Header, func(t *testing.T) {
 			cursor := eventCursor(recipe.Header)
 			start := agent.EventSequence(1)
+			if cursor == math.MaxUint64 {
+				// Ahead of anything issued: the stream says so and starts over.
+				if len(recipe.Resets) != 1 || recipe.Resets[0].Reason != agent.ResetCursorAhead {
+					t.Fatal(recipe.Resets)
+				}
+				cursor = 0
+			} else if len(recipe.Resets) != 0 {
+				t.Fatal("a cursor that is none, or in range, needs no notice", recipe.Resets)
+			}
 			if cursor == 0 {
 				start = 51
 			}
@@ -323,8 +337,8 @@ func TestEventCursorActualPythonHeaders(t *testing.T) {
 			if !reflect.DeepEqual(want, recipe.IDs) {
 				t.Fatal(cursor, want, recipe.IDs)
 			}
-			if recipe.StreamError != nil && (*recipe.StreamError != "OverflowError" || cursor != agent.EventSequence(math.MaxUint64)) {
-				t.Fatal("source SQL overflow boundary", recipe.StreamError, cursor)
+			if recipe.StreamError != nil {
+				t.Fatal(*recipe.StreamError)
 			}
 		})
 	}
@@ -335,6 +349,154 @@ func TestEventCursorActualPythonHeaders(t *testing.T) {
 	}
 	if eventCursor("\u2003+\u0661_\u0660\u2003") != 10 {
 		t.Fatal("Python Unicode decimal/strip")
+	}
+}
+
+// A resumed stream with a hole says so before the first event after it, in a
+// frame without an id: the browser must keep the cursor it had.
+func TestObserveAnnouncesAHole(t *testing.T) {
+	s, session, _ := catchupHTTP(t)
+	if _, err := session.Run(context.Background(), "seed"); err != nil {
+		t.Fatal(err)
+	}
+	records := session.Events()
+	server := httptest.NewServer(s)
+	defer server.Close()
+	for _, envelope := range []bool{false, true} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/sessions/"+string(session.ID())+"/events?envelope="+strconv.FormatBool(envelope), nil)
+		req.Header.Set("Authorization", "Bearer token-a")
+		req.Header.Set("Last-Event-ID", "9999")
+		response, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(response.Body)
+		var frame []string
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			if line = strings.TrimSpace(line); line == "" {
+				break
+			}
+			frame = append(frame, line)
+		}
+		name := "event: stream_reset"
+		if envelope {
+			name = "event: agent_event"
+		}
+		want := []string{name, `data: {"type":"stream_reset","session":"` + string(session.ID()) + `","reason":"cursor_ahead","cursor":9999}`}
+		if !reflect.DeepEqual(frame, want) {
+			t.Fatal(frame)
+		}
+		if got := catchupFrames(t, reader, records[len(records)-1].Sequence, envelope); got[0] != records[0].Sequence || len(got) != len(records) {
+			t.Fatal(got)
+		}
+		cancel()
+		response.Body.Close()
+	}
+	wait(t, func() bool { return session.Info().Subscribers == 0 })
+}
+
+// stallingWriter runs a hook inside the first frame's write, which is where a
+// slow client holds the handler while the session keeps emitting.
+type stallingWriter struct {
+	*httptest.ResponseRecorder
+	stall func()
+	stop  func(written string)
+}
+
+func (w *stallingWriter) Write(data []byte) (int, error) {
+	if stall := w.stall; stall != nil && strings.Contains(string(data), "data: ") {
+		w.stall = nil
+		stall()
+	}
+	n, err := w.ResponseRecorder.Write(data)
+	w.stop(string(data))
+	return n, err
+}
+
+func TestObserveTellsASlowClientWhereTheHoleIs(t *testing.T) {
+	// The queue sheds its oldest: replayed events first, then live ones.
+	observe := func(id agent.SessionID) *http.Request {
+		return httptest.NewRequest("GET", "/sessions/"+string(id)+"/events?envelope=true", nil)
+	}
+	t.Run("live", func(t *testing.T) { slowClient(t, 1, agent.SubscriberQueueMax+50, observe) })
+	t.Run("replayed", func(t *testing.T) { slowClient(t, 150, agent.SubscriberQueueMax-100, observe) })
+	t.Run("own turn", func(t *testing.T) {
+		slowClient(t, 0, agent.SubscriberQueueMax+50, func(id agent.SessionID) *http.Request {
+			r := httptest.NewRequest("POST", "/sessions/"+string(id)+"/messages/stream", strings.NewReader(`{"message":"go"}`))
+			r.Header.Set("Content-Type", "application/json")
+			return r
+		})
+	})
+}
+
+func slowClient(t *testing.T, seed, more agent.EventSequence, request func(agent.SessionID) *http.Request) {
+	s, session, _ := catchupHTTP(t)
+	newest := func() agent.EventSequence {
+		records := session.Events()
+		if len(records) == 0 {
+			return 0
+		}
+		return records[len(records)-1].Sequence
+	}
+	for newest() < seed {
+		if _, err := session.Run(context.Background(), "seed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seeded := newest()
+	// Only against a hang: the turns take seconds, and many more under -race.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var last agent.EventSequence
+	w := &stallingWriter{ResponseRecorder: httptest.NewRecorder()}
+	w.stall = func() {
+		for newest() < seeded+more {
+			if _, err := session.Run(ctx, "more"); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+		last = newest()
+	}
+	w.stop = func(written string) {
+		if last != 0 && strings.Contains(written, fmt.Sprintf("id: %d\r\n", last)) {
+			cancel()
+		}
+	}
+	r := request(session.ID()).WithContext(ctx)
+	r.Header.Set("Authorization", "Bearer token-a")
+	s.ServeHTTP(w, r)
+	var previous agent.EventSequence
+	resets := 0
+	for _, frame := range strings.Split(w.Body.String(), "\r\n\r\n") {
+		if strings.Contains(frame, `"type":"stream_reset"`) {
+			if strings.Contains(frame, "id: ") || !strings.Contains(frame, fmt.Sprintf(`"reason":"slow_consumer","cursor":%d}`, previous)) {
+				t.Fatal(frame)
+			}
+			resets++
+			previous = 0
+			continue
+		}
+		for _, line := range strings.Split(frame, "\r\n") {
+			if id, ok := strings.CutPrefix(line, "id: "); ok {
+				value, err := strconv.ParseUint(id, 10, 64)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if previous != 0 && agent.EventSequence(value) != previous+1 {
+					t.Fatalf("silent hole between %d and %d", previous, value)
+				}
+				previous = agent.EventSequence(value)
+			}
+		}
+	}
+	if resets != 1 || previous != last {
+		t.Fatal(resets, previous, last)
 	}
 }
 

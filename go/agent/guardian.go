@@ -124,16 +124,41 @@ func (guardian *AgentGuardian) Review(ctx context.Context, request GuardianReque
 	child.label = guardian.parent.label + ">auditor"
 	child.lineage.Role = AgentRole("auditor")
 	child.systemBuilder = FixedSystem(guardianSystem)
-	answer, err := child.RunWithContext(ctx, fmt.Sprintf(guardianPrompt, request.Tool, request.Rule, request.Message, request.InputPreview), run)
-	if err != nil {
+	if _, err := child.RunWithContext(ctx, fmt.Sprintf(guardianPrompt, request.Tool, request.Rule, request.Message, request.InputPreview), run); err != nil {
 		return GuardianDecision{}, err
 	}
-	return parseGuardianAnswer(answer), nil
+	// A review that ran into a limit or an error, a refusal, a cut-off reply and
+	// a pause can each stop right after "I will read the file to decide whether
+	// to ALLOW this". Only a reply that ended by itself holds a verdict.
+	if child.lastStop != protocol.StopEndTurn && child.lastStop != protocol.StopSequence {
+		return GuardianDecision{Verdict: ReviewAbstain}, nil
+	}
+	// The verdict is what the reviewer said last. A run falls back to an earlier
+	// remark when the last reply has no text, as a refusal has none.
+	return parseGuardianAnswer(lastAssistantText(child.Messages())), nil
+}
+
+func lastAssistantText(messages []protocol.Message) string {
+	if len(messages) == 0 || messages[len(messages)-1].Role != protocol.RoleAssistant {
+		return ""
+	}
+	content := messages[len(messages)-1].Content
+	if text, plain := content.Plain(); plain {
+		return text
+	}
+	var text strings.Builder
+	blocks, _ := content.Blocks()
+	for _, block := range blocks {
+		if value, ok := block.Text(); ok {
+			text.WriteString(value.Text)
+		}
+	}
+	return text.String()
 }
 
 func parseGuardianAnswer(answer string) GuardianDecision {
 	for i := range answer {
-		for _, word := range []string{"ALLOW", "DENY"} {
+		for _, word := range []string{"ALLOW", "DENY", "DEFER"} {
 			if !strings.HasPrefix(answer[i:], word) {
 				continue
 			}
@@ -146,6 +171,9 @@ func parseGuardianAnswer(answer string) GuardianDecision {
 			}
 			if pytext.IsWord(before) || pytext.IsWord(after) {
 				continue
+			}
+			if word == "DEFER" { // "cannot tell whether to ALLOW it" may follow
+				return GuardianDecision{Verdict: ReviewAbstain}
 			}
 			reason := pytext.Strip(answer)
 			for index, r := range reason {

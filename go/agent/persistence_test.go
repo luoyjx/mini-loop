@@ -27,7 +27,7 @@ type runtimeStateStore struct {
 	faults                                 map[string]error
 	panicAppend                            bool
 	countMismatch                          bool
-	renewReject                            bool
+	renewReject                            bool // somebody else took the lease
 	acquireCalls, renewCalls, releaseCalls int
 	onEvent                                func(SessionEventRecord)
 }
@@ -200,7 +200,10 @@ func (s *runtimeStateStore) RenewLease(_ context.Context, id SessionID, owner Le
 	if err := s.faults["renew"]; err != nil {
 		return false, err
 	}
-	return !s.renewReject && s.holders[id] == owner, nil
+	if s.renewReject {
+		s.holders[id] = "foreign"
+	}
+	return s.holders[id] == owner, nil
 }
 func (s *runtimeStateStore) ReleaseLease(_ context.Context, id SessionID, owner LeaseOwner) error {
 	s.mu.Lock()
@@ -815,7 +818,7 @@ func TestStateActualPythonSessionRecipe(t *testing.T) {
 		backing.renewReject = true
 		s.core.messages = []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent("start")}}
 		s.core.publishLive()
-		err := s.core.persistence.capture(&SessionEventRecord{Sequence: 1, SessionID: s.ID(), TranscriptEpoch: 1, Event: SessionEvent{kind: EventStatus, status: StatusEvent{Status: StatusRunning}}})
+		_, err := s.core.persistence.capture(&SessionEventRecord{Sequence: 1, SessionID: s.ID(), TranscriptEpoch: 1, Event: SessionEvent{kind: EventStatus, status: StatusEvent{Status: StatusRunning}}})
 		expected := source.UnconfirmedStopped
 		if confirmed {
 			expected = source.ConfirmedStopped
@@ -838,7 +841,7 @@ func TestStateActualPythonSessionRecipe(t *testing.T) {
 			backing.faults[failure.Name] = errors.New("fixture write fault")
 			var err error
 			if failure.Name == "event" {
-				err = s.core.persistence.capture(&SessionEventRecord{Sequence: 1, SessionID: s.ID(), TranscriptEpoch: 1, Event: SessionEvent{kind: EventStatus, status: StatusEvent{Status: StatusRunning}}})
+				_, err = s.core.persistence.capture(&SessionEventRecord{Sequence: 1, SessionID: s.ID(), TranscriptEpoch: 1, Event: SessionEvent{kind: EventStatus, status: StatusEvent{Status: StatusRunning}}})
 			} else {
 				err = s.core.persistence.guard(s.core.messages)
 			}

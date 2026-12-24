@@ -120,6 +120,8 @@ The table is the fastest way to distinguish “implemented” from “active her
 | Sandbox, secret registry, SQLite state | **Null boundaries** | Inject/configure the protection needed by the deployment |
 | Owner-scoped skills, memory, and personal-skill publication | **Off** | Configure `MINILOOP_USER_RESOURCES_ROOT` and authenticated owners |
 | Token-efficiency pipeline and semantic code tools | **Off** | Explicit `shadow`/`enforce` and pinned `ast-outline` settings |
+| Turn token budget | **Off** | `MINILOOP_TURN_TOKEN_BUDGET=N`: one turn and everything it delegates stop starting model calls once N billed tokens are used |
+| Project instructions (`AGENTS.md`) | **Off** | `MINILOOP_PROJECT_DOC_MAX_BYTES=N`, for sessions bound to a checkout; context for the model, never authority |
 | Guardian approval reviewer | **Off** | `MINILOOP_GUARDIAN=1`; it may approve, deny, or defer, never widen authority |
 | Typed decisions: choice, score, and noul | **Off, including the full feature bundle** | `MINILOOP_DECISIONS=llm\|jev` or explicit `install_decisions()`; judgments return data through the existing tool boundary |
 | Declarative workflow MVP | **Off, process-local** | Trusted Python construction with `enable_workflows=True` |
@@ -200,7 +202,8 @@ curl -sN -XPOST localhost:8000/sessions/$SID/messages/stream \
 ```
 
 Every event carries `seq`, `ts`, `session`, and `type`; agent events also carry
-lineage and turn correlation. `Last-Event-ID` supports reconnection.
+lineage and turn correlation. `Last-Event-ID` supports reconnection within
+a bounded window; a `stream_reset` frame says when events were missed.
 `assistant_text.phase` is authoritative: `commentary` means the turn continues,
 while `final_answer` means the agent is returning. The terminal `done` event is
 always `final_answer`. See [Agent trajectories](docs/TRAJECTORIES.md) for the
@@ -271,8 +274,20 @@ separate:
 
 ## Architecture
 
-Architecture review: **2026-11-12**, baseline `99c5721`.
-The [Grok Bot architecture comparison](docs/GROK_BOT_ARCHITECTURE_REVIEW.md)
+Architecture review: **2026-12-25**, baseline `531106a`.
+This iteration ports five behaviours from a source review of the Codex harness to
+Python and Go: compaction keeps the user's own messages, every subagent start gets
+one terminal event while its process lives, a resumed event stream reports its holes,
+a session is claimed before a restore repairs it, a turn can be given a
+token budget shared with everything it delegates, and a bound checkout can supply
+its `AGENTS.md`. The last two are **off by default**. No component, authority or
+store was added; the [Codex parity plan](docs/CODEX_PARITY_PLAN.md) records the
+evidence, the [delivery record](docs/audits/codex-harness-r8-r12-2026-12-25.md) the
+gates that were run, and the [iteration illustration](docs/audits/codex-harness-r8-r12-2026-12-25.png)
+marks where the changes sit. The [Rust port design](docs/RUST_PORT_DESIGN.md) is a
+proposal; the repository contains no Rust code.
+
+The previous review, the [Grok Bot architecture comparison](docs/GROK_BOT_ARCHITECTURE_REVIEW.md)
 records eight scoped runtime/harness improvements, including compaction retention,
 durable approval semantics, execution environments and provider contracts. This
 is a documentation-only review: topology, authority, persistence and defaults
@@ -1372,9 +1387,9 @@ flowchart LR
     end
 
     subgraph Runtime["Per-session runtime"]
-        Session["AgentSession<br/>lock · transcript · event stream · lease"]
-        Agent["Agent._loop<br/>model ↔ tool loop · stop semantics"]
-        Context["Context pipeline<br/>agent skills · owner skills / memory<br/>compaction · cache · metering · token efficiency"]
+        Session["AgentSession<br/>lock · transcript · event stream with hole notices · lease"]
+        Agent["Agent._loop<br/>model ↔ tool loop · stop semantics<br/>optional turn token budget shared with delegates"]
+        Context["Context pipeline<br/>agent skills · owner skills / memory · optional project instructions<br/>compaction keeps user messages · cache · metering · token efficiency"]
         Catalog["Immutable tool view<br/>ToolCatalogSnapshot · RoleToolPolicy"]
         Gate["Execution pipeline<br/>before → guard → permission → execute<br/>after → result observers"]
 
@@ -1418,8 +1433,8 @@ flowchart LR
         GoManager["Go SessionManager<br/>explicit full profile · custom catalogue / injector overrides<br/>owner lookup · atomic shell posture / persistence faults<br/>resource snapshots / default scoped memory<br/>workspace policy · raw stores / component lifecycle · drain<br/>detached raw-artifact limits / closed posture"]
         GoManaged["Go ManagedSession<br/>admission · active cancellation · status / done<br/>completed fork history · lineage · stored epoch / request reads"]
         GoControls["Owned session controls<br/>bounded steering · live mode · posture notes"]
-        GoSession["Go Session<br/>Python role strip/lower · raw duplicate order before normalized selection<br/>raw lowercase child label · Explore aliases stay readonly<br/>trusted human / peer context · omitted ≠ empty metadata<br/>snapshots remain observations · peer derivation clears approvals<br/>prompt hooks · explicit injector overrides · Todo reminder<br/>all-call shell / MCP preparation · ordered scalar keys · staged binding/query faults · ordered parallel groups · inherited pools · events<br/>result event → output hash · exclusive stop / parallel group join<br/>whole successful batch → step ledger / result history<br/>integer stuck thresholds / named Source slice faults<br/>exact unpublished-batch observation; strict public validation<br/>configured coalescing · interrupted text<br/>DefaultRecovery · modern / explicit then captured legacy fallback<br/>live / side history ownership<br/>default goal stop · bounded continuation<br/>optional writable memory capture"]
-        GoContext["Context pipeline · typed public helper SDK<br/>explicit sections / runtime facts / scoped memory builders<br/>fitted schemas · exact custom schema metadata · skills · cache · token meter<br/>pinned layers · optional closed memory selection/index / team inbox<br/>trusted caller parsing profile · no authority grant<br/>original UTF-8 preflight → guarded spill → snip → micro → summary · optional plan guidance<br/>efficiency: observation · response → request guard/ledger → cache"]
+        GoSession["Go Session<br/>Python role strip/lower · raw duplicate order before normalized selection<br/>raw lowercase child label · Explore aliases stay readonly<br/>trusted human / peer context · omitted ≠ empty metadata<br/>snapshots remain observations · peer derivation clears approvals<br/>prompt hooks · explicit injector overrides · Todo reminder<br/>all-call shell / MCP preparation · ordered scalar keys · staged binding/query faults · ordered parallel groups · inherited pools · events<br/>result event → output hash · exclusive stop / parallel group join<br/>whole successful batch → step ledger / result history<br/>integer stuck thresholds / named Source slice faults<br/>exact unpublished-batch observation; strict public validation<br/>configured coalescing · interrupted text<br/>optional turn token budget shared with delegates<br/>DefaultRecovery · modern / explicit then captured legacy fallback<br/>live / side history ownership<br/>default goal stop · bounded continuation<br/>optional writable memory capture"]
+        GoContext["Context pipeline · typed public helper SDK<br/>optional bound-checkout project instructions · compaction keeps user messages<br/>explicit sections / runtime facts / scoped memory builders<br/>fitted schemas · exact custom schema metadata · skills · cache · token meter<br/>pinned layers · optional closed memory selection/index / team inbox<br/>trusted caller parsing profile · no authority grant<br/>original UTF-8 preflight → guarded spill → snip → micro → summary · optional plan guidance<br/>efficiency: observation · response → request guard/ledger → cache"]
         GoBrowser["Embedded Python browser sources<br/>public console / ui shell<br/>authenticated data requests"]
         GoTraceCLI["Go traceview CLI<br/>operator-selected export / stored runs<br/>private standalone HTML"]
         GoTraceView["Typed ledger / HTML renderer<br/>selected header fields · typed span fold<br/>phase-specific metric ints · unbounded sums<br/>legacy payload inspectors · final UTF-8 check<br/>escaped text · embedded CSS / filter JS"]
@@ -1467,7 +1482,7 @@ flowchart LR
         GoGate -. explicit-human workflow tools .-> GoWorkflow
         GoWorkflow -. events / summaries / later-turn results .-> GoSession
         GoResources["Bound session resources<br/>TodoWrite · load_skill · ask_user · compress · task<br/>optional task / plan / goal / team / workflow / masked recovery tools · goal CAS snapshots<br/>snapshot · digest check · deferred summary"]
-        GoChildren["Fresh subagent / auditor sessions<br/>capability-selected tools · peer RunContext<br/>inherited seams / pools · fresh counters"]
+        GoChildren["Fresh subagent / auditor sessions<br/>one terminal event per started run<br/>capability-selected tools · peer RunContext<br/>inherited seams / pools · fresh counters"]
         GoLaunch -. parent role: nonempty MINILOOP_RELOAD .-> GoReload
         GoReload -. native child: fd handoff / actual bind recheck .-> GoLaunch
         GoReload -. owned subscription: read / Close / join .-> GoObserverSDK
@@ -4115,10 +4130,10 @@ it follows the construction seams from caller identity through serving.
 | Concern | Variables |
 |---|---|
 | Provider | `ANTHROPIC_API_KEY`, `MODEL_ID`, `ANTHROPIC_BASE_URL` |
-| Runtime limits | `MINILOOP_MAX_CONCURRENT_*`, turn/token/compaction/bash limits |
+| Runtime limits | `MINILOOP_MAX_CONCURRENT_*`, turn/token/compaction/bash limits, `MINILOOP_TURN_TOKEN_BUDGET` (0 = off) |
 | Optional modules | `MINILOOP_FEATURES`, `MINILOOP_GUARDIAN` |
 | Typed decisions | `MINILOOP_DECISIONS=off\|llm\|jev`, `TYPESAFE_API_KEY`, `MINILOOP_DECISION_MODEL` |
-| Workspace and resources | `MINILOOP_WORKSPACE_ROOT`, `MINILOOP_BINDABLE_ROOTS` (directories a session may be bound to via `POST /sessions {"workspace": ...}`; empty refuses binding), `MINILOOP_REPO_ROOT`, `MINILOOP_USER_RESOURCES_ROOT`, `MINILOOP_MEMORY_ROOT` |
+| Workspace and resources | `MINILOOP_WORKSPACE_ROOT`, `MINILOOP_BINDABLE_ROOTS` (directories a session may be bound to via `POST /sessions {"workspace": ...}`; empty refuses binding), `MINILOOP_PROJECT_DOC_MAX_BYTES` (`AGENTS.md` for bound sessions; 0 = off), `MINILOOP_REPO_ROOT`, `MINILOOP_USER_RESOURCES_ROOT`, `MINILOOP_MEMORY_ROOT` |
 | Evidence | `MINILOOP_TRAJECTORIES`, `MINILOOP_TRAJECTORY_ROOT`, content-capture settings |
 | Token efficiency and AST | `MINILOOP_TOKEN_EFFICIENCY_*`, `MINILOOP_AST_OUTLINE_*` |
 
@@ -4230,6 +4245,8 @@ Check the Python contract snapshot before extending the Go port:
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
 | What informed the token-efficiency design? | [Token-efficiency components](docs/TOKEN_EFFICIENCY_COMPONENTS.md) |
 | What is the Python-to-Go migration sequence and current parity? | [Go port plan](GO_PORT_PLAN.md), [parity matrix](GO_PARITY_MATRIX.md), [public scope inventory](GO_PUBLIC_SURFACE_INVENTORY.md), and [provider scope audit](GO_PROVIDER_SCOPE_AUDIT.md) |
+| What has been taken from the Codex harness, and what is left? | [Codex parity plan](docs/CODEX_PARITY_PLAN.md) |
+| What would a Rust port look like, and should there be one? | [Rust port design](docs/RUST_PORT_DESIGN.md) (proposal, not implemented) |
 | Where are the source-level external studies? | [Research Atlas](research-site/README.md) |
 
 ### Go efficiency startup selection

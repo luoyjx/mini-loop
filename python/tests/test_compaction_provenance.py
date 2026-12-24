@@ -83,9 +83,13 @@ def test_the_summary_is_requested_and_framed_as_a_handoff(tmp_path):
     ]
     assert compaction_requests, "no request carried the checkpoint prompt"
 
-    head = session.agent.messages[0]["content"]
-    assert "[Context compressed. Full transcript:" in head
-    assert SUMMARY_PREFIX in head, (
+    summaries = [
+        m["content"] for m in session.agent.messages
+        if isinstance(m["content"], str)
+        and m["content"].startswith("[Context compressed. Full transcript:")
+    ]
+    assert len(summaries) == 1, "a compaction leaves exactly one summary"
+    assert SUMMARY_PREFIX in summaries[0], (
         "the replacement transcript lost its handoff framing"
     )
 

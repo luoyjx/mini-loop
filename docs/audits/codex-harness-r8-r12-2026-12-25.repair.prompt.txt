@@ -1,0 +1,4 @@
+Use case: precise repair of an existing infographic.
+Image 1 is the edit target. Image 2 is the unmodified base diagram and is only a reference for the left side.
+Repair one error: on the left side the last lane, "独立 可选 Demo · Go 个人助理 · go/assistant · 默认关闭 · 部署在本机 Mac", appears twice at the bottom. Keep exactly one copy, as in Image 2, and let the left diagram end after it. Fill the freed space with the same plain dark navy background.
+Change nothing else. Keep the right panel exactly as it is, including every heading, card, tag, marker colour and the final note. Keep every other lane, arrow, box and badge on the left. Do not crop, do not add components, do not add text.

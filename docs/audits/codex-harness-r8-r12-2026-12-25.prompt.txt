@@ -1,0 +1,13 @@
+Use case: infographic-diagram, edit existing architecture image.
+Edit the supplied mini-loop layered architecture base as an iteration overlay. Preserve the entire original architecture image, all existing nodes, arrows, lane boundaries, defaults and authority statements. Do not add any runtime node, service or connection. Do not rewrite or repair the original text. Expand the canvas to the right with a clean, spacious panel on a dark navy background, and keep the original image fully visible on the left, not cropped. Use crisp white Chinese typography, teal markers for changes that are active, amber markers for changes that are off by default, and restrained separators. The panel must be easy to read at full resolution.
+Panel heading, exact text: "对照 Codex harness 的改进"
+Subtitle, exact text: "2026-12-25 · R8–R12 · Python 与 Go"
+Small banner, exact text: "没有新增组件，权限与存储不变"
+Five vertically stacked cards. Cards 1 to 3 have a teal marker, cards 4 and 5 have an amber marker:
+"R8 压缩保留" / "用户原话在预算内逐字保留" / "L3 Context"
+"R9 子代理终态" / "每个开始只有一个结束：完成、失败或取消" / "L3 Session"
+"R10 续传缺口" / "事件有缺口时明确通知客户端" / "L1 SSE · L5 事件"
+"R11 轮次预算" / "一轮与它委派的一切共用 token 上限" / "L3 · 默认关闭"
+"R12 项目指令" / "绑定的检出目录可加载 AGENTS.md" / "L3 Context · 默认关闭"
+Final small note, exact text: "Rust port：仅设计方案，未实现"
+Do not draw cross-panel arrows. The panel references existing lane names in text only. Do not imply a global quota, a new sandbox, production HA, or an existing Rust implementation. This is a readable annotated iteration image, not a new deployment diagram.

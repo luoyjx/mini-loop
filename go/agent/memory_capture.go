@@ -117,7 +117,7 @@ func (s *Session) captureMemories(ctx context.Context) error {
 	if err := stateRunError(ctx); err != nil {
 		return err
 	}
-	if !s.automaticMemoryEnabled() || s.permissionMode() == ModeReadonly {
+	if !s.automaticMemoryEnabled() || s.permissionMode() == ModeReadonly || turnBudget(ctx).exhausted() {
 		return nil
 	}
 	var count, consolidated int

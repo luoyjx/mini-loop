@@ -6381,8 +6381,8 @@
     ]
   },
   "source_sha256": {
-    "AgentSession.emit": "d3a4c6af56d646fbb8a20fb9cf336182f875ca9b79a2468962dd6bba40e24f8a",
-    "AgentSession.subscribe": "ea1b992f3a0cd2de26cefd1955593c84c50275783ee59fab1ee60c910c673432",
+    "AgentSession.emit": "9122da1acb04f68b9d581dbefdc148c2f8d25d794d42d5e578ce287a30f8d7a2",
+    "AgentSession.subscribe": "3f3c51ec05bafccbd44ec2a5ac99c98cb609dea6a92cc53565d9f4b2b4e74ef7",
     "ImmutableMultiDict.__init__": "98a087393d4cbd728ae1c20f3912b25511589fff64e17b8fb4fc38fbb70b545c",
     "QueryParams.__init__": "f1dfaccb4755cab7d5925c23a616a1e7439e3922e6ee65cc7b54e1613d655eb8",
     "SQLiteStateStore.append_messages": "ede70c630a32a97fbfc1e0959a9846982421d630b6d62bbd2450b97166cd3d9d",
@@ -6395,7 +6395,7 @@
     "credential": "5adf0ed91a6e4a32210d71c53af291871fc72c89a620e507705ae79403ec33e0",
     "principal": "b79989f96210dc642f23c2f0065a7386ec52512611c552074c906fd4bec63aec",
     "require": "65b2aa2d44024820932b768001bd64972c700cee748b8a1f9a5dab211fada742",
-    "routes": "d3564ed51475cb02a16d03c5130bb686df70e64f7cdb697193131d7d69348705"
+    "routes": "ef7beadd66af9ca13b76bea943cbbb347e004aa6da17649689329870be3f913f"
   },
   "versions": {
     "fastapi": "0.136.3",

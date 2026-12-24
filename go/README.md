@@ -530,9 +530,8 @@ Restore read/repair errors prevent publication. Existing historical rows and
 workspaces are retained, including any partial writes; no fleet transaction or
 repair rollback is claimed. Stop waits for restore and refuses late publication.
 Already live IDs are skipped, while reserved/retired IDs fail. Source snapshot 46
-captures seven actual Python/SQLite cases and its repair-time Todo/queue overwrite,
-physical sequence reset and repair-before-claim behavior; Go explicitly fixes
-those three boundaries. Tests make the first resumed model request and check
+captures seven actual Python/SQLite cases. Both sides claim before they repair, keep
+Todo and steering through it, and number new events past every stored one. Tests make the first resumed model request and check
 pairing and persistence-before-request. The test backing does not prove SQL,
 restarts, concurrent connections or cross-process fencing. Plan/goal event
 variants remain unsupported. `RestoreScheduledSession(ctx, id)` is the privileged
@@ -879,6 +878,8 @@ boundaries are refused. Later source turns/idle wakeup can progress during child
 provisioning without changing that captured history. Construction failure releases admission and cleans unused
 scratch; shutdown joins pending creation. Successful forks emit `session_forked`
 in the source stream, and child detail/listing exposes `forked_from`.
+A source that another process holds is copied as this process last read it: an open
+turn is closed in the copy, and the source gets no event.
 
 The HTTP route is `POST /sessions/{id}/fork`: ownership precedes rate budget,
 busy returns 409 and success returns child Info. This implementation is

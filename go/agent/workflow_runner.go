@@ -23,9 +23,11 @@ type WorkflowRunnerConfig struct {
 	MaxRounds                 *int
 	Model                     string
 	MaxTokens, TokenThreshold int
-	Catalog                   *ToolCatalog
-	RolePolicy                RoleToolPolicy
-	Recovery                  Recovery
+	// TurnTokenBudget bounds each worker on its own; zero is off.
+	TurnTokenBudget int
+	Catalog         *ToolCatalog
+	RolePolicy      RoleToolPolicy
+	Recovery        Recovery
 	// Used only when Recovery is nil; selection happens when each worker starts.
 	DefaultRecoveryConfig     *RecoveryConfig
 	CachePolicy               CachePolicy
@@ -73,7 +75,7 @@ func NewFreshWorkflowRunner(config WorkflowRunnerConfig) (*FreshWorkflowRunner, 
 	if config.Provider == nil || config.Owner == "" || config.ResolveContext == nil {
 		return nil, errors.New("workflow runner requires provider, owner and live context resolver")
 	}
-	if config.MaxTokens < 0 || config.TokenThreshold < 0 {
+	if config.MaxTokens < 0 || config.TokenThreshold < 0 || config.TurnTokenBudget < 0 {
 		return nil, errors.New("workflow model budgets cannot be negative")
 	}
 	for _, limiter := range []*ConcurrencyLimiter{config.ModelLimiter, config.ToolLimiter} {
@@ -232,6 +234,7 @@ func (runner *FreshWorkflowRunner) Run(ctx context.Context, execution workflows.
 	if runner.config.TokenThreshold != 0 {
 		worker.tokenThreshold = runner.config.TokenThreshold
 	}
+	worker.turnTokenBudget = runner.config.TurnTokenBudget
 	worker.compactor = InMemoryCompactor{worker.tokenThreshold, 50}
 	if runner.config.Recovery != nil {
 		worker.recovery = runner.config.Recovery

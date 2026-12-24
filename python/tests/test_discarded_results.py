@@ -53,6 +53,7 @@ ALLOWED_DISCARDS = {
     ("builtins.py", "install_session_query"): "registers tools; the Error strings are in nested handlers",
     ("builtins.py", "install_self_audit"): "registers tools; the Error strings are in nested handlers",
     ("__main__.py", "run"): "uvicorn.run, unrelated to this package",
+    ("guardian.py", "run"): "a run that ended in an error or on a limit has no finished last reply, which is what the verdict is read from",
     ("runner.py", "run"): "workflow runner records the outcome through its own store",
     ("worktrees.py", "bind_worktree"): "binding is advisory; creation already succeeded",
     ("server.py", "send"): "the ASGI send callable returns None; it is awaited for its side effect (emitting the 413), not for a result -- a different `send` than MessageBus.send",

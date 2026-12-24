@@ -306,6 +306,13 @@ func (GoalContinuation) Stop(ctx context.Context, value StopContext) (*string, e
 		state.mu.Unlock()
 		return nil, nil
 	}
+	if budget := turnBudget(ctx); budget.exhausted() {
+		// A round recorded now would never reach the model, and the goal would
+		// end blocked for having used up rounds that did not happen.
+		state.mu.Unlock()
+		s.stopForBudget(budget)
+		return nil, nil
+	}
 	if goal.Revision == GoalRevision(math.MaxInt64) {
 		state.mu.Unlock()
 		return nil, errors.New("goal revision exhausted")

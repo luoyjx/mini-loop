@@ -38,6 +38,7 @@ PER_TURN = {
     "_rounds_without_tools": "a new user turn is a new intent",
     "_stuck_nudges": "the nudge budget is spent per user turn",
     "_resumptions": "a pause budget that accrues across turns stops working",
+    "_budget_reminded": "each turn has a token budget of its own to be warned about",
 }
 
 #: Counters that deliberately outlive a turn, and why.

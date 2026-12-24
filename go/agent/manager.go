@@ -106,7 +106,7 @@ func NewSessionManager(config ManagerConfig) (*SessionManager, error) {
 	if defaults.PermissionMode == "" {
 		defaults.PermissionMode = ModeInteractive
 	}
-	if !defaults.PermissionMode.Valid() || defaults.MaxRounds < 0 || defaults.MaxTokens < 0 || defaults.TokenThreshold < 0 || defaults.SubagentMaxDepth < 0 || defaults.SubagentMaxRounds < 0 {
+	if !defaults.PermissionMode.Valid() || defaults.MaxRounds < 0 || defaults.MaxTokens < 0 || defaults.TokenThreshold < 0 || defaults.SubagentMaxDepth < 0 || defaults.SubagentMaxRounds < 0 || defaults.TurnTokenBudget < 0 || defaults.ProjectDocMaxBytes < 0 {
 		return nil, errors.New("invalid session defaults")
 	}
 	if defaults.Model == "" {
@@ -453,6 +453,7 @@ func (manager *SessionManager) create(ctx context.Context, request CreateSession
 		return nil, err
 	}
 	session.workspaceBound = !scratch
+	manager.bindProjectInstructions(session)
 	pending = session
 	session.core.explicitSystem = clonePointer(system)
 	if seed != nil {
@@ -487,7 +488,7 @@ func (manager *SessionManager) baseManagedRuntimeConfig(id SessionID, owner Owne
 	if system != nil {
 		builder = FixedSystem(*system)
 	}
-	runtime := RuntimeConfig{GuardianEnabled: services.GuardianEnabled, DecisionTools: services.DecisionTools, DecisionProvider: services.DecisionProvider, DecisionLLM: services.DecisionLLM, GoalTools: services.GoalTools, PlanModeTools: services.PlanModeTools, PlanApprover: services.PlanApprover, StateStore: services.StateStore, StateLeaseOwner: manager.leaseOwner, StateLeaseTTL: manager.config.StateLeaseTTL, CronTools: services.CronTools, Cron: manager, BackgroundTools: services.BackgroundTools, WorktreeTools: services.WorktreeTools, Worktrees: services.Worktrees, WorkspaceBashFactory: services.BashFactory, TaskTools: services.TaskTools, Trajectories: services.Trajectories, Build: services.Build, ID: id, Owner: owner, Provider: services.Provider, Recovery: services.Recovery, Spill: services.Spill, StreamProgress: services.StreamProgress, Bash: bash, Workspace: path, Mode: mode, MaxRounds: defaults.MaxRounds, Skills: services.Skills, Approvals: services.Approvals, ActionJournal: services.ActionJournal, Secrets: services.Secrets, Hooks: services.Hooks, Model: model, MaxTokens: defaults.MaxTokens, TokenThreshold: defaults.TokenThreshold, SubagentMaxDepth: defaults.SubagentMaxDepth, SubagentMaxRounds: defaults.SubagentMaxRounds, SystemBuilder: builder, Compactor: services.Compactor, Subagents: services.Subagents, RoleToolPolicy: services.RoleToolPolicy, CachePolicy: services.CachePolicy, StuckDetector: services.StuckDetector, StopHooks: services.StopHooks, UserPromptHooks: services.UserPromptHooks, Injectors: services.Injectors, EventSink: services.EventSink, ModelLimiter: services.ModelLimiter, ToolLimiter: services.ToolLimiter}
+	runtime := RuntimeConfig{GuardianEnabled: services.GuardianEnabled, DecisionTools: services.DecisionTools, DecisionProvider: services.DecisionProvider, DecisionLLM: services.DecisionLLM, GoalTools: services.GoalTools, PlanModeTools: services.PlanModeTools, PlanApprover: services.PlanApprover, StateStore: services.StateStore, StateLeaseOwner: manager.leaseOwner, StateLeaseTTL: manager.config.StateLeaseTTL, CronTools: services.CronTools, Cron: manager, BackgroundTools: services.BackgroundTools, WorktreeTools: services.WorktreeTools, Worktrees: services.Worktrees, WorkspaceBashFactory: services.BashFactory, TaskTools: services.TaskTools, Trajectories: services.Trajectories, Build: services.Build, ID: id, Owner: owner, Provider: services.Provider, Recovery: services.Recovery, Spill: services.Spill, StreamProgress: services.StreamProgress, Bash: bash, Workspace: path, Mode: mode, MaxRounds: defaults.MaxRounds, Skills: services.Skills, Approvals: services.Approvals, ActionJournal: services.ActionJournal, Secrets: services.Secrets, Hooks: services.Hooks, Model: model, MaxTokens: defaults.MaxTokens, TokenThreshold: defaults.TokenThreshold, SubagentMaxDepth: defaults.SubagentMaxDepth, SubagentMaxRounds: defaults.SubagentMaxRounds, TurnTokenBudget: defaults.TurnTokenBudget, SystemBuilder: builder, Compactor: services.Compactor, Subagents: services.Subagents, RoleToolPolicy: services.RoleToolPolicy, CachePolicy: services.CachePolicy, StuckDetector: services.StuckDetector, StopHooks: services.StopHooks, UserPromptHooks: services.UserPromptHooks, Injectors: services.Injectors, EventSink: services.EventSink, ModelLimiter: services.ModelLimiter, ToolLimiter: services.ToolLimiter}
 	runtime.Tools = services.Tools
 	runtime.DefaultRecoveryConfig = services.DefaultRecoveryConfig
 	runtime.featureLifecycle = manager.config.EnableFeatures

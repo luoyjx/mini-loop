@@ -140,7 +140,7 @@ func fakeManagerConfig(ctx context.Context, settings config.Settings, delay time
 		Efficiency:    &efficiencyConfig,
 		WorkspaceRoot: settings.WorkspaceRoot, BindableRoots: settings.BindableRoots,
 		ModelConcurrency: agent.ConcurrencyLimit(settings.MaxConcurrentLLM), ToolConcurrency: agent.ConcurrencyLimit(settings.MaxConcurrentTools), ApprovalTimeout: settings.ApprovalTimeout.Duration(),
-		Defaults: agent.SessionDefaults{Model: settings.Model, PermissionMode: agent.ModeInteractive, MaxRounds: settings.MaxTurns, MaxTokens: settings.MaxTokens, TokenThreshold: settings.TokenThreshold, SubagentMaxDepth: settings.SubagentMaxDepth, SubagentMaxRounds: settings.SubagentMaxRounds},
+		Defaults: agent.SessionDefaults{Model: settings.Model, PermissionMode: agent.ModeInteractive, MaxRounds: settings.MaxTurns, MaxTokens: settings.MaxTokens, TokenThreshold: settings.TokenThreshold, SubagentMaxDepth: settings.SubagentMaxDepth, SubagentMaxRounds: settings.SubagentMaxRounds, TurnTokenBudget: settings.TurnTokenBudget, ProjectDocMaxBytes: settings.ProjectDocMaxBytes},
 		Services: agent.ManagerServices{GuardianEnabled: settings.GuardianEnabled, Provider: agent.NewFakeProvider(agent.FakeProviderConfig{Delay: delay}).ObjectView(), Memory: shared, UserResources: resources, Skills: catalog, DefaultRecoveryConfig: recoveryConfig, Trajectories: traces, BashFactory: fakeBashFactory{time.Duration(settings.BashTimeout) * time.Second}},
 	}, nil
 }

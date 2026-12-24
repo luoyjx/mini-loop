@@ -102,6 +102,14 @@ class GoalContinuation(Hook):
         goal = current_goal(agent)
         if goal is None or goal["phase"] != "active" or not _armed(agent):
             return None
+        budget = getattr(agent, "token_budget", None)
+        if budget is not None and budget.exhausted:
+            # A round recorded now would never reach the model, and the goal
+            # would end blocked for having used up rounds that did not happen.
+            await agent._send(
+                "token_budget_exhausted", limit=budget.limit, used=budget.used
+            )
+            return None
         if goal["rounds_started"] >= goal["max_rounds"]:
             goal["revision"] += 1
             goal["phase"] = "blocked"

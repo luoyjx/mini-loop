@@ -65,8 +65,26 @@ func NewLLMDecisionProvider(parent *Session, run RunContext, config DecisionLLMC
 	return &LLMDecisionProvider{provider: parent.provider, recovery: parent.recovery, model: parent.model, config: config, label: parent.label + "/decision", depth: parent.depth + 1, sessionID: parent.id, owner: parent.owner, workspace: parent.workspace, run: run.clone(), secrets: parent.secrets, limiter: parent.modelLimiter, events: parent.events}, nil
 }
 
-// This adapter deliberately exposes Complete only. Complete-response validation
-// happens inside the recovery call so partial replies cannot be continued.
+// decisionRecovery validates inside the recovery call, so that a partial reply
+// cannot be continued, and outside the provider, so that it is billed first.
+type decisionRecovery struct{ recovery Recovery }
+
+func (r decisionRecovery) Recover(ctx context.Context, input RecoveryInput, services RecoveryServices) (protocol.ModelReply, error) {
+	call := services.Call
+	services.Call = func(ctx context.Context, request protocol.ModelRequest) (protocol.ModelReply, error) {
+		reply, err := call(ctx, request)
+		if err == nil {
+			err = completeDecisionResponse(reply)
+		}
+		if err != nil {
+			return protocol.ModelReply{}, err
+		}
+		return reply, nil
+	}
+	return r.recovery.Recover(ctx, input, services)
+}
+
+// This adapter deliberately exposes Complete only.
 type decisionCompleteProvider struct{ provider Provider }
 
 func (p decisionCompleteProvider) Complete(ctx context.Context, request protocol.ModelRequest) (reply protocol.ModelReply, err error) {
@@ -76,14 +94,7 @@ func (p decisionCompleteProvider) Complete(ctx context.Context, request protocol
 			err = decisions.LLMFailure(false)
 		}
 	}()
-	reply, err = p.provider.Complete(ctx, request)
-	if err != nil {
-		return protocol.ModelReply{}, err
-	}
-	if err := completeDecisionResponse(reply); err != nil {
-		return protocol.ModelReply{}, err
-	}
-	return reply, nil
+	return p.provider.Complete(ctx, request)
 }
 func completeDecisionResponse(reply protocol.ModelReply) error {
 	if reply.StopReason != protocol.StopEndTurn {
@@ -125,7 +136,7 @@ func (p *LLMDecisionProvider) Evaluate(ctx context.Context, request decisions.Re
 		return decisions.Result{}, err
 	}
 	child.label, child.depth, child.currentRun = p.label, p.depth, run
-	child.recovery, child.model, child.cachePolicy, child.modelLimiter = p.recovery, p.model, NullCachePolicy{}, p.limiter
+	child.recovery, child.model, child.cachePolicy, child.modelLimiter = decisionRecovery{p.recovery}, p.model, NullCachePolicy{}, p.limiter
 	child.secrets, child.events.secrets, child.events.parent = p.secrets, p.secrets, p.events
 	child.events.setScope(EventScope{Label: p.label, Depth: p.depth, RunContext: run})
 	body, err := protocol.PythonJSON(request, false, false)

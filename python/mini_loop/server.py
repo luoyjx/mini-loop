@@ -276,15 +276,6 @@ def _require_owned_trajectory(request: Request, record) -> None:
         raise HTTPException(status_code=404, detail="No such trajectory")
 
 
-#: The most events a reconnecting SSE client is caught up on from the durable
-#: store. The in-memory backlog holds only the last 200, so a client that missed
-#: more than that gapped -- the events are durable, but the resume never read
-#: them. Read the newest window after the client's last-event-id instead, bounded
-#: so a resume from far back cannot force an unbounded read (round 143's lesson,
-#: on the event stream). A client further behind than this reconnects fresh.
-MAX_EVENT_CATCHUP = 2000
-
-
 #: The largest trajectory served as a single in-memory JSON document (the
 #: structured `get()` view, and the JSON export). A long run records the full
 #: model input at every model call, so a trajectory grows to tens of MB;
@@ -402,6 +393,25 @@ class RequestSizeLimit:
             return await receive()
 
         await self.app(scope, replay, send)
+
+
+def _stream_reset(
+    session_id: str, reason: str, cursor: int, *, envelope: bool = False
+) -> dict:
+    """The frame that tells a client its picture has a hole.
+
+    It re-reads the session instead of trusting what it accumulated. The frame
+    has no `id`: it is about this connection, is not in the log, and must not
+    move the cursor the browser will resume from.
+    """
+
+    return {
+        "event": "agent_event" if envelope else "stream_reset",
+        "data": json.dumps({
+            "type": "stream_reset", "session": session_id,
+            "reason": reason, "cursor": cursor,
+        }),
+    }
 
 
 def create_app(
@@ -726,7 +736,10 @@ def _register_routes(app: FastAPI) -> None:
             task.add_done_callback(manager._cleanup_tasks.discard)
             return {"session": session_id, "queued": 0, "busy": False,
                     "delivered": "new_turn"}
-        queued = session.steer(req.message)
+        try:
+            queued = session.steer(req.message)
+        except RuntimeError as error:  # stopped, while its last turn still ends
+            raise HTTPException(status_code=503, detail=str(error)) from None
         return {"session": session_id, "queued": queued, "busy": True,
                 "delivered": "steering"}
 
@@ -1237,6 +1250,16 @@ def _register_routes(app: FastAPI) -> None:
 
         async def gen():
             q = session.subscribe(replay=False)
+            delivered = 0
+
+            def frames(event: dict):
+                nonlocal delivered
+                if delivered < q.shed < event["seq"]:
+                    yield _stream_reset(session_id, "slow_consumer", delivered)
+                yield {"id": str(event["seq"]), "event": event["type"],
+                       "data": json.dumps(event)}
+                delivered = event["seq"]
+
             run_task = asyncio.create_task(
                 session.run(
                     req.message,
@@ -1248,15 +1271,13 @@ def _register_routes(app: FastAPI) -> None:
                     getter = asyncio.ensure_future(q.get())
                     done, _ = await asyncio.wait({getter, run_task}, return_when=asyncio.FIRST_COMPLETED)
                     if getter in done:
-                        event = getter.result()
-                        yield {"id": str(event["seq"]), "event": event["type"],
-                               "data": json.dumps(event)}
+                        for frame in frames(getter.result()):
+                            yield frame
                     else:
                         getter.cancel()
                         while not q.empty():
-                            event = q.get_nowait()
-                            yield {"id": str(event["seq"]), "event": event["type"],
-                                   "data": json.dumps(event)}
+                            for frame in frames(q.get_nowait()):
+                                yield frame
                         break
             finally:
                 session.unsubscribe(q)
@@ -1268,7 +1289,6 @@ def _register_routes(app: FastAPI) -> None:
     @app.get("/sessions/{session_id}/events")
     async def observe(request: Request, session_id: str, envelope: bool = False):
         session = _require(request, session_id)
-        store = _manager(request).state_store
 
         def _sse(event: dict) -> dict:
             return {
@@ -1277,9 +1297,12 @@ def _register_routes(app: FastAPI) -> None:
                 "data": json.dumps(event),
             }
 
+        def _reset(reason: str, cursor: int) -> dict:
+            return _stream_reset(session_id, reason, cursor, envelope=envelope)
+
         async def gen():
             try:
-                last_seen = int(request.headers.get("last-event-id", "0"))
+                last_seen = max(0, int(request.headers.get("last-event-id", "0")))
             except ValueError:
                 last_seen = 0
             # Subscribe before the durable catch-up, so an event emitted between
@@ -1289,25 +1312,27 @@ def _register_routes(app: FastAPI) -> None:
             q = session.subscribe(replay=True)
             delivered = last_seen
             try:
-                loader = getattr(store, "load_events", None)
-                if last_seen > 0 and loader is not None:
-                    # The 200-event backlog is not enough for a client that
-                    # missed more than that. Deliver the newest durable window
-                    # after last-event-id, bounded; the backlog already in the
-                    # queue is de-duplicated against it.
-                    start = max(last_seen, session._seq - MAX_EVENT_CATCHUP)
-                    caught_up = await asyncio.to_thread(
-                        loader, session_id, after=start, limit=MAX_EVENT_CATCHUP
-                    )
-                    for event in caught_up:
-                        if event["seq"] <= delivered:
-                            continue
-                        yield _sse(event)
-                        delivered = event["seq"]
+                # The 200-event backlog is not enough for a client that missed
+                # more than that. Deliver the newest durable window after
+                # last-event-id, bounded; the backlog already in the queue is
+                # de-duplicated against it.
+                caught_up, reset = await session.catch_up_events(last_seen)
+                if reset is not None:
+                    yield _reset(reset, last_seen)
+                    if reset == "cursor_ahead":
+                        delivered = 0
+                for event in caught_up:
+                    yield _sse(event)
+                    delivered = event["seq"]
                 while True:
                     event = await q.get()
                     if event["seq"] <= delivered:
                         continue
+                    # What the queue discarded is a hole only if the catch-up
+                    # above did not already deliver it. It may also lie beyond
+                    # this event, discarded since; then the next one tells.
+                    if delivered < q.shed < event["seq"]:
+                        yield _reset("slow_consumer", delivered)
                     yield _sse(event)
                     delivered = event["seq"]
             finally:
@@ -1635,7 +1660,8 @@ function eventSummary(type,o){
  if(type==='error'||type==='client_error')return o.error||'Unknown error';
  if(type==='status')return 'Session status: '+(o.status||'unknown')+(o.cancelled?' (cancelled)':'');
  if(type==='subagent_start')return 'Started '+(o.agent_type||'subagent')+': '+short(o.prompt||'');
- if(type==='subagent_end')return 'Subagent completed: '+short(o.summary||'');
+ if(type==='stream_reset')return 'Some events were missed ('+(o.reason||'unknown')+').';
+ if(type==='subagent_end')return 'Subagent '+(o.status||'completed')+': '+short(o.summary||o.error||'');
  if(type==='todo')return (o.items||[]).map(item=>item.status+': '+item.content).join(' | ')||'Todo list updated';
  if(type==='compact')return 'Context compaction: '+(o.kind||'unknown');
  if(type==='permission')return (o.decision||'decision')+' via '+(o.rule||'rule')+(o.reason?': '+o.reason:'');
@@ -1660,6 +1686,7 @@ function addMeta(row,text,className){
 }
 function renderEvent(eventName,payload,source='push'){
  const type=payload.type||eventName||'message';
+ if(source==='SSE'&&type==='stream_reset')lastSeq=0;
  if(source==='SSE'&&Number.isFinite(payload.seq)){
   if(payload.seq<=lastSeq)return;
   lastSeq=payload.seq;

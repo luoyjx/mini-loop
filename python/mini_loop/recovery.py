@@ -22,6 +22,7 @@ import os
 import random
 
 from .blocks import block_field
+from .token_budget import TokenBudgetExhausted
 
 DEFAULT_MAX_TOKENS = 8000
 ESCALATED_MAX_TOKENS = 64000
@@ -180,8 +181,20 @@ def backoff_delay(attempt: int, retry_after: float | None = None) -> float:
     return base * (1 + random.random() * 0.25)  # +0-25% jitter
 
 
-def reactive_compact(messages: list, keep: int = 6) -> list:
-    """Teaching-simple shrink that keeps tool-use/result pairs intact."""
+#: Share of an overflowing prompt that may be spent on carrying user messages
+#: through the emergency shrink. Deliberately smaller than a planned
+#: compaction's: this prompt has already been refused once.
+REACTIVE_RETAIN_DIVISOR = 10
+
+
+def reactive_compact(messages: list, keep: int = 6, *, retain: bool = True, mask=None) -> list:
+    """Teaching-simple shrink that keeps tool-use/result pairs intact.
+
+    With `retain`, user messages from the dropped range are carried across, and
+    so is the last compaction summary. The old shape kept the last six messages
+    and nothing else, so one overflow in a long tool run erased the request the
+    run was serving.
+    """
     if len(messages) <= keep:
         return messages
     start = len(messages) - keep
@@ -197,8 +210,20 @@ def reactive_compact(messages: list, keep: int = 6) -> list:
         )
         if current_is_result and previous_has_use:
             start -= 1
+    kept: list = []
+    if retain:
+        from .compaction import (
+            RETAINED_USER_TOKENS, estimate_tokens, retain_user_messages,
+        )
+
+        kept, _ = retain_user_messages(
+            messages[:start],
+            min(RETAINED_USER_TOKENS, estimate_tokens(messages) // REACTIVE_RETAIN_DIVISOR),
+            keep_handoff=True,
+            mask=mask,
+        )
     return [{"role": "user", "content": "[Reactive compact: older turns dropped to fit context.]"},
-            *messages[start:]]
+            *kept, *messages[start:]]
 
 
 class DirectRecovery:
@@ -233,6 +258,25 @@ class ContinuedResponse:
         self.type = "message"
 
 
+def _paid_for(parts: list[list], final) -> ContinuedResponse | None:
+    """The text already bought when the turn budget refuses the rest of an answer.
+
+    Tool calls are left out. The reply was cut off, so a call in it may have half
+    its arguments, and the turn ends before the model could notice what running
+    it did. None when no text is left.
+    """
+
+    parts = [
+        [block for block in part if block_field(block, "type") != "tool_use"]
+        for part in parts
+    ]
+    spoken = any(
+        block_field(block, "type") == "text" and block_field(block, "text", "").strip()
+        for part in parts for block in part
+    )
+    return ContinuedResponse(parts, final) if spoken else None
+
+
 class DefaultRecovery:
     """Backoff + token escalation + reactive compaction + fallback model."""
 
@@ -248,7 +292,11 @@ class DefaultRecovery:
 
         attempt = consecutive_529 = continuations = 0
         total_wait = 0.0
-        escalated = reactive = False
+        escalated = False
+        #: Overflow shrinks spent. The first carries user messages across; if
+        #: the provider still refuses, the second drops them too, so retention
+        #: can never lose a turn the old behaviour would have saved.
+        reactive = 0
         # Retry bookkeeping edits this list; whether it aliased the live
         # transcript depended on whether a CachePolicy had copied it, which is
         # not a thing recovery should be sensitive to. The transcript is now
@@ -257,10 +305,28 @@ class DefaultRecovery:
         chunks: list[list] = []
         escalated_from: int | None = None
         escalation_partial = None
+        resp = None
+        mask = getattr(getattr(agent, "secrets", None), "mask", None)
         while True:
             try:
                 resp = await call(kwargs)
             except Exception as e:
+                if isinstance(e, TokenBudgetExhausted):
+                    # A sibling spent the rest between two requests for this
+                    # one answer. What it has so far is still paid for.
+                    paid = None
+                    if chunks:
+                        paid = _paid_for(chunks, resp)
+                    elif escalation_partial is not None:
+                        paid = _paid_for(
+                            [_content_payload(escalation_partial.content)],
+                            escalation_partial,
+                        )
+                    if paid is not None:
+                        return paid
+                    # Not a provider fault, so none of the handling below. Its
+                    # message holds token counts, and "42900" reads as a 429.
+                    raise
                 if is_transient(e) and attempt < self.max_retries:
                     delay = backoff_delay(attempt, retry_after_seconds(e))
                     if (total_wait + delay) * 1000 > MAX_TOTAL_RETRY_WAIT_MS:
@@ -309,7 +375,7 @@ class DefaultRecovery:
                         reason="the SDK requires streaming above this budget",
                     )
                     continue
-                if is_prompt_too_long(e) and not reactive:
+                if is_prompt_too_long(e) and reactive < 2:
                     # `kwargs["messages"]` used to alias the live history, but a
                     # CachePolicy annotates onto a copy, so the aliasing silently
                     # stopped holding. `live_history` is now passed explicitly:
@@ -318,7 +384,15 @@ class DefaultRecovery:
                     from .compaction import estimate_tokens
 
                     cost_before = estimate_tokens(kwargs["messages"])
-                    compacted = reactive_compact(kwargs["messages"])
+                    retain = reactive == 0
+                    compacted = reactive_compact(kwargs["messages"], retain=retain, mask=mask)
+                    if retain and estimate_tokens(compacted) >= cost_before:
+                        # What was carried across outweighs what was dropped.
+                        # Go straight to the second shrink, or this fails a
+                        # turn that dropping the text would have saved.
+                        retain = False
+                        reactive += 1
+                        compacted = reactive_compact(kwargs["messages"], retain=False)
                     if estimate_tokens(compacted) >= cost_before:
                         # Retry only when the surface actually shrank (the
                         # DeepSeek Harness rule: `agent/request-error` returns
@@ -343,13 +417,24 @@ class DefaultRecovery:
                         raise
                     kwargs["messages"][:] = compacted
                     if live_history is not None:
-                        live_history[:] = reactive_compact(live_history)
-                    reactive = True
+                        live_history[:] = reactive_compact(
+                            live_history, retain=retain, mask=mask
+                        )
+                    reactive += 1
                     await agent._send("recovery", action="reactive_compact")
                     continue
                 await agent._send("recovery", action="failed", error=f"{type(e).__name__}: {e}")
                 raise
             consecutive_529 = 0
+            budget = getattr(agent, "token_budget", None)
+            if (budget is not None and budget.exhausted
+                    and getattr(resp, "stop_reason", None) == "max_tokens"):
+                # Asking for the rest would be refused, and the refusal would
+                # take the part already paid for down with it.
+                paid = _paid_for([*chunks, _content_payload(resp.content)], resp)
+                if paid is None:
+                    budget.require()  # raises: there is no text to hand back
+                return paid
             if (self.escalate and getattr(resp, "stop_reason", None) == "max_tokens"
                     and not escalated and kwargs.get("max_tokens", 0) < ESCALATED_MAX_TOKENS):
                 # Capped at what a non-streaming call can carry. Asking for more

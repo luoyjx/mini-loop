@@ -142,3 +142,25 @@ def test_dangling_evidence_is_named(tmp_path):
     )
     problems = evidence_problems({**shadow, "receipts": [empty]}, trajectory)
     assert any("citing no evidence" in p for p in problems)
+
+
+def test_a_turn_that_ran_out_of_tokens_is_not_verified(tmp_path):
+    """It returns normally, like a halted one, and nobody finished the work."""
+
+    def spins(_kwargs):
+        return [text("working"), tool("bash", _id="t1", command="echo hi")], "tool_use"
+
+    manager = SessionManager(
+        Settings(fake_llm=True, workspace_root=tmp_path / "ws", skills_dir=SKILLS,
+                 spill_dir=None, trajectory_root=tmp_path / "traj",
+                 trajectory_enabled=True, turn_token_budget=1),
+        FakeAsyncAnthropic(responder=spins),
+    )
+    session = manager.create()
+    answer = asyncio.run(session.run("do the thing"))
+    assert answer.startswith("[stopped: turn token budget exhausted")
+    [summary] = manager.trajectories.list(session_id=session.id)
+    trajectory = manager.trajectories.get(summary["trajectory_id"])
+    assert trajectory["status"] == "completed"
+    checkpoint = fold_shadow(shadow_from_trajectory(trajectory))
+    assert checkpoint.status_of(USER_REQUEST_ID) != "verified"

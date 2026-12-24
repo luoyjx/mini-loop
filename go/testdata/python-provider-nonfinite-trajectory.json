@@ -47,7 +47,7 @@
   ],
   "sdk_version": "0.107.1",
   "source_sha256": {
-    "AgentSession._capture_event": "8fe0f7443048c643995df056d43b631ef4a67abfc74a94ef93f059a6bdcc3b6c",
+    "AgentSession._capture_event": "62026cdc282d12786d249766de5d3ff33d5edde22e6c57cb4d1db4a052ff103f",
     "TrajectoryStore._write": "b492a8c28431eb47c7341b3e0f186b1afe162c3367e8a185fd3533f93bb2b1d0"
   }
 }

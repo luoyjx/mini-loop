@@ -239,9 +239,9 @@
   ],
   "source_sha256": {
     "mini_loop/__init__.py": "4bfc9f14a44217fe741fdd55f44b0a3d1fd6ea7cce274c8f29d7fd4f30ec07d9",
-    "mini_loop/agent.py": "c8e88035edc59d81812bc8b0d83e56519eb93427898d332d3cef4d2be66263b6",
+    "mini_loop/agent.py": "da6da1cbad3ce5a8694d53fb21c8ff377ad52c1c903b6317214df07611ab2637",
     "mini_loop/harness.py": "66cb03878cb7b5a4cdd28417afed8873550af21bebbb45f353e99abbe12b4490",
-    "mini_loop/subagents.py": "d4dd47a98fd5840e06c0da49b940db34b5ee8b671ccc214886fad3812034d102"
+    "mini_loop/subagents.py": "2eb3782481d7eb158c4459557ea3946daf8e991e11869465e397f3328061d905"
   },
   "value_rows": [
     {

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 
@@ -156,6 +157,7 @@ func (manager *SessionManager) SpawnTeammate(ctx context.Context, owner OwnerID,
 	}
 	pending = session
 	session.workspaceBound = parent.workspaceBound
+	manager.bindProjectInstructions(session)
 	if err = session.core.persistence.initialize(); err != nil {
 		return spawn, err
 	}
@@ -200,6 +202,11 @@ func (manager *SessionManager) initialTeammateRun(ctx context.Context, session *
 	}()
 	if err == nil {
 		err = manager.teammateIdleLoop(ctx, session)
+	}
+	if errors.Is(err, ErrSessionLeaseLost) && ctx.Err() == nil {
+		// The lead would otherwise wait for a report that never comes. No event:
+		// the log belongs to the process that has the session now.
+		err = manager.notifyLead(ctx, session, "Another process took over this teammate's session; it stopped here.")
 	}
 	if err != nil && ctx.Err() == nil {
 		session.emitFor(run, SessionEvent{kind: EventError, runError: RunErrorEvent{kind: ErrorRuntime, detail: err.Error()}})

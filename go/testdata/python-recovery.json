@@ -2150,6 +2150,7 @@
         {
           "action": "failed",
           "error": "ValueError: prompt is too long",
+          "reason": "context overflow, and compaction could not shrink the surface; retrying the same prompt would fail identically",
           "type": "recovery"
         }
       ],
@@ -2266,5 +2267,5 @@
       "role": "assistant"
     }
   ],
-  "source_sha256": "bf388d43dcebb900aee263d060f9be9db756a7f30783fffd423f5ae94de99aca"
+  "source_sha256": "7e0177ab11907162386654c6db94b520ae939459c3acfaeca29759a7ee3b7797"
 }

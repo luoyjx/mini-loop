@@ -386,7 +386,7 @@ func (s *Session) completeProjectedModel(ctx context.Context, request protocol.M
 	start := ModelStartEvent{span, request.Purpose, request.Model, len(request.Messages), len(estimated) / 4, len(request.Tools), request.MaxTokens, fingerprint, systemHash, capability}
 	s.events.appendRecorded(SessionEvent{kind: EventModelStart, modelStart: start}, trajectoryDetails{kind: EventModelStart, request: request.Clone()})
 	started := time.Now()
-	input := RecoveryInput{Request: request, Streaming: false}
+	input := RecoveryInput{Request: request, Streaming: false, Secrets: s.secrets}
 	_, input.Streaming = s.provider.(StreamingProvider)
 	if liveHistory {
 		input.LiveHistory = append([]protocol.Message(nil), s.messages...)
@@ -420,7 +420,8 @@ func (s *Session) completeProjectedModel(ctx context.Context, request protocol.M
 			s.publishLive()
 			return nil
 		},
-		SetModel: func(model string) { s.recoveryModel = model },
+		SetModel:  func(model string) { s.recoveryModel = model },
+		Exhausted: turnBudget(ctx).exhausted,
 	})
 	if err == nil {
 		err = ctx.Err()
@@ -490,6 +491,21 @@ func (s *Session) limitedComplete(ctx context.Context, request protocol.ModelReq
 	if err := s.persistence.guard(s.messages); err != nil {
 		return protocol.ModelReply{}, err
 	}
+	// Here rather than once per logical answer: recovery sends several requests
+	// for one and each is billed. Inside the slot, because a call that queued
+	// for it may have been overtaken by siblings that spent the rest.
+	budget := turnBudget(ctx)
+	if err := budget.require(); err != nil {
+		return protocol.ModelReply{}, err
+	}
+	reply, err := s.dispatchModel(ctx, request)
+	if err == nil {
+		budget.charge(request, reply)
+	}
+	return reply, err
+}
+
+func (s *Session) dispatchModel(ctx context.Context, request protocol.ModelRequest) (protocol.ModelReply, error) {
 	if provider, ok := s.provider.(StreamingProvider); ok {
 		return s.streamingComplete(ctx, provider, request)
 	}

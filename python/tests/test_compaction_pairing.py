@@ -73,6 +73,10 @@ def _copy(messages):
 def _compactions():
     yield "snip", lambda m: snip_compact(m, max_messages=6)
     yield "snip8", lambda m: snip_compact(m, max_messages=8)
+    # A snip cuts to 60% of its limit, so the two above keep a one-message
+    # tail. These keep two and four, where the tail can open on a result.
+    yield "snip11", lambda m: snip_compact(m, max_messages=11)
+    yield "snip14", lambda m: snip_compact(m, max_messages=14)
     yield "micro", microcompact
 
 

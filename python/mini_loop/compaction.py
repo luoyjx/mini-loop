@@ -11,11 +11,15 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from .durable import atomic_write_text
 from .blocks import block_field, block_text
+from .memory import strip_memory_context
+from .recovery import DEFAULT_MAX_TOKENS
+from .token_budget import TokenBudgetExhausted
 
 
 def estimate_tokens(messages: list) -> int:
@@ -36,29 +40,263 @@ def _is_tool_result_message(message: dict) -> bool:
     return isinstance(content, list) and any(_block_type(block) == "tool_result" for block in content)
 
 
-def snip_compact(messages: list, max_messages: int = 50) -> int:
-    """Remove the conversation middle without splitting tool-use/result pairs."""
+#: Token budget (in `estimate_tokens` units) for user messages carried verbatim
+#: across a compaction. Codex keeps the same 20k beside its local summary
+#: (codex-rs/core/src/compact.rs, COMPACT_USER_MESSAGE_MAX_TOKENS).
+RETAINED_USER_TOKENS = 20_000
+#: ...and never more than this fraction of the compaction threshold, or a small
+#: threshold would be exceeded by the retained text alone and the summary would
+#: run again on the very next round.
+RETAINED_THRESHOLD_DIVISOR = 5
+#: Below this many characters a clipped user message says nothing; it is
+#: counted as omitted instead of kept as a fragment.
+MIN_RETAINED_FRAGMENT = 200
+#: What a kept message costs beyond its text: the serialized role/content
+#: envelope. Without it a run of one-word messages looks free, and an overflow
+#: shrink "keeps" its way back to the size that overflowed.
+MESSAGE_OVERHEAD = len(json.dumps({"role": "user", "content": ""}))
+#: Room for the "characters omitted" line inside a clipped message's allowance.
+CLIP_NOTE_ROOM = 80
+#: How far a triggered snip cuts, as a percentage of `max_messages`. Cutting
+#: back to exactly the limit made the next round cross it again, so past fifty
+#: messages every round rewrote the head and lost the prompt cache with it.
+SNIP_LOW_WATER_PERCENT = 60
+
+#: Opens the summary that stands in for everything before it.
+HANDOFF_PREFIX = "[Context compressed."
+#: A cron job's prompt. Someone wrote it, but the harness repeats it.
+SCHEDULED_PROMPT_PREFIX = "[Scheduled cron "
+#: Messages from teammates that woke an idle one. They are the request being
+#: served, and no other message states it. The idle loop writes compact JSON;
+#: messages that arrive during a turn are injected indented, and those are
+#: reports, which may hold the long result of somebody else's work.
+TEAM_REQUEST_PREFIX = "<team_inbox>\n[{"
+#: The line `_clip_middle` leaves, so that a second cut can add up the first.
+_CLIP_NOTE = re.compile(
+    r"\n\[\.\.\. ([0-9]{1,3}(?:,[0-9]{3}){0,4}) characters omitted by compaction \.\.\.\]\n"
+)
+
+#: What the harness writes with role "user". Everything else in that role is
+#: somebody's words. An unknown injector's message is therefore *kept* (inside
+#: the budget), which is the harmless direction to be wrong in; and retention
+#: grants nothing -- the message stays the same role it already had.
+#: `<user_interjection>` is absent on purpose: steering is the user speaking.
+HARNESS_MESSAGE_PREFIXES = (
+    "<runtime-state>",
+    "<posture_update>",
+    "<task_notification ",
+    "<team_inbox>",
+    "<workflow-results ",
+    "<stuck ",
+    "[Goal round ",
+    "[snipped ",
+    "[Reactive compact:",
+    HANDOFF_PREFIX,
+)
+
+
+def _user_role_text(message) -> str | None:
+    """The text of a user-role message that holds nothing but text."""
+
+    if not isinstance(message, dict) or message.get("role") != "user":
+        return None
+    content = message.get("content")
+    if isinstance(content, list):
+        if not content or any(_block_type(block) != "text" for block in content):
+            return None
+        content = "\n".join(str(block_field(block, "text", "")) for block in content)
+    return content if isinstance(content, str) else None
+
+
+def user_authored_text(message) -> str | None:
+    """What a person wrote in this message, or None when nobody did.
+
+    Recalled memory is put in front of the prompt it was recalled for. It is not
+    part of what was said, and it hides the prefix of whatever it precedes.
+    """
+
+    text = _user_role_text(message)
+    if text is None:
+        return None
+    text = strip_memory_context(text)
+    if not text.strip() or text.startswith(HARNESS_MESSAGE_PREFIXES):
+        return None
+    return text
+
+
+def _clip_middle(text: str, keep: int) -> str:
+    """Keep `keep` characters of `text`, half from each end, and say so."""
+
+    head = keep // 2
+    tail = len(text) - (keep - head)
+    omitted = tail - head
+    for note in _CLIP_NOTE.finditer(text[head:tail]):
+        omitted += int("".join(note[1].split(","))) - len(note[0])
+    return (
+        f"{text[:head]}\n[... {omitted:,} characters omitted by compaction ...]\n"
+        f"{text[tail:]}"
+    )
+
+
+def _message_cost(text: str) -> int:
+    return MESSAGE_OVERHEAD + len(json.dumps(text))
+
+
+def _clip_to_cost(text: str, allowance: int) -> str | None:
+    """`text` cut until it costs at most `allowance`, or None if too little is left.
+
+    Measured after each cut, not computed once: the cost of a character varies
+    twelvefold with its script, and the ends that stay need not be typical.
+    Text that already fits is returned whole: masking may have shortened it.
+    """
+
+    cost = _message_cost(text)
+    if cost <= allowance:
+        return text
+    keep = (allowance - CLIP_NOTE_ROOM) * len(text) // cost
+    while keep >= MIN_RETAINED_FRAGMENT:
+        clipped = _clip_middle(text, keep)
+        cost = _message_cost(clipped)
+        if cost <= allowance:
+            return clipped
+        keep = min(keep - 1, keep * allowance // cost)
+    return None
+
+
+def retained_budget(threshold: int) -> int:
+    """How many tokens of user text a compaction under `threshold` may keep."""
+
+    return min(RETAINED_USER_TOKENS, threshold // RETAINED_THRESHOLD_DIVISOR)
+
+
+def retain_user_messages(
+    messages: list,
+    budget_tokens: int,
+    *,
+    max_count: int | None = None,
+    keep_handoff: bool = False,
+    mask: Callable[[str], str] | None = None,
+) -> tuple[list, int]:
+    """Pick the user messages that survive verbatim; return (kept, omitted).
+
+    A summary is written by a model that may leave a constraint out, and the
+    snip and overflow paths write no summary at all. So what the user said does
+    not depend on either: it is carried across as the original messages.
+
+    Newest first, as Codex does, with one difference. The first message -- the
+    task itself, and usually its rules -- gets a quarter of the budget before
+    anything else is considered. Filling strictly from the newest end drops
+    precisely that message once a long session outgrows the budget.
+
+    `keep_handoff` also carries the newest compaction summary, outside the
+    budget. Callers that write no summary of their own need it: it is all that
+    is left of the work before it. `mask` is applied to a message before it is
+    cut, because masking matches whole values and a cut can halve one.
+    """
+
+    found = []
+    scheduled = handoff = inbox = None
+    for index, message in enumerate(messages):
+        raw = _user_role_text(message) or ""
+        if raw.startswith(HANDOFF_PREFIX):
+            handoff = index
+        elif (text := user_authored_text(message)) is not None:
+            found.append((index, text))
+            if text.startswith(SCHEDULED_PROMPT_PREFIX):
+                scheduled = index
+        elif (text := strip_memory_context(raw)).startswith(TEAM_REQUEST_PREFIX):
+            inbox = (index, text)
+    if inbox is not None:
+        found = sorted([*found, inbox])
+    # Only the newest firing can be the request being served. A frequent job
+    # would otherwise fill the budget with copies of one prompt.
+    found = [
+        (index, text) for index, text in found
+        if index == scheduled or not text.startswith(SCHEDULED_PROMPT_PREFIX)
+    ]
+    carried = {handoff: messages[handoff]} if keep_handoff and handoff is not None else {}
+    limit = len(found) if max_count is None else max_count
+    if not found or budget_tokens <= 0 or limit <= 0:
+        return list(carried.values()), len(found)
+
+    kept: dict[int, dict] = {}
+
+    def take(index: int, text: str, allowance: int) -> int:
+        if _message_cost(text) > allowance:
+            clipped = _clip_to_cost(mask(text) if mask is not None else text, allowance)
+            if clipped is None:
+                return 0
+            text = clipped
+        whole = text == _user_role_text(messages[index])
+        kept[index] = messages[index] if whole else {"role": "user", "content": text}
+        return _message_cost(text)
+
+    remaining = budget_tokens * 4
+    first_index, first_text = found[0]
+    # The floor keeps a one-line task ahead of the newest chatter even when a
+    # quarter of a tiny budget would not cover it.
+    share = max(remaining // 4, min(remaining, MIN_RETAINED_FRAGMENT))
+    remaining -= take(first_index, first_text, remaining if len(found) == 1 else share)
+    for index, text in reversed(found[1:]):
+        if len(kept) >= limit:
+            break
+        used = take(index, text, remaining)
+        if used == 0:
+            break
+        remaining -= used
+    omitted = len(found) - len(kept)
+    kept |= carried
+    return [kept[index] for index in sorted(kept)], omitted
+
+
+def snip_compact(
+    messages: list,
+    max_messages: int = 50,
+    *,
+    retain_tokens: int = RETAINED_USER_TOKENS,
+    mask: Callable[[str], str] | None = None,
+) -> int:
+    """Remove the conversation middle without splitting tool-use/result pairs.
+
+    Cuts to a low-water mark rather than to the limit, so one rewrite buys
+    several byte-stable rounds, and carries the user's own messages and the last
+    compaction summary out of the removed range instead of leaving only a count
+    of what was there.
+    """
     if len(messages) <= max_messages or max_messages < 4:
         return 0
+    target = max(4, max_messages * SNIP_LOW_WATER_PERCENT // 100)
 
     head_end = min(3, len(messages))
     if head_end < len(messages) and _message_has_tool_use(messages[head_end - 1]):
         while head_end < len(messages) and _is_tool_result_message(messages[head_end]):
             head_end += 1
 
-    tail_budget = max(1, max_messages - head_end - 1)
+    tail_budget = max(1, target - head_end - 1)
     tail_start = max(head_end, len(messages) - tail_budget)
     if (tail_start > 0 and tail_start < len(messages)
             and _is_tool_result_message(messages[tail_start])
             and _message_has_tool_use(messages[tail_start - 1])):
         tail_start -= 1
 
-    removed = tail_start - head_end
-    if removed <= 0:
+    kept, _ = retain_user_messages(
+        messages[head_end:tail_start],
+        retain_tokens,
+        # Half the room the cut opens. Filling all of it would put the
+        # transcript straight back at the limit.
+        max_count=max(1, (max_messages - target) // 2),
+        keep_handoff=True,
+        mask=mask,
+    )
+    removed = tail_start - head_end - len(kept)
+    # One removed message is replaced by the marker: a rewrite that frees
+    # nothing still costs the cached prefix.
+    if removed <= 1:
         return 0
     messages[:] = [
         *messages[:head_end],
         {"role": "user", "content": f"[snipped {removed} messages from conversation middle]"},
+        *kept,
         *messages[tail_start:],
     ]
     return removed
@@ -288,13 +526,129 @@ class InMemoryCompactor:
         threshold = self.token_threshold or agent.settings.token_threshold
         if context_used(agent) < threshold:
             return
-        snip_compact(agent.messages, self.max_messages)
-        microcompact(agent.messages)
+        await self.compact(agent)
 
     async def compact(self, agent) -> None:
-        snip_compact(agent.messages, self.max_messages)
+        threshold = self.token_threshold or agent.settings.token_threshold
+        snip_compact(
+            agent.messages, self.max_messages,
+            retain_tokens=retained_budget(threshold), mask=_masker(agent),
+        )
         microcompact(agent.messages)
 
+
+#: Characters of serialized history one summary request may carry.
+SUMMARY_INPUT_CHARS = 80_000
+#: Successive caps on strings outside plain text (tool inputs and results,
+#: thinking) when the history does not fit. Those payloads are most of a long
+#: transcript and the least of what a handoff needs.
+SUMMARY_PAYLOAD_CAPS = (4_000, 1_000, 200)
+#: Cap on *every* string once payloads alone were not enough.
+SUMMARY_TEXT_CAP = 2_000
+
+
+def _clip_strings(value, cap: int, mask: Callable[[str], str] | None = None):
+    if isinstance(value, str):
+        if len(value) > cap and mask is not None:
+            value = mask(value)  # before the cut, which can halve a secret
+        return _clip_middle(value, cap) if len(value) > cap else value
+    if isinstance(value, list):
+        return [_clip_strings(item, cap, mask) for item in value]
+    if isinstance(value, dict):
+        return {key: _clip_strings(item, cap, mask) for key, item in value.items()}
+    return value
+
+
+def _clip_payloads(message, cap: int, mask: Callable[[str], str] | None = None):
+    """Clip a message's non-text blocks; what anyone *said* stays whole."""
+
+    if not isinstance(message, dict) or not isinstance(message.get("content"), list):
+        return message
+    return {**message, "content": [
+        block if _block_type(block) == "text" else _clip_strings(block, cap, mask)
+        for block in message["content"]
+    ]}
+
+
+def summary_input(
+    messages: list,
+    limit: int = SUMMARY_INPUT_CHARS,
+    *,
+    mask: Callable[[str], str] | None = None,
+) -> str:
+    """Serialize the history for the summarizer, oldest message included.
+
+    This used to be the last 80,000 characters of the serialized transcript.
+    The request asked for "important context, constraints, or user preferences"
+    and then withheld whatever the user had said before the cut -- without a
+    word that anything was missing. Now the bulk goes first (payloads, clipped
+    progressively harder) and whole messages only after that, from the middle,
+    with a row that counts them. The newest earlier summary keeps its place
+    whatever its neighbours lose: it is the only record of the work before it,
+    and the summary being written replaces it for good.
+    """
+
+    from .storage import _json_safe
+
+    text = json.dumps(messages, default=str)
+    if len(text) <= limit:
+        return text
+    plain = [_json_safe(message) for message in messages]
+    for cap in SUMMARY_PAYLOAD_CAPS:
+        text = json.dumps(
+            [_clip_payloads(message, cap, mask) for message in plain], default=str
+        )
+        if len(text) <= limit:
+            return text
+
+    rows = [
+        json.dumps(
+            _clip_strings(
+                _clip_payloads(message, SUMMARY_PAYLOAD_CAPS[-1], mask),
+                SUMMARY_TEXT_CAP, mask,
+            ),
+            default=str,
+        )
+        for message in plain
+    ]
+    handoff, whole = max(
+        ((index, text) for index, message in enumerate(plain)
+         if (text := _user_role_text(message) or "").startswith(HANDOFF_PREFIX)),
+        default=(-1, ""),
+    )
+    if handoff >= 0:
+        if _message_cost(whole) > limit // 4:
+            whole = _clip_to_cost(mask(whole) if mask is not None else whole, limit // 4)
+        if whole is not None:
+            rows[handoff] = json.dumps({"role": "user", "content": whole})
+    costs = [len(row) + 2 for row in rows]
+    # 100 covers the marker row and the brackets.
+    room = limit - 100
+    if handoff >= 0:
+        room -= costs[handoff]  # paid for now, so free wherever the cut falls
+        costs[handoff] = 0
+    # A quarter for the oldest end: the task and its rules are stated there.
+    head, used = 0, 0
+    while head < len(rows) and used + costs[head] <= limit // 4:
+        used += costs[head]
+        head += 1
+    tail = len(rows)
+    while tail > head and used + costs[tail - 1] <= room:
+        tail -= 1
+        used += costs[tail]
+    if tail > head:
+        inside = [rows[handoff]] if head <= handoff < tail else []
+        omitted = tail - head - len(inside)
+        rows[head:tail] = [
+            json.dumps(f"[{omitted} messages omitted from this summary input]"), *inside,
+        ]
+    return f"[{', '.join(rows)}]"
+
+
+#: What a summary may cost to write. Under a turn budget it gets the ordinary
+#: limit from the start: a cut-off summary is refused (see `compact`), and with
+#: no budget left for a second request, every later turn would repeat the first.
+SUMMARY_MAX_TOKENS = 2_000
 
 #: The summarization request, framed as a handoff (Codex's "CONTEXT
 #: CHECKPOINT COMPACTION" pattern, prompts/templates/compact/prompt.md in
@@ -322,6 +676,10 @@ SUMMARY_PREFIX = (
 )
 
 
+def _masker(agent) -> Callable[[str], str] | None:
+    return getattr(getattr(agent, "secrets", None), "mask", None)
+
+
 class DefaultCompactor:
     """Four ordered layers: result budget, snip, micro, LLM summary."""
 
@@ -340,17 +698,26 @@ class DefaultCompactor:
         )
         if persisted:
             await agent._send("compact", kind="budget", persisted=persisted)
-        snipped = snip_compact(agent.messages, self.max_messages)
-        if snipped:
-            await agent._send("compact", kind="snip", removed=snipped)
         threshold = self.token_threshold or agent.settings.token_threshold
-        # Cache-pressure gate (mined 2026-09-02): microcompact was the one
-        # UNCONDITIONAL history rewriter here -- budget and snip carry their
-        # own pressure triggers -- and the corpus showed the prompt cache
-        # decaying 88% -> 33% across a session as every clear invalidated
-        # the prefix from the edit point on. Below half the summary
+        # Cache-pressure gate (mined 2026-09-02): the corpus showed the prompt
+        # cache decaying 88% -> 33% across a session as every history rewrite
+        # invalidated the prefix from the edit point on. Below half the summary
         # threshold the transcript stays byte-stable and the cache keeps
         # paying; past it, context space wins over cache money.
+        #
+        # Snip sits behind the same gate. Its own trigger is a message *count*,
+        # which is not pressure: measured on sixty one-tool rounds totalling
+        # 1,345 tokens it rewrote the prefix 37 times and dropped a rule the
+        # user had given in round five.
+        snipped = 0
+        if context_used(agent) > threshold // 2:
+            snipped = snip_compact(
+                agent.messages, self.max_messages,
+                retain_tokens=retained_budget(threshold),
+                mask=_masker(agent),
+            )
+        if snipped:
+            await agent._send("compact", kind="snip", removed=snipped)
         cleared = 0
         if context_used(agent) > threshold // 2:
             cleared = microcompact(agent.messages)
@@ -395,12 +762,22 @@ class DefaultCompactor:
                     msg = secrets.mask_payload(_json_safe(msg))
                 f.write(json.dumps(msg, default=str) + "\n")
 
-        conv = json.dumps(agent.messages, default=str)[-80_000:]
+        conv = summary_input(agent.messages, mask=_masker(agent))
+        budget = getattr(agent, "token_budget", None)
         resp = await agent._create(
             [{"role": "user", "content": f"{COMPACTION_PROMPT}\n{conv}"}],
-            max_tokens=2000,
+            max_tokens=SUMMARY_MAX_TOKENS if budget is None else DEFAULT_MAX_TOKENS,
             purpose="compaction",
         )
+        if (getattr(resp, "stop_reason", None) == "max_tokens"
+                and budget is not None and budget.exhausted):
+            # Recovery hands back a cut-off reply when the turn cannot pay for
+            # the rest. As an answer that is better than nothing; as the only
+            # record of the work it would replace, it is worse than waiting.
+            raise TokenBudgetExhausted(
+                "the turn token budget ran out before the compaction summary "
+                "was complete; the transcript is unchanged"
+            )
         # Read shape-agnostically: this request can itself be truncated and
         # come back as a `ContinuedResponse`, whose content is dicts. Reading it
         # by attribute yielded an empty summary -- and this line is followed by
@@ -433,15 +810,28 @@ class DefaultCompactor:
         replaced_count = len(agent.messages)
         replaced_tokens = estimate_tokens(agent.messages)
         usage = getattr(resp, "usage", None)
+        # What the user said is carried over as they said it; the summary stays
+        # last so the model resumes from the handoff instead of answering the
+        # oldest question again.
+        threshold = self.token_threshold or agent.settings.token_threshold
+        kept, omitted = retain_user_messages(
+            agent.messages, retained_budget(threshold), mask=_masker(agent),
+        )
+        note = ""
+        if kept or omitted:
+            note = f"[User messages kept verbatim above: {len(kept)}; omitted: {omitted}]\n"
         agent.messages[:] = [
+            *kept,
             {"role": "user", "content":
-                f"[Context compressed. Full transcript: {path}]\n"
-                f"{SUMMARY_PREFIX}\n{summary}"}
+                f"{HANDOFF_PREFIX} Full transcript: {path}]\n"
+                f"{note}{SUMMARY_PREFIX}\n{summary}"},
         ]
         await agent._send(
             "compact", kind="auto", transcript=str(path),
             replaced_messages=replaced_count,
             replaced_tokens_estimate=replaced_tokens,
+            retained_user_messages=len(kept),
+            omitted_user_messages=omitted,
             summary_input_tokens=getattr(usage, "input_tokens", None),
             summary_output_tokens=getattr(usage, "output_tokens", None),
             summary_model=getattr(resp, "model", None),

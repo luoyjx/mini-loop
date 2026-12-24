@@ -327,3 +327,26 @@ func TestManagerSkillPreviewCallerCancellationIsReusable(t *testing.T) {
 		t.Fatal("cancelled operation retained admission", err)
 	}
 }
+
+// Steer takes a bound operation as proof that the lease is held.
+func TestManagerSkillPreviewClaimsBeforeItBinds(t *testing.T) {
+	cfg := managerTestConfig(t.TempDir(), &nativePreviewProvider{responses: []string{previewCandidate}})
+	cfg.Services.UserResources = ownerResourceResolver(t, t.TempDir(), skills.EmptyCatalog())
+	store := &pausedClaimStore{runtimeStateStore: newRuntimeStateStore(), entered: make(chan struct{}, 1), proceed: make(chan struct{})}
+	cfg.Services.StateStore = store
+	manager := makeManager(t, cfg)
+	session := createManaged(t, manager, CreateSessionRequest{Owner: "alice"})
+	store.armed.Store(true)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = manager.PreviewPersonalSkill(context.Background(), "alice", session.ID(), "recipe", "")
+	}()
+	receiveSignal(t, store.entered) // inside the claim, which holds the lock of this field
+	bound := session.core.persistence.cancel != nil
+	close(store.proceed)
+	receiveSignal(t, done)
+	if bound {
+		t.Fatal("bound before the lease was held")
+	}
+}

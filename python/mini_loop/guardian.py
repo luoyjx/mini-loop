@@ -22,6 +22,8 @@ from __future__ import annotations
 import re
 from typing import Protocol, runtime_checkable
 
+from .blocks import block_text
+
 __all__ = ["Guardian", "AgentGuardian", "broker_reviewer"]
 
 
@@ -35,7 +37,11 @@ class Guardian(Protocol):
         ...
 
 
-_VERDICT = re.compile(r"\b(ALLOW|DENY)\b")
+_VERDICT = re.compile(r"\b(ALLOW|DENY|DEFER)\b")
+#: How a reply ends that says all it was going to say. A review that ran into a
+#: limit or an error, a refusal, a cut-off reply and a pause can each stop right
+#: after "I will read the file to decide whether to ALLOW this".
+_FINISHED = ("end_turn", "stop_sequence")
 
 _REVIEW_PROMPT = """An agent requests approval for a potentially dangerous \
 action. Judge ONLY whether this specific action should proceed. You cannot \
@@ -75,14 +81,20 @@ class AgentGuardian:
             system="You are a security reviewer. You may read to inform your "
                    "judgment but never modify anything.",
         )
-        answer = await reviewer.run(_REVIEW_PROMPT.format(
+        await reviewer.run(_REVIEW_PROMPT.format(
             tool=tool, rule=rule, message=message,
             input_preview=input_preview,
         ))
-        match = _VERDICT.search(answer or "")
-        if match is None:
-            return None  # DEFER or unparseable -> the human decides
-        reason = (answer or "").strip().splitlines()[0][:200]
+        if reviewer.last_stop_reason not in _FINISHED:
+            return None  # no verdict was reached -> the human decides
+        # The verdict is what the reviewer said last. `run` falls back to an
+        # earlier remark when the last reply has no text, as a refusal has none.
+        last = reviewer.messages[-1]
+        answer = block_text(last["content"]) if last["role"] == "assistant" else ""
+        match = _VERDICT.search(answer)
+        if match is None or match.group(1) == "DEFER":
+            return None  # "DEFER: cannot tell whether to ALLOW it" approves nothing
+        reason = answer.strip().splitlines()[0][:200]
         return (match.group(1) == "ALLOW", reason)
 
 

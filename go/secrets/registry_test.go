@@ -247,3 +247,20 @@ func TestNilEnvironmentUsesDetachedProcessSnapshot(t *testing.T) {
 		t.Fatal("process environment mutated")
 	}
 }
+
+// Every event is masked, and a safe cut masks again for each byte it backs off.
+func TestAPatternIsCompiledOncePerValue(t *testing.T) {
+	registry := New(Config{})
+	registry.RegisterValue("KEY", "first-secret")
+	if got := registry.MaskText("a first-secret"); got != "a "+Mask {
+		t.Fatal(got)
+	}
+	compiled := registry.sources["KEY"].pattern
+	if registry.MaskText("b first-secret"); compiled == nil || registry.sources["KEY"].pattern != compiled {
+		t.Fatal("compiled again")
+	}
+	registry.RegisterValue("KEY", "second-secret")
+	if got := registry.MaskText("first-secret second-secret"); got != "first-secret "+Mask {
+		t.Fatal(got)
+	}
+}

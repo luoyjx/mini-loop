@@ -164,10 +164,13 @@ async def test_a_session_delete_is_recorded_as_cancelled(tmp_path):
     turn = asyncio.create_task(session.run("deploy"))
     await _wait_for_pending(manager, session.id)
     manager.delete(session.id)
-    await asyncio.wait_for(turn, timeout=5)
+    assert await asyncio.wait_for(turn, timeout=5) == "done", "not an error of the turn"
 
     [row] = store.read_approvals(session.id)
     assert row["status"] == "cancelled"
+    # The turn went on after the rows were gone, and must not bring them back.
+    assert store.load_sessions() == [] and store.message_count(session.id) == 0
+    assert store.event_cursor(session.id) == 0
     store.close()
 
 

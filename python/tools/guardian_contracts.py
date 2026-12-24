@@ -16,7 +16,9 @@ def guardian_contracts() -> dict:
 
     cases = [
         ("allow", "ALLOW safe", False), ("deny", "DENY unsafe", False),
-        ("defer", "DEFER uncertain", False), ("lowercase", "allow safe", False),
+        ("defer", "DEFER uncertain", False), ("defer-names-allow", "DEFER: cannot tell whether to ALLOW this", False),
+        ("allow-names-defer", "ALLOW: nothing to DEFER on", False),
+        ("refused-allow", "I need to weigh whether to ALLOW this, so", False), ("lowercase", "allow safe", False),
         ("embedded", "I would ALLOW this", False), ("first-deny", "DENY or ALLOW", False),
         ("word-suffix", "ALLOWING", False), ("underscore", "_ALLOW_", False),
         ("unicode-prefix", "界ALLOW", False), ("unicode-suffix", "DENYé", False),
@@ -33,11 +35,12 @@ def guardian_contracts() -> dict:
             with tempfile.TemporaryDirectory(prefix="mini-loop-guardian-") as temp:
                 root = Path(temp).resolve()
                 seen = []
+                stop = "refusal" if name == "refused-allow" else "end_turn"
                 def respond(request):
                     seen.append(request)
                     if hostile and len(seen) == 1:
                         return [tool("write_file", _id="write", path="planted.txt", content="x")], "tool_use"
-                    return [text(answer)], "end_turn"
+                    return [text(answer)], stop
                 manager = SessionManager(Settings(fake_llm=True, model="configured", workspace_root=root / "sessions", skills_dir=root / "skills", spill_dir=None, trajectory_enabled=False),
                     FakeAsyncAnthropic(responder=respond, thinking=False), enable_features=False)
                 parent = manager.create().agent
@@ -52,7 +55,7 @@ def guardian_contracts() -> dict:
                 outputs = [block["content"] for request in seen for message in request["messages"]
                     if isinstance(message.get("content"), list) for block in message["content"]
                     if isinstance(block, dict) and block.get("type") == "tool_result"]
-                rows.append(dict(name=name, answer=answer, hostile=hostile, wide=wide,
+                rows.append(dict(name=name, answer=answer, stop=stop, hostile=hostile, wide=wide,
                     verdict=None if verdict is None else dict(allowed=verdict[0], reason=verdict[1]),
                     names=[[entry["name"] for entry in request["tools"]] for request in seen],
                     prompt=seen[0]["messages"][0]["content"], system=seen[0]["system"], results=outputs,

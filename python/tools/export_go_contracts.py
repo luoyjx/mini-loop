@@ -393,10 +393,12 @@ def _context_contracts(scratch: Path) -> dict[str, object]:
     from mini_loop.builtins import default_registry
     from mini_loop.registry import Tool, ToolRegistry
     from mini_loop.prompts import default_system_builder
+    from mini_loop.teams import _render_messages
     from mini_loop.compaction import (
         estimate_tokens, snip_compact, microcompact, tool_result_budget,
-        DefaultCompactor,
+        DefaultCompactor, retain_user_messages, summary_input,
     )
+    from mini_loop.recovery import reactive_compact
     from mini_loop.fake_llm import count_tokens
     from mini_loop.metering import TokenMeter
 
@@ -469,6 +471,99 @@ def _context_contracts(scratch: Path) -> dict[str, object]:
         cheap.append({"messages": original, "max_messages": maximum, "snipped": snipped,
                       "removed": removed, "micro": micro, "cleared": cleared})
 
+    # Tool rounds with the user speaking in between: long enough for a snip to
+    # find messages worth carrying, and for its low-water mark to show.
+    spoken = [{"role": "user", "content": "the task"}]
+    for index in range(11):
+        spoken += [
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": f"s{index}", "name": "bash", "input": {"command": "echo"}}]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": f"s{index}", "content": "界🌱" * 400}]},
+            {"role": "user", "content": f"rule {index}: 保持 🌱"},
+        ]
+    def user(text):
+        return {"role": "user", "content": text}
+    # What a compaction leaves: the kept user messages, then the summary.
+    resumed = [*(user(f"request {index}") for index in range(4)),
+               user("[Context compressed. Full transcript: old]\nstale"),
+               user("[Context compressed. Full transcript: t]\nDecision: 保持"),
+               *spoken[1:19]]
+    for talk, maximum in [(spoken, 11), (spoken, 14), (spoken, 30), (resumed, 14)]:
+        snipped = copy.deepcopy(talk)
+        removed = snip_compact(snipped, maximum)
+        micro = copy.deepcopy(talk)
+        cleared = microcompact(micro)
+        cheap.append({"messages": talk, "max_messages": maximum, "snipped": snipped,
+                      "removed": removed, "micro": micro, "cleared": cleared})
+
+    tool_pair = history(1)[1:3]
+    blocks = {"role": "user", "content": [{"type": "text", "text": "two"}, {"type": "text", "text": "parts"}]}
+    retention = []
+    secret = "sk-canary-0123456789"
+    said = lambda spoken: {"role": "assistant", "content": [{"type": "text", "text": spoken}]}
+    woken = lambda order: user("<team_inbox>\n" + json.dumps([{"from": "lead", "content": order}]) + "\n</team_inbox>")
+    reported = lambda news: user("<team_inbox>\n" + _render_messages([{"from": "bob", "content": news}]) + "\n</team_inbox>")
+    recalled = "<memory_context>\n<memory>界\n</memory>\n</memory_context>\n\n"
+    firing = user("[Scheduled cron j1] check the build")
+    once = retain_user_messages([user("0123456789" * 900)], 500)[0]
+    for messages, budget, max_count, *options in [
+        ([user("task"), *tool_pair, user("newer")], 20_000, None),
+        ([user("task 界🌱" * 900), *tool_pair, user("rule " * 900), blocks, user("x" * 9_000), user("last")], 2_000, None),
+        ([user("only one, and long " * 400)], 400, None),
+        ([user("task"), user("a" * 700), user("b")], 60, None),
+        ([user(f"m{i}") for i in range(40)], 20_000, 7),
+        ([user("task"), user("rest")], 0, None),
+        ([user(prefix + "x") for prefix in (
+            "<runtime-state>", "<posture_update>", "<task_notification ", "<team_inbox>",
+            "<workflow-results ", "<stuck ", "[Goal round ", "[snipped ", "[Reactive compact:",
+            "[Context compressed.", "<user_interjection>", " ")] + [user(" \n\x1f")], 20_000, None),
+        (resumed[:8], 20_000, None, True),
+        (resumed[:8], 0, None, True),
+        ([user(recalled + "m" * 40), user(recalled + "[Goal round 1/2] go"), user(recalled + "u" * 4_000)], 300, None),
+        ([user("task"), firing, user("rule"), firing, user(recalled + firing["content"])], 20_000, None),
+        ([user("task"), firing, user("rule"), firing], 20_000, None),
+        ([user("指令" * 400 + "a" * 9_000 + "🌱" * 400)], 800, None),
+        ([*once, user("next")], 500, None),
+        ([user(f"{secret} " * 300), user(secret)], 500, None, False, secret),
+        # Fits only once it is masked, with more room to spare than the note takes.
+        ([user(f"use {secret * 45} for " + "step " * 250)], 525, None, False, secret),
+        ([user("You are teammate a"), said("idle"), woken("old"), *tool_pair, woken("migrate it"),
+          *tool_pair, reported("status: done")], 20_000, None),
+        ([user(recalled + woken("first")["content"]), said("ok"), user("later")], 20_000, None),
+    ]:
+        keep_handoff, value = (*options, *(False, "")[len(options):])
+        kept, omitted = retain_user_messages(
+            copy.deepcopy(messages), budget, max_count=max_count, keep_handoff=keep_handoff,
+            mask=(lambda text: text.replace(value, "<secret-hidden>")) if value else None)
+        retention.append({"messages": messages, "budget": budget, "max_count": max_count,
+                          "keep_handoff": keep_handoff, "secret": value,
+                          "kept": kept, "omitted": omitted})
+    handoff = lambda size: user(
+        "[Context compressed. Full transcript: t]\n" + "事实 fact " * size + "LAST-FACT")
+    halved = [user("a" * 1_970 + secret + "b" * 9_000), *tool_pair, user("c" * 1_990 + secret)]
+    summary_inputs = [
+        {"messages": messages, "limit": limit, "secret": value,
+         "text": summary_input(copy.deepcopy(messages), limit,
+                               mask=(lambda text: text.replace(value, "<secret-hidden>")) if value else None)}
+        for value, messages, limit in [(secret, halved, 5_000), (secret, halved, 3_000)] + [
+            ("", *case) for case in [
+                ([user("task " * 3_000), handoff(40), *spoken], 9_000),
+                ([user("task"), handoff(3_000), *spoken], 9_000),
+                ([user("task " * 400), *spoken, handoff(40), *spoken], 9_000),
+                ([user("task"), *spoken, handoff(40)], 9_000),
+            ]] + [("", *case) for case in [
+            (spoken, 80_000), (spoken, 40_000), (spoken, 9_000), (spoken, 2_000),
+            ([user("界" * 5_000), *tool_pair, user("end")], 6_000),
+        ]]
+    ]
+    reactive = [
+        {"messages": messages, "retain": retain, "estimate": estimate_tokens(messages),
+         "result": reactive_compact(copy.deepcopy(messages), retain=retain)}
+        for messages in (spoken, spoken[:6], [user("rule " * 3_000), *spoken[1:]], resumed)
+        for retain in (True, False)
+    ]
+
     meter = TokenMeter()
     meter_cases = []
     for length, actual, read, creation, envelope, probe_length, probe_envelope in [
@@ -500,6 +595,7 @@ def _context_contracts(scratch: Path) -> dict[str, object]:
     class SummaryAgent:
         def __init__(self):
             self.workspace, self.messages = scratch, history(2)
+            self.settings = SimpleNamespace(token_threshold=100_000)
             self.events, self.requests = [], []
         async def _create(self, messages, **kwargs):
             self.requests.append({"messages": messages, **kwargs})
@@ -516,7 +612,120 @@ def _context_contracts(scratch: Path) -> dict[str, object]:
                     "archive": (scratch / ".transcripts/transcript_1234.jsonl").read_text()}
     # Portable artifact paths; preserve actual source-produced text otherwise.
     normalized = json.loads(json.dumps({"spill": spill, "summary": summary_case}, ensure_ascii=False).replace(str(scratch), "<workspace>"))
-    return {"catalogs": catalog_cases, "wire": wire_cases, "cheap": cheap, "meter": meter_cases, **normalized}
+    return {"catalogs": catalog_cases, "wire": wire_cases, "cheap": cheap, "meter": meter_cases,
+            "retention": retention, "summary_inputs": summary_inputs, "reactive": reactive, **normalized}
+
+
+def _codex_parity_contracts(scratch: Path) -> dict[str, object]:
+    """Subagent terminal events, turn budgets and AGENTS.md, from real agents."""
+    import asyncio
+    from types import SimpleNamespace
+    from mini_loop.agent import Agent
+    from mini_loop.config import Settings
+    from mini_loop.fake_llm import FakeMessage, text, tool
+    from mini_loop.project_instructions import instructions_section, load_project_instructions
+    from mini_loop.subagents import SubagentFailed
+    from mini_loop.token_budget import billable_tokens
+
+    scratch.mkdir(parents=True)
+    settings = lambda **extra: Settings(
+        fake_llm=True, workspace_root=scratch / "ws", spill_dir=None,
+        skills_dir=scratch / "none", **extra)
+
+    # The events as a store holds them: Go must read rows Python wrote.
+    async def delegate(outcome, reported=False):
+        events = []
+        async def emit(event):
+            events.append({k: v for k, v in event.items() if k != "_trajectory_fields"})
+        async def run(parent, *, prompt, agent_type, run_context):
+            if reported:
+                raise SubagentFailed("ValueError: worker vanished", "[Error] worker vanished")
+            if outcome == "failed":
+                raise RuntimeError("worker vanished")
+            if outcome == "cancelled":
+                raise asyncio.CancelledError
+            return "found it"
+        agent = Agent(client=None, settings=settings(), workspace=scratch, emit=emit)
+        agent.subagents = SimpleNamespace(run=run)
+        answer = None
+        try:
+            answer = await agent._run_subagent("look", "Explore")
+        except (RuntimeError, asyncio.CancelledError):
+            pass
+        assert events[0]["run_id"] == events[1]["run_id"]
+        for event in events:
+            event.update(run_id="sub_0123456789ab", seq=1, ts=1.0, session="s",
+                         transcript_epoch=1)
+        return {"outcome": outcome, "reported": reported, "answer": answer, "events": events}
+    delegations = [asyncio.run(delegate(*case)) for case in [
+        ("completed",), ("failed",), ("cancelled",), ("failed", True)]]
+
+    async def turn(limit, usage, stop_reason="tool_use", spoken="working", calling=True):
+        calls = []
+        async def create(**kwargs):
+            calls.append(kwargs)
+            content = [text(spoken)] if spoken else []
+            if calling:
+                content.append(tool("load_skill", f"t{len(calls)}", name=f"missing-{len(calls)}"))
+            return FakeMessage(content, stop_reason, SimpleNamespace(**usage))
+        stops = []
+        async def emit(event):
+            if event["type"] == "token_budget_exhausted":
+                stops.append({"limit": event["limit"], "used": event["used"]})
+        agent = Agent(client=SimpleNamespace(messages=SimpleNamespace(create=create)),
+                      settings=settings(turn_token_budget=limit), workspace=scratch,
+                      emit=emit, max_rounds=12)
+        answer = await agent.run("go")
+        reminders = [block["text"] for message in agent.messages if isinstance(message["content"], list)
+                     for block in message["content"]
+                     if block.get("type") == "text" and block["text"].startswith("<reminder>This turn")]
+        return {"limit": limit, "usage": usage, "stop_reason": stop_reason,
+                "spoken": spoken, "calling": calling, "calls": len(calls),
+                "answer": answer, "stops": stops, "reminders": reminders}
+    full = dict(input_tokens=60, output_tokens=10, cache_creation_input_tokens=30,
+                cache_read_input_tokens=5_000)
+    budgets = [asyncio.run(turn(*case)) for case in [
+        (450, full), (1_000, full), (100, full), (0, full), (100, full, "max_tokens", "working", False),
+        (100, full, "max_tokens"), (100, full, "max_tokens", ""), (200, full, "tool_use", ""),
+    ]]
+    billing = [{"usage": usage, "tokens": billable_tokens(usage)} for usage in [
+        full, dict(input_tokens=5, output_tokens=7),
+        dict(input_tokens=0, output_tokens=0, cache_read_input_tokens=9),
+    ]]
+
+    instructions = []
+    for index, (files, workspace, roots, limit, *secret) in enumerate([
+        ({"p/AGENTS.md": b"ROOT", "p/a/AGENTS.md": b"  INNER\n", "AGENTS.md": b"ABOVE", "p/.git/HEAD": b""}, "p/a", [""], 10_000),
+        ({"p/AGENTS.md": b"ROOT", "p/a/AGENTS.md": b"INNER"}, "p/a", [""], 10_000),
+        ({"p/AGENTS.md": b"ROOT", "p/a/AGENTS.md": b"INNER", "p/.git/HEAD": b""}, "p/a", ["", "p/a"], 10_000),
+        ({"p/AGENTS.md": b"ROOT", "p/AGENTS.override.md": b"OVER", "p/.git": b"gitdir: x"}, "p", ["p"], 10_000),
+        ({"p/AGENTS.md": "规".encode() * 9, "p/a/AGENTS.md": b"INNER", "p/.git/HEAD": b""}, "p/a", [""], 10),
+        ({"p/AGENTS.md": b"ok \xff\xe8\xa7 bytes \xe8\xa7", "p/a/AGENTS.md": b"INNER", "p/.git/HEAD": b""}, "p/a", [""], 17),
+        ({"p/AGENTS.md": b"12345678", "p/.git/HEAD": b""}, "p", [""], 8),
+        ({"p/AGENTS.md": b" \n\t", "p/.git/HEAD": b""}, "p", [""], 100),
+        ({"p/AGENTS.md": b"ROOT"}, "p", ["q"], 100),
+        ({"p/AGENTS.md": b"ROOT"}, "p", [""], 0),
+        ({"p/AGENTS.md": b"x" * 98, "p/a/AGENTS.md": "规则".encode(), "p/.git/HEAD": b""}, "p/a", [""], 100),
+        ({"p/AGENTS.md": "规 sk-canary-0123 sk-canary-0123 end".encode()}, "p", [""], 9, "sk-canary-0123"),
+        ({"p/AGENTS.md": "规 sk-canary-0123 sk-canary-0123 end".encode()}, "p", [""], 30, "sk-canary-0123"),
+        ({"p/AGENTS.md": b"sk-canary-0123"}, "p", [""], 5, "sk-canary-0123"),
+    ]):
+        value = secret[0] if secret else ""
+        mask = (lambda text, value=value: text.replace(value, "<secret-hidden>")) if value else None
+        root = (scratch / f"tree-{index}").resolve()
+        for name, body in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+        loaded = load_project_instructions(
+            root / workspace, [root / item for item in roots], limit, mask=mask)
+        instructions.append({
+            "files": [{"path": name, "hex": body.hex()} for name, body in files.items()],
+            "workspace": workspace, "roots": roots, "limit": limit, "secret": value, "text": loaded,
+            "section": instructions_section(SimpleNamespace(state={"project_instructions": loaded})),
+        })
+    return {"delegations": delegations, "budgets": budgets, "billing": billing,
+            "instructions": instructions}
 
 
 def _subagent_contracts(scratch: Path) -> dict[str, object]:
@@ -3745,6 +3954,9 @@ def _configuration_contracts(scratch: Path) -> dict:
     scratch = scratch.resolve()
     cases = [
         ("defaults", {}),
+        ("codex-parity-overrides", {"MINILOOP_TURN_TOKEN_BUDGET":"250_000","MINILOOP_PROJECT_DOC_MAX_BYTES":"32768"}),
+        ("turn-budget-negative", {"MINILOOP_TURN_TOKEN_BUDGET":"-1"}),
+        ("project-doc-negative", {"MINILOOP_PROJECT_DOC_MAX_BYTES":"-1"}),
         ("core-overrides", {"MODEL_ID":"source-model","ANTHROPIC_API_KEY":"fixture-secret-key","ANTHROPIC_BASE_URL":"https://provider.invalid/anthropic", "MINILOOP_MAX_TOKENS":"1_024","MINILOOP_TOKEN_THRESHOLD":"5000","MINILOOP_MAX_CONCURRENT_LLM":"2","MINILOOP_MAX_CONCURRENT_TOOLS":"3","MINILOOP_MAX_TURNS":"4","MINILOOP_SUBAGENT_MAX_ROUNDS":"5","MINILOOP_SUBAGENT_MAX_DEPTH":"1","MINILOOP_BASH_TIMEOUT":"30","MINILOOP_APPROVAL_TIMEOUT":"45","MINILOOP_RATE_LIMIT_PER_MINUTE":"6","MINILOOP_FALLBACK_MODEL":"backup","MINILOOP_WORKSPACE_ROOT":"nested/work","MINILOOP_BINDABLE_ROOTS":"one: :../two","MINILOOP_SPILL_DIR":"", "MINILOOP_TRAJECTORIES":"off", "MINILOOP_FAKE_LLM":"1"}),
         ("optional-settings", {"MINILOOP_TOKEN_EFFICIENCY_MODE":" Enforce ","MINILOOP_TOKEN_EFFICIENCY_RESPONSE_STYLE":"CONCISE","MINILOOP_TOKEN_EFFICIENCY_PERSIST_RAW":"no","MINILOOP_TOKEN_EFFICIENCY_RAW_MIN_BYTES":"20","MINILOOP_TOKEN_EFFICIENCY_ARTIFACT_TTL_SECONDS":"12.5","MINILOOP_TOKEN_EFFICIENCY_MAX_ARTIFACT_BYTES":"30","MINILOOP_TOKEN_EFFICIENCY_MAX_TOTAL_BYTES":"40","MINILOOP_AST_OUTLINE_ENABLED":"yes","MINILOOP_AST_OUTLINE_BINARY":"/operator/ast-outline","MINILOOP_AST_OUTLINE_SHA256":"A"*64,"MINILOOP_AST_OUTLINE_TIMEOUT":"2.5","MINILOOP_AST_OUTLINE_MAX_OUTPUT_BYTES":"100","MINILOOP_FEATURES":"all","MINILOOP_GUARDIAN":"on","MINILOOP_DECISIONS":"JEV","TYPESAFE_API_KEY":"fixture-typesafe-secret","MINILOOP_EXPERIMENTAL_WORKFLOWS":"true","MINILOOP_WORKFLOW_MAX_CONCURRENT_AGENTS":"2","MINILOOP_WORKFLOW_MAX_AGENTS":"3","MINILOOP_WORKFLOW_MAX_ROUNDS":"1","MINILOOP_WORKFLOW_WALL_TIME_SECONDS":"25.5"}),
         ("paths", {"MINILOOP_SKILLS_DIR":"skills", "MINILOOP_USER_RESOURCES_ROOT":"users", "MINILOOP_MEMORY_ROOT":"memory", "MINILOOP_REPO_ROOT":"repo", "MINILOOP_TRAJECTORY_ROOT":"traces"}),
@@ -4094,21 +4306,22 @@ def _state_session_contracts(scratch: Path) -> dict:
         confirmed._require_lease()
         confirmed.agent.messages = [{"role": "user", "content": "start"}]
         lost = False
-        with patch.object(confirmed_store, "renew_lease", return_value=False):
-            try:
-                await confirmed._capture_event({"type": "status", "status": "running"})
-            except LeaseLost:
-                lost = True
+        confirmed_store.release_lease(confirmed.id, "process")
+        assert confirmed_store.acquire_lease(confirmed.id, "foreign", ttl=3600)
+        try:
+            await confirmed._capture_event({"type": "status", "status": "running"})
+        except LeaseLost:
+            lost = True
         confirmed_store.close()
         unconfirmed, unconfirmed_store = attach("unconfirmed")
         unconfirmed.lease_owner = "process"
         unconfirmed.agent.messages = [{"role": "user", "content": "start"}]
         unconfirmed_lost = False
-        with patch.object(unconfirmed_store, "renew_lease", return_value=False):
-            try:
-                await unconfirmed._capture_event({"type": "status", "status": "running"})
-            except LeaseLost:
-                unconfirmed_lost = True
+        assert unconfirmed_store.acquire_lease(unconfirmed.id, "foreign", ttl=3600)
+        try:
+            await unconfirmed._capture_event({"type": "status", "status": "running"})
+        except LeaseLost:
+            unconfirmed_lost = True
         unconfirmed_store.close()
 
         failures = []
@@ -4356,7 +4569,7 @@ def _event_catchup_contracts(scratch: Path) -> dict:
                            "method": "GET", "path": "/sessions/" + session.id + "/events",
                            "query_string": b""})
         response = await endpoint(request, session.id, True)
-        ids, names = [], []
+        ids, names, resets = [], [], []
         stream_error = None
         try:
             while True:
@@ -4367,8 +4580,13 @@ def _event_catchup_contracts(scratch: Path) -> dict:
                 except Exception as error:
                     stream_error = type(error).__name__
                     break
-                ids.append(int(frame["id"]))
                 names.append(frame["event"])
+                if "id" not in frame:
+                    payload = json.loads(frame["data"])
+                    resets.append({"type": payload["type"], "reason": payload["reason"],
+                                   "after_events": len(ids)})
+                    continue
+                ids.append(int(frame["id"]))
         finally:
             await response.body_iterator.aclose()
         subscribers = len(session._subscribers)
@@ -4377,7 +4595,7 @@ def _event_catchup_contracts(scratch: Path) -> dict:
         store.close()
         return {"name": name, "count": count, "header": header, "ephemeral": ephemeral,
                 "null": null, "boundary": boundary, "physical_head": head, "live_sequence": seq,
-                "ids": ids, "envelope_names": sorted(set(names)), "reads": reads,
+                "ids": ids, "resets": resets, "envelope_names": sorted(set(names)), "reads": reads,
                 "subscribers_after": subscribers, "stream_error": stream_error}
     async def run_all():
         return [await scenario(*recipe) for recipe in recipes]
@@ -6994,6 +7212,7 @@ def _snapshot() -> dict[str, bytes]:
         state_restore_contracts = _state_restore_contracts(Path(scratch) / "state-restore")
         scheduled_restore_contracts = _scheduled_restore_contracts(Path(scratch) / "scheduled-restore")
         event_catchup_contracts = _event_catchup_contracts(Path(scratch) / "event-catchup")
+        codex_parity_contracts = _codex_parity_contracts(Path(scratch) / "codex-parity")
         plan_mode_contracts = _plan_mode_contracts(Path(scratch) / "plan-mode")
         goal_contracts = _goal_contracts(Path(scratch) / "goals")
         plan_outcome_contracts = _plan_outcome_contracts(Path(scratch) / "plan-outcomes")
@@ -7088,6 +7307,7 @@ def _snapshot() -> dict[str, bytes]:
         "python-state-restore.json": _json_bytes(state_restore_contracts),
         "python-scheduled-restore.json": _json_bytes(scheduled_restore_contracts),
         "python-event-catchup.json": _json_bytes(event_catchup_contracts),
+        "python-codex-parity.json": _json_bytes(codex_parity_contracts),
         "python-transcript.json": _json_bytes(transcript_contracts),
         "python-plan-mode.json": _json_bytes(plan_mode_contracts),
         "python-plan-outcomes.json": _json_bytes(plan_outcome_contracts),

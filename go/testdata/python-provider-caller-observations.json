@@ -2530,7 +2530,7 @@
   "source_sha256": {
     "Agent._exec_tool": "1ff165a44e92072e06d01838b6b3fc547df04a5ad3a9b30e99c90324bc22fb88",
     "Agent._exec_tool_batch": "081881ec716502bc6934216ff007cc5bfb9b0ba05e54fbf3dc319146e3c29949",
-    "Agent._loop": "8d8f5f98f3fc925a7622189e5ac951d8c5d5615bb1c256c3842d6782094a55c8",
+    "Agent._loop": "fa9a23a1a3331d90da29c77c73440795cb0543b57bb92adec29085acfcd000cc",
     "Agent.run": "c15129fa4d7065a4f243f8491ea630786e9c4e380d2570421a142d335eb523d3",
     "HTTPX.encode_json": "30372895d631a8b5200f61f3cad175aa09b48db43be3b717291d7ef9f93f658e",
     "SDK.BaseModel.construct": "4e81750a609288866b47d76a86e37e87f8cf19ea49fb6c291e306bb99264ca20",

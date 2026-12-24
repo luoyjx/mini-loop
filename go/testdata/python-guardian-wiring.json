@@ -549,10 +549,22 @@
       "enabled": true,
       "events": [
         {
-          "decision": "allow",
+          "approval_id": "apr_0",
+          "created_at": 0,
+          "grant_candidate": [
+            "bash",
+            "git",
+            "status"
+          ],
+          "grant_proposed": false,
+          "input_preview": "{\"command\": \"git status --short\"}",
+          "kind": "approval",
+          "message": "approval required",
           "rule": "fixture-rule",
+          "session_id": "parent",
           "tool": "bash",
-          "type": "approval_auto_reviewed"
+          "tool_use_id": "action",
+          "type": "approval_required"
         }
       ],
       "fault": true,
@@ -564,11 +576,11 @@
       "missing": "",
       "name": "provider-fault-allow-word",
       "outcomes": [
-        true
+        false
       ],
       "parent_messages": 1,
       "parked": [
-        false
+        true
       ],
       "problems": [],
       "prompts": [
@@ -587,10 +599,24 @@
           "input_preview": "{\"command\": \"git status --short\"}",
           "kind": "approval",
           "message": "approval required",
+          "resolved_at": null,
+          "rule": "fixture-rule",
+          "session_id": "parent",
+          "status": "pending",
+          "tool_name": "bash",
+          "tool_use_id": "action"
+        },
+        {
+          "answer": null,
+          "approval_id": "apr_0",
+          "created_at": 0,
+          "input_preview": "{\"command\": \"git status --short\"}",
+          "kind": "approval",
+          "message": "approval required",
           "resolved_at": 0,
           "rule": "fixture-rule",
           "session_id": "parent",
-          "status": "auto_allowed",
+          "status": "denied",
           "tool_name": "bash",
           "tool_use_id": "action"
         }

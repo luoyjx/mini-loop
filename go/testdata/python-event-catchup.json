@@ -261,10 +261,11 @@
       "physical_head": 250,
       "reads": [
         {
-          "after": "5",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -2284,8 +2285,15 @@
       "physical_head": 2210,
       "reads": [
         {
-          "after": "210",
-          "limit": 2000
+          "after": "209",
+          "limit": 2001
+        }
+      ],
+      "resets": [
+        {
+          "after_events": 0,
+          "reason": "cursor_expired",
+          "type": "stream_reset"
         }
       ],
       "stream_error": null,
@@ -2300,6 +2308,56 @@
       "ephemeral": 10,
       "header": "5",
       "ids": [
+        11,
+        22,
+        33,
+        44,
+        55,
+        66,
+        77,
+        88,
+        99,
+        110,
+        121,
+        132,
+        143,
+        154,
+        165,
+        176,
+        187,
+        198,
+        209,
+        220,
+        231,
+        242,
+        253,
+        264,
+        275,
+        286,
+        297,
+        308,
+        319,
+        330,
+        341,
+        352,
+        363,
+        374,
+        385,
+        396,
+        407,
+        418,
+        429,
+        440,
+        451,
+        462,
+        473,
+        484,
+        495,
+        506,
+        517,
+        528,
+        539,
+        550,
         561,
         572,
         583,
@@ -2507,10 +2565,11 @@
       "physical_head": 250,
       "reads": [
         {
-          "after": "750",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -2776,10 +2835,11 @@
       "physical_head": 250,
       "reads": [
         {
-          "after": "5",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -2997,10 +3057,12 @@
       "name": "null",
       "null": true,
       "physical_head": 0,
-      "reads": [
+      "reads": [],
+      "resets": [
         {
-          "after": "5",
-          "limit": 2000
+          "after_events": 0,
+          "reason": "cursor_expired",
+          "type": "stream_reset"
         }
       ],
       "stream_error": null,
@@ -3221,6 +3283,7 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -3439,6 +3502,7 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -3657,6 +3721,7 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -3875,6 +3940,7 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -4139,10 +4205,11 @@
       "physical_head": 250,
       "reads": [
         {
-          "after": "5",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -4407,10 +4474,11 @@
       "physical_head": 250,
       "reads": [
         {
-          "after": "5",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -4670,10 +4738,11 @@
       "physical_head": 250,
       "reads": [
         {
-          "after": "10",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -4892,27 +4961,238 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
     {
       "boundary": false,
       "count": 250,
-      "envelope_names": [],
+      "envelope_names": [
+        "agent_event"
+      ],
       "ephemeral": 0,
       "header": "999999999999999999999999999999999999",
-      "ids": [],
+      "ids": [
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120,
+        121,
+        122,
+        123,
+        124,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        139,
+        140,
+        141,
+        142,
+        143,
+        144,
+        145,
+        146,
+        147,
+        148,
+        149,
+        150,
+        151,
+        152,
+        153,
+        154,
+        155,
+        156,
+        157,
+        158,
+        159,
+        160,
+        161,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        168,
+        169,
+        170,
+        171,
+        172,
+        173,
+        174,
+        175,
+        176,
+        177,
+        178,
+        179,
+        180,
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191,
+        192,
+        193,
+        194,
+        195,
+        196,
+        197,
+        198,
+        199,
+        200,
+        201,
+        202,
+        203,
+        204,
+        205,
+        206,
+        207,
+        208,
+        209,
+        210,
+        211,
+        212,
+        213,
+        214,
+        215,
+        216,
+        217,
+        218,
+        219,
+        220,
+        221,
+        222,
+        223,
+        224,
+        225,
+        226,
+        227,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        235,
+        236,
+        237,
+        238,
+        239,
+        240,
+        241,
+        242,
+        243,
+        244,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250
+      ],
       "live_sequence": 250,
       "name": "header-8",
       "null": false,
       "physical_head": 250,
       "reads": [
         {
-          "after": "999999999999999999999999999999999999",
-          "limit": 2000
+          "after": "0",
+          "limit": 2001
         }
       ],
-      "stream_error": "OverflowError",
+      "resets": [
+        {
+          "after_events": 0,
+          "reason": "cursor_ahead",
+          "type": "stream_reset"
+        }
+      ],
+      "stream_error": null,
       "subscribers_after": 0
     },
     {
@@ -5130,6 +5410,7 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -5348,6 +5629,7 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     },
@@ -5566,13 +5848,14 @@
       "null": false,
       "physical_head": 250,
       "reads": [],
+      "resets": [],
       "stream_error": null,
       "subscribers_after": 0
     }
   ],
   "source_sha256": {
-    "server.py": "d24e4a5371b48b0ab95c9f0b6cdf39f121f5684507e40c9426f066d5034cc479",
-    "session.py": "99685f8645cee17e0bfe1c274f2ef34a91f1b8bce9980b5753a1635a4409f944",
+    "server.py": "0410378409a62ff30ce1ffe746ad59b6e74dbcfddccc4232b7daebcd278ff477",
+    "session.py": "3baf91300d0e896930e911ed4d06b87a1e7eb707fb3bc70cb0a5e8ba79a7285b",
     "storage.py": "271010d955eeb00a1ae56050b37f990ad3a477e6e87ea777e1178d2c8c325159"
   }
 }

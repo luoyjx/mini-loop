@@ -237,12 +237,32 @@ async def runtime_facts_injector(agent) -> list | None:
         return None
     # Plain string content, matching every other injector in the codebase --
     # the loop and the offline fake client both branch on that shape.
-    return [
-        {
-            "role": "user",
-            "content": f"{RUNTIME_FACTS_OPEN}\n{facts}\n{RUNTIME_FACTS_CLOSE}",
-        }
-    ]
+    return [{"role": "user", "content": _render_runtime_facts(facts)}]
+
+
+def _render_runtime_facts(facts: str) -> str:
+    return f"{RUNTIME_FACTS_OPEN}\n{facts}\n{RUNTIME_FACTS_CLOSE}"
+
+
+async def restore_runtime_facts(agent) -> list | None:
+    """Re-deliver runtime state that a compaction took out of the transcript.
+
+    "Send it again when it changes" assumes the last copy is still there to be
+    read. A summary or a snip removes it, the state itself has not changed, and
+    so the agent worked on without its own plan until the plan next moved.
+    Codex resets its world-state baseline when it installs a compacted history;
+    this is the same rule, checked against the transcript itself so that it
+    holds for any compactor.
+    """
+
+    sent = agent.state.get(_RUNTIME_FACTS_KEY, "")
+    if not sent or runtime_facts_injector not in agent.injectors:
+        return None
+    rendered = _render_runtime_facts(sent)
+    if any(message.get("content") == rendered for message in reversed(agent.messages)):
+        return None
+    agent.state[_RUNTIME_FACTS_KEY] = ""
+    return await runtime_facts_injector(agent)
 
 #: The module's runtime-invariant posture (tools/verify_invariants.py).
 NO_RUNTIME_INVARIANT = (

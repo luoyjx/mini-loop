@@ -118,12 +118,18 @@ def _memory_block(memory: dict) -> str:
     )
 
 
+def strip_memory_context(text: str) -> str:
+    """The prompt without the recalled memory that was put in front of it."""
+
+    return _MEMORY_CONTEXT_PREFIX.sub("", text, count=1)
+
+
 def _strip_injected_context(text: str) -> str:
     """Remove model-facing context that must never feed memory extraction."""
 
     if _RUNTIME_FACTS_MESSAGE.fullmatch(text):
         return ""
-    return _MEMORY_CONTEXT_PREFIX.sub("", text, count=1)
+    return strip_memory_context(text)
 
 
 def _clean_memory_messages(messages: list) -> list[dict]:

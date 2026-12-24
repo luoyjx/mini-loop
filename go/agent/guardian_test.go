@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 
 type guardianSourceProvider struct {
 	answer   string
+	stop     protocol.StopReason // end_turn when empty
 	hostile  bool
 	requests []protocol.ModelRequest
 }
@@ -148,13 +150,14 @@ func (p *guardianSourceProvider) Complete(_ context.Context, request protocol.Mo
 		}
 		return fakeReply([]protocol.Block{protocol.NewToolUse("write", input)}, protocol.StopToolUse), nil
 	}
-	return fakeReply([]protocol.Block{protocol.NewTextBlock(p.answer)}, protocol.StopEndTurn), nil
+	return fakeReply([]protocol.Block{protocol.NewTextBlock(p.answer)}, cmp.Or(p.stop, protocol.StopEndTurn)), nil
 }
 
 func TestAgentGuardianMatchesSourceReadonlyReview(t *testing.T) {
 	var fixture struct {
 		Reviews []struct {
 			Name, Answer, Prompt string
+			Stop                 protocol.StopReason
 			Hostile              bool
 			Wide                 bool
 			Verdict              *struct {
@@ -175,13 +178,13 @@ func TestAgentGuardianMatchesSourceReadonlyReview(t *testing.T) {
 	if err = json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if len(fixture.Reviews) != 18 {
+	if len(fixture.Reviews) != 21 {
 		t.Fatal("Source guardian inventory changed")
 	}
 	for _, row := range fixture.Reviews {
 		t.Run(row.Name, func(t *testing.T) {
 			root := t.TempDir()
-			provider := &guardianSourceProvider{answer: row.Answer, hostile: row.Hostile}
+			provider := &guardianSourceProvider{answer: row.Answer, stop: row.Stop, hostile: row.Hostile}
 			config := runtimeConfig(root, provider)
 			probe := &guardianRoleProbe{t: t, parent: string(config.ID)}
 			config.StopHooks = []StopHook{probe}

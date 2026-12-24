@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/luoyjx/mini-loop/go/internal/pytext"
 	"github.com/luoyjx/mini-loop/go/protocol"
 )
 
@@ -27,12 +28,16 @@ type RecoveryInput struct {
 	Request     protocol.ModelRequest
 	LiveHistory []protocol.Message
 	Streaming   bool
+	// Secrets masks user text that an overflow shrink has to cut.
+	Secrets TextMasker
 }
 type RecoveryServices struct {
 	Call           ModelCall
 	Emit           func(RecoveryEvent)
 	ReplaceHistory func([]protocol.Message) error
 	SetModel       func(string)
+	// Exhausted reports that further calls would be refused. Nil means never.
+	Exhausted func() bool
 }
 type Recovery interface {
 	Recover(context.Context, RecoveryInput, RecoveryServices) (protocol.ModelReply, error)
@@ -171,9 +176,12 @@ func (r *DefaultRecovery) delay(attempt int, after *float64) time.Duration {
 	base := math.Min(.5*math.Pow(2, float64(attempt)), 32)
 	return time.Duration(base * (1 + j*.25) * float64(time.Second))
 }
-func reactiveMessages(messages []protocol.Message) ([]protocol.Message, int) {
+
+// reactiveMessages keeps the newest messages behind a marker. When retain is
+// set, what the user said before them is carried across as well.
+func reactiveMessages(messages []protocol.Message, estimate int, retain bool, secrets TextMasker) ([]protocol.Message, []retainedMessage, int) {
 	if len(messages) <= 6 {
-		return append([]protocol.Message(nil), messages...), 0
+		return append([]protocol.Message(nil), messages...), nil, 0
 	}
 	start := len(messages) - 6
 	uses, results := false, false
@@ -193,11 +201,19 @@ func reactiveMessages(messages []protocol.Message) ([]protocol.Message, int) {
 		start--
 	}
 	out := []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent(ReactiveCompactMarker)}}
-	return append(out, messages[start:]...), start
+	var kept []retainedMessage
+	if retain {
+		kept, _ = retainUserMessages(messages[:start], retention{
+			budgetTokens: min(RetainedUserTokens, estimate/reactiveRetainDivisor), maxCount: unlimitedRetainedMessages,
+			keepHandoff: true, secrets: secrets,
+		})
+	}
+	out = append(out, retainedMessages(kept)...)
+	return append(out, messages[start:]...), kept, start
 }
-func reactiveRequest(request protocol.ModelRequest) protocol.ModelRequest {
+func reactiveRequest(request protocol.ModelRequest, estimate int, retain bool, secrets TextMasker) protocol.ModelRequest {
 	out := request.Clone()
-	messages, start := reactiveMessages(request.Messages)
+	messages, kept, start := reactiveMessages(request.Messages, estimate, retain, secrets)
 	if len(request.Messages) <= 6 {
 		return out
 	}
@@ -205,8 +221,16 @@ func reactiveRequest(request protocol.ModelRequest) protocol.ModelRequest {
 	out.Cache.Messages = nil
 	for _, p := range request.Cache.Messages {
 		if p.MessageIndex >= start {
-			p.MessageIndex = p.MessageIndex - start + 1
+			p.MessageIndex = p.MessageIndex - start + 1 + len(kept)
 			out.Cache.Messages = append(out.Cache.Messages, p)
+			continue
+		}
+		for i, item := range kept {
+			if item.source == p.MessageIndex && !item.rewritten {
+				p.MessageIndex = i + 1
+				out.Cache.Messages = append(out.Cache.Messages, p)
+				break
+			}
 		}
 	}
 	return out
@@ -227,6 +251,26 @@ func continuedReply(chunks []protocol.Block, final protocol.ModelReply) protocol
 	reply.Content = append(append([]protocol.Block(nil), chunks...), reply.Content...)
 	return reply
 }
+
+// paidFor is the text already bought when the turn budget refuses the rest of an
+// answer. Tool calls are left out: the reply was cut off, so a call in it may
+// have half its arguments, and the turn ends before the model could notice what
+// running it did. It reports false when no text is left.
+func paidFor(chunks []protocol.Block, final protocol.ModelReply) (protocol.ModelReply, bool) {
+	reply := continuedReply(chunks, final)
+	content, spoken := reply.Content, false
+	reply.Content = nil
+	for _, block := range content {
+		if _, call := block.ToolUse(); call {
+			continue
+		}
+		if text, ok := block.Text(); ok && pytext.Strip(text.Text) != "" {
+			spoken = true
+		}
+		reply.Content = append(reply.Content, block)
+	}
+	return reply, spoken
+}
 func (r *DefaultRecovery) Recover(ctx context.Context, in RecoveryInput, services RecoveryServices) (protocol.ModelReply, error) {
 	if r == nil || r.wait == nil || r.jitter == nil || services.Call == nil {
 		return protocol.ModelReply{}, errors.New("uninitialized recovery")
@@ -234,10 +278,15 @@ func (r *DefaultRecovery) Recover(ctx context.Context, in RecoveryInput, service
 	request := in.Request.Clone()
 	attempt, overloads, continuations := 0, 0, 0
 	var waited time.Duration
-	escalated, reactive := false, false
+	escalated := false
+	// Overflow shrinks spent. The first carries user messages across; if the
+	// provider still refuses, the second drops them too, so retention can never
+	// lose a turn the plain shrink would have saved.
+	reactive := 0
 	priorBudget := 0
 	var escalationPartial *protocol.ModelReply
 	var chunks []protocol.Block
+	var last protocol.ModelReply
 	emit := func(event RecoveryEvent) {
 		if services.Emit != nil {
 			services.Emit(event)
@@ -273,6 +322,23 @@ func (r *DefaultRecovery) Recover(ctx context.Context, in RecoveryInput, service
 		if err != nil {
 			if ctx.Err() != nil {
 				return protocol.ModelReply{}, ctx.Err()
+			}
+			if errors.Is(err, ErrTokenBudgetExhausted) {
+				// A sibling spent the rest between two requests for this one
+				// answer. What it has so far is still paid for.
+				held := escalationPartial
+				if len(chunks) > 0 {
+					last.Content = nil // already the newest chunk
+					held = &last
+				}
+				if held != nil {
+					if paid, ok := paidFor(chunks, *held); ok {
+						return paid, nil
+					}
+				}
+				// Not a provider fault, so none of the handling below. Its
+				// message holds token counts, and "42900" reads as a 429.
+				return protocol.ModelReply{}, err
 			}
 			f := recoveryFailure(err)
 			if transient(f) && attempt < r.retries {
@@ -315,19 +381,35 @@ func (r *DefaultRecovery) Recover(ctx context.Context, in RecoveryInput, service
 				emit(RecoveryEvent{Action: RecoveryUnescalate, MaxTokens: &budget, Reason: &reason})
 				continue
 			}
-			if promptTooLong(f) && !reactive {
-				compact := reactiveRequest(request)
+			if promptTooLong(f) && reactive < 2 {
+				retain := reactive == 0
 				wireBefore, e := request.Wire()
 				if e != nil {
 					return fail(e, "")
 				}
-				wireAfter, e := compact.Wire()
+				a, _ := protocol.PythonJSON(wireBefore.Messages, true, false)
+				shrink := func(retain bool) (compact protocol.ModelRequest, smaller bool, err error) {
+					compact = reactiveRequest(request, len(a)/4, retain, in.Secrets)
+					wireAfter, err := compact.Wire()
+					if err != nil {
+						return compact, false, err
+					}
+					b, _ := protocol.PythonJSON(wireAfter.Messages, true, false)
+					return compact, len(b)/4 < len(a)/4, nil
+				}
+				compact, smaller, e := shrink(retain)
+				if e == nil && retain && !smaller {
+					// What was carried across outweighs what was dropped. Go
+					// straight to the second shrink, or this fails a turn that
+					// dropping the text would have saved.
+					retain = false
+					reactive++
+					compact, smaller, e = shrink(false)
+				}
 				if e != nil {
 					return fail(e, "")
 				}
-				a, _ := protocol.PythonJSON(wireBefore.Messages, true, false)
-				b, _ := protocol.PythonJSON(wireAfter.Messages, true, false)
-				if len(b)/4 >= len(a)/4 {
+				if !smaller {
 					return fail(err, "context overflow, and compaction could not shrink the surface; retrying the same prompt would fail identically")
 				}
 				if e := compact.Validate(); e != nil {
@@ -335,18 +417,28 @@ func (r *DefaultRecovery) Recover(ctx context.Context, in RecoveryInput, service
 				}
 				request = compact
 				if in.LiveHistory != nil && services.ReplaceHistory != nil {
-					history, _ := reactiveMessages(in.LiveHistory)
+					history, _, _ := reactiveMessages(in.LiveHistory, EstimateTokens(in.LiveHistory), retain, in.Secrets)
 					if e := services.ReplaceHistory(history); e != nil {
 						return fail(e, "")
 					}
+					in.LiveHistory = history
 				}
-				reactive = true
+				reactive++
 				emit(RecoveryEvent{Action: RecoveryReactive})
 				continue
 			}
 			return fail(err, "")
 		}
 		overloads = 0
+		last = reply.Clone()
+		if reply.StopReason == protocol.StopMaxTokens && services.Exhausted != nil && services.Exhausted() {
+			// Asking for the rest would be refused, and the refusal would take
+			// the part already paid for down with it.
+			if paid, ok := paidFor(chunks, reply); ok {
+				return paid, nil
+			}
+			return protocol.ModelReply{}, ErrTokenBudgetExhausted
+		}
 		if r.escalate && reply.StopReason == protocol.StopMaxTokens && !escalated && request.MaxTokens < RecoveryEscalatedTokens {
 			target := RecoveryEscalatedTokens
 			capped := false

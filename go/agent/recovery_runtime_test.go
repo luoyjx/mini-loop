@@ -132,7 +132,7 @@ func TestReactiveRequestPreservesPairingAndRebasesOnlyRetainedCache(t *testing.T
 		q.Messages = append(q.Messages, protocol.Message{Role: protocol.RoleUser, Content: protocol.PlainContent("tail")})
 	}
 	q.Cache.Messages = []protocol.CacheBreakpoint{{MessageIndex: 0, BlockIndex: 0, Control: protocol.CacheControl{Type: protocol.CacheEphemeral}}, {MessageIndex: 2, BlockIndex: 0, Control: protocol.CacheControl{Type: protocol.CacheEphemeral}}}
-	out := reactiveRequest(q)
+	out := reactiveRequest(q, EstimateTokens(q.Messages), true, nil)
 	if err := out.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +142,30 @@ func TestReactiveRequestPreservesPairingAndRebasesOnlyRetainedCache(t *testing.T
 	blocks, _ := out.Messages[1].Content.Blocks()
 	if _, ok := blocks[0].ToolUse(); !ok {
 		t.Fatal("pair severed")
+	}
+	// A user message carried across takes its breakpoint along; one that had
+	// to be clipped is new text and keeps none.
+	q.Messages[0].Content = protocol.PlainContent("the task")
+	for i := 0; i < 5; i++ {
+		q.Messages[3+i].Content = protocol.PlainContent(strings.Repeat("tail", 200))
+	}
+	out = reactiveRequest(q, EstimateTokens(q.Messages), true, nil)
+	if text, _ := out.Messages[1].Content.Plain(); text != "the task" {
+		t.Fatal("task lost", out.Messages)
+	}
+	if len(out.Cache.Messages) != 2 || out.Cache.Messages[0].MessageIndex != 1 || out.Cache.Messages[1].MessageIndex != 3 {
+		t.Fatal(out.Cache)
+	}
+	q.Messages[0].Content = protocol.PlainContent(strings.Repeat("long", 5000))
+	out = reactiveRequest(q, EstimateTokens(q.Messages), true, nil)
+	if text, _ := out.Messages[1].Content.Plain(); !strings.Contains(text, "characters omitted by compaction") {
+		t.Fatal("not clipped", len(text))
+	}
+	if len(out.Cache.Messages) != 1 || out.Cache.Messages[0].MessageIndex != 3 {
+		t.Fatal(out.Cache)
+	}
+	if plain := reactiveRequest(q, EstimateTokens(q.Messages), false, nil); len(plain.Messages) != len(out.Messages)-1 {
+		t.Fatal("the second shrink must drop retained messages", len(plain.Messages))
 	}
 }
 

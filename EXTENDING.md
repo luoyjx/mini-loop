@@ -490,6 +490,23 @@ SessionManager(settings, client, system_builder=build)
 Or skip building entirely with a fixed string: `Agent(..., system="...")`
 (also what the API's `POST /sessions {"system": "..."}` does per session).
 
+### Project instructions
+
+With `MINILOOP_PROJECT_DOC_MAX_BYTES` above 0, a session **bound** to a checkout
+loads `AGENTS.md` from the project root (the nearest ancestor holding `.git`,
+never above a bindable root) down to its workspace. `AGENTS.override.md` replaces
+`AGENTS.md` in the same directory. The default builder adds the text, and
+subagents get it too. A custom builder can read `agent.state["project_instructions"]`
+or `SystemContext.ProjectInstructions` in Go.
+
+It is context, not authority: permissions, sandboxing and approvals never read it,
+and reviewers (Guardian, verifiers, decision queries) are not shown it, so a
+checkout cannot instruct the judge of its own changes. A scratch workspace gets
+none, because the agent wrote everything in it. The files are read once when the
+session is built. Text over the byte limit is cut with a note, never through a
+registered secret. Files that are unreadable or that the limit left no room for are
+named. A link that leads outside the project is ignored without a note.
+
 ### Go typed prompt composition
 
 The corresponding public helpers in `go/agent/prompt_composition.go` use the
@@ -556,6 +573,46 @@ SessionManager(settings, client, compactor=KeepLastN())
 oversized-result persistence under `.task_outputs/tool-results/`, pair-safe
 middle snipping, old-result micro compaction, then transcript + LLM summary
 past the token threshold.
+
+What the default keeps, in Python and Go:
+
+- The user's own messages survive verbatim within a token budget: the first one,
+  which is usually the task, then the newest backwards. One that does not fit is
+  cut in the middle and says so. The budget is the smaller of 20,000 tokens and a
+  fifth of the compaction threshold. The summary covers the rest. Kept
+  messages keep their role and grant nothing they did not grant before. Memory
+  recalled in front of a prompt is not part of what the user said, and of a cron
+  job's repeated prompt only the newest copy is kept. The message that woke an idle
+  teammate is kept too, because nothing else states its task.
+- A snip or an overflow shrink writes no summary, so it also keeps the newest
+  earlier one: that is all that is left of the work before it. The next summary is
+  always shown that one, up to a quarter of its input.
+- An overflow shrink may spend at most a tenth of the prompt on user messages. If the
+  provider still refuses, or if that shrink frees nothing, a second one drops the
+  user's messages and the summary too, because a turn that fails keeps neither.
+- Snipping waits until the context is over half the threshold, then removes enough
+  to stay quiet for a while. Each snip rewrites the cached prefix.
+- Runtime facts (the todo board, the context-pressure notice and the memory index)
+  that a compaction removed are sent again.
+
+A custom compactor decides what a summary and a snip keep, and when they run. The
+overflow shrink belongs to the recovery policy, and the loop sends the runtime facts
+again after any compactor. If it replaces the transcript, it must leave every
+`tool_use` paired with its result.
+
+### Turn token budget
+
+`MINILOOP_TURN_TOKEN_BUDGET` bounds what one turn may spend on input, cache writes
+and output, together with every subagent, reviewer and decision query it starts.
+Rereading the cached prefix is free. A provider that reports no usage is billed an
+estimate. The gate sits at each real request, so retries and continuations count.
+At 80% the model is told once; past the limit no new request starts and the turn
+returns what it has, prefixed with why it stopped. A reply that the limit cut off is
+marked the same way, its tool calls are not run, and half a compaction summary never
+replaces the transcript. Requests already in flight
+finish, so use can exceed the limit by that much. Teammates, cron runs and workflow
+workers run turns of their own and get budgets of their own; there is no fleet or
+per-owner quota.
 
 ---
 
@@ -816,11 +873,33 @@ flush rather than only at creation — otherwise `run_count` and `status` stay
 frozen at their initial values for the life of the session.
 
 **Lease boundary.** A conditional SQLite UPDATE claims an existing session row;
-renewal cannot reclaim a lease that expired or was stolen. A confirmed lease
-lost during persistence stops the turn. This is separate from a transaction
-with external tool effects, and per-event renewal is not a periodic heartbeat.
+renewal cannot reclaim a lease that expired or was stolen. The lease is renewed
+whenever the transcript grows, before the new rows are written. That is not a
+periodic heartbeat: during a step that takes longer than the lease (120 seconds),
+such as a slow approval or a long delegation, another process that restores the
+store can take the session. If none did, the turn claims it again and goes on. If one
+did, the turn stops with `LeaseLost` when its transcript next grows, or when it is
+cancelled. Events that it emitted until then may be in the other process's log; nothing
+later is. In Python this process's clients still see the end of the turn. In Go they get
+nothing more, and the caller gets `ErrSessionLeaseLost`. None of this undoes external
+tool effects.
 A process killed mid-run is restored with its recorded status (`running`) and
 no run attached; restoring state does not automatically resume that work.
+A session is claimed before it is repaired. While another process holds the lease,
+its rows are shown and nothing is written, because a running turn's open tool call
+looks exactly like one that a crash left behind. The first turn that wins the lease
+reads the session again and repairs it then. So does a turn that wins back a lease
+that had lapsed, if another process wrote to the session meanwhile. That reload
+disarms the goal and shows live clients a `stream_reset`.
+Steering an idle session claims it too, and `steer()` raises `LeaseLost`
+(`ErrSessionLeaseLost` in Go) while another process holds it. After the session was
+stopped or deleted it raises `RuntimeError`, as `run()` does.
+A fork of a session that is held elsewhere copies the transcript as this process last
+read it, which may lack newer turns. It closes an open turn in the copy only, and leaves
+no `session_forked` event in the source.
+An idle teammate keeps its lease while it waits. If another process has taken the
+session, the teammate stops, its unread messages stay in the mailbox, and the lead gets
+an `idle_notification`.
 
 **Go contracts.** `agent.SessionRecord` carries the v7 fields with separate
 tenant and process-lease identities. Small consumer-owned session, transcript,
@@ -867,7 +946,8 @@ metadata refresh happen on transcript growth, not a timer or every terminal
 event; stored status can therefore remain `running` after an idle completion.
 Queued steering gets its own metadata write before acknowledgment.
 
-Go claims after acquiring turn admission, closing the source queued-claim gap.
+Both implementations claim after acquiring turn admission, so a queued turn cannot
+reload the transcript under the one that is running.
 Deletion disables future writes before removing rows and cancelling parked work,
 preventing late resurrection; backend cleanup faults are reported and remaining
 cleanup continues. Stop releases leases only after turns drain. Snapshot 45 runs
@@ -885,11 +965,10 @@ prevent publication, release owned leases and preserve history; earlier fleet
 handles can remain published when a later row fails. Stop joins the restoration
 operation and prevents late publication. There is no fleet transaction claim.
 
-Snapshot 46 uses actual Python manager/SQLite restoration. It records source
-metadata loss when repair flushes before Todo/steering installation, and source
-sequence reset to physical ordinal. Go installs metadata before repair and starts
-its next sequence above both ordinal and stored payload sequence. It also waits
-for a lease before repair. These are documented Go additions. Crash-tail calls
+Snapshot 46 uses actual Python manager/SQLite restoration. Both implementations
+claim before they repair, install Todo and steering before the repair writes the row
+back, and start the next sequence above both the ordinal and the stored payload
+sequence. Crash-tail calls
 get unknown results, while expired parked approvals get not-run results. Tests
 send the next model request, exercise retry/reload and join shutdown races.
 The original snapshot uses a test backing. Native sqlitestate integration now
@@ -1942,8 +2021,46 @@ factory and have a custom `bash` tool exec inside it.
 Each session is an event bus. Built-in event types: `status`, `model_start`,
 `model_end`, `assistant_text`, `tool_use`, `tool_result`, `trajectory_start`,
 `trajectory_end`, `subagent_start`, `subagent_end`, `todo`, `compact`, `done`,
-`error` — plus any you emit from tools/hooks via `ctx.emit_event(...)`.
-Every event carries `session`, `agent`, `depth`, `seq`, `ts`.
+`error`, `token_budget_exhausted` — plus any you emit from tools/hooks via
+`ctx.emit_event(...)`. Every event carries `session`, `agent`, `depth`, `seq`, `ts`.
+
+`subagent_start` and `subagent_end` share a `run_id`, and each start gets exactly
+one end whose `status` is `completed`, `failed` or `cancelled`. A child that ended on
+a provider error is `failed`, although the parent still gets its report. A child
+that stopped at its round, budget or repetition limit is `completed` with a summary
+that starts with `[stopped`. A `SubagentProvider` of your own reports the first case
+by raising `SubagentFailed` (`*SubagentFailure` in Go). Rows stored before the status
+existed were written only on success. A process that is killed emits no end: after a
+restart, treat a start without one as interrupted.
+
+`seq` numbers every event, including streamed fragments that are never stored, so
+a stored log has gaps in `seq` that are not losses. Both SSE endpoints,
+`/events` and `/messages/stream`, send a `stream_reset` frame, without an id, when a
+client really has missed something. The first two reasons apply only to a resume:
+
+| `reason` | Meaning | What follows |
+|---|---|---|
+| `cursor_expired` | Events after `Last-Event-ID` fall outside the 2,000-row window, or were never stored and have left memory | The events still available |
+| `cursor_ahead` | The client has seen numbers nobody has issued, for example after a crash | The in-memory backlog from its start |
+| `slow_consumer` | This connection's queue shed its oldest events, or another process wrote events that never passed through it | The next event still queued |
+
+A client that gets one should re-read the session instead of trusting its picture.
+
+The event sink of an embedder is an observer. In Python it is called after an event
+has been recorded and published, one event at a time and in order. A sink that does not
+answer holds up the turn that emitted the event, but not other tasks' records. Once the
+turn is cancelled, the sink gets up to one second for each remaining event, such as the
+end of a model request and of a subagent, and `cancelled`; the two events that end a turn
+share one. So does each event of a workflow that somebody is waiting to stop. A slow write
+of the record can use up part of that second for the end of a subagent and for workflow
+events, not for the others. A task that catches the cancellation of a turn may run the
+next one; that turn's events are not limited. The Go sink is different; see its paragraph
+below.
+
+One hole stays silent. Numbers are recovered from stored rows, so fragments that
+were streamed after the last stored event of a crashed process are numbered again.
+A client that had seen them gets `cursor_ahead` only until the counter passes its
+cursor.
 
 ```python
 def sink(event):                 # sync or async; called for every event
@@ -1974,7 +2091,9 @@ not stop an agent run, and custom sinks continue to receive live events. See
 The Go port exposes `RuntimeConfig.EventSink` over closed `SessionEventRecord`
 variants. Records are masked and detached before publication. The optional sink
 runs synchronously in event order; faults/panics become bounded diagnostics and
-never rewrite tool outcomes. Slow sinks delay the emitter. A sink may inspect
+never rewrite tool outcomes. It runs inside the session's emit lock with a background
+context. A sink that never returns therefore blocks every later event of that session and
+cannot be cancelled, so give it a timeout of its own. A sink may inspect
 `ManagedSession.Info`, event snapshots or subscriptions, but must not recursively
 emit or call the blocking `Messages` accessor while a turn owns the loop lock.
 `Subscribe(replay)` returns a closeable bounded live queue; it sheds oldest at

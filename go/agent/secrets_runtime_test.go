@@ -174,7 +174,13 @@ func TestDefaultCompactionMasksArchivesSpillsAndSummaryButPreservesRawRequest(t 
 	if strings.Contains(string(raw), runtimeCanary) || strings.Contains(string(raw), escaped[1:len(escaped)-1]) || !strings.Contains(string(raw), secretpkg.Mask) {
 		t.Fatal("archive leaked raw/escaped credential")
 	}
-	summary, _ := result.Messages[0].Content.Plain()
+	// The live transcript keeps the user's own words as they were sent; the
+	// model-written note after them is new text and is masked.
+	kept, _ := result.Messages[0].Content.Plain()
+	summary, _ := result.Messages[len(result.Messages)-1].Content.Plain()
+	if len(result.Messages) != 2 || kept != runtimeCanary {
+		t.Fatal("user message not kept verbatim", len(result.Messages))
+	}
 	if strings.Contains(summary, runtimeCanary) || !strings.Contains(summary, secretpkg.Mask) {
 		t.Fatal("summary unmasked")
 	}

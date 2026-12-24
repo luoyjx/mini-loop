@@ -83,7 +83,7 @@ func TestDecisionUsageCountsRemainStrictAfterObservationDecode(t *testing.T) {
 
 func TestStoredCompactionRetainsObservedCountKinds(t *testing.T) {
 	for _, raw := range []string{`"tokens"`, `13.75`, `true`, `null`, `[13]`, `{"count":13}`, `-3`} {
-		assertStoredEventRoundTrip(t, []byte(`{"seq":1,"ts":10,"session":"s","transcript_epoch":2,"type":"compact","kind":"auto","transcript":"summary","replaced_messages":2,"replaced_tokens_estimate":10,"summary_input_tokens":`+raw+`,"summary_output_tokens":3,"summary_model":"model"}`))
+		assertStoredEventRoundTrip(t, []byte(`{"seq":1,"ts":10,"session":"s","transcript_epoch":2,"type":"compact","kind":"auto","transcript":"summary","replaced_messages":2,"replaced_tokens_estimate":10,"retained_user_messages":1,"omitted_user_messages":0,"summary_input_tokens":`+raw+`,"summary_output_tokens":3,"summary_model":"model"}`))
 	}
 }
 

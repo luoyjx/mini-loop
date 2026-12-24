@@ -40,6 +40,27 @@ type contextContract struct {
 		Micro       []protocol.Message
 		Cleared     int
 	}
+	Retention []struct {
+		Messages []protocol.Message
+		Budget   int
+		MaxCount *int `json:"max_count"`
+		Handoff  bool `json:"keep_handoff"`
+		Secret   replaceMasker
+		Kept     []protocol.Message
+		Omitted  int
+	}
+	SummaryInputs []struct {
+		Messages []protocol.Message
+		Limit    int
+		Secret   replaceMasker
+		Text     string
+	} `json:"summary_inputs"`
+	Reactive []struct {
+		Messages []protocol.Message
+		Retain   bool
+		Estimate int
+		Result   []protocol.Message
+	}
 	Meter []struct {
 		Messages      []protocol.Message
 		Usage         protocol.TokenUsage
@@ -72,6 +93,8 @@ type contextContract struct {
 			Transcript       string
 			ReplacedMessages int    `json:"replaced_messages"`
 			ReplacedTokens   int    `json:"replaced_tokens_estimate"`
+			Retained         int    `json:"retained_user_messages"`
+			Omitted          int    `json:"omitted_user_messages"`
 			InputTokens      int    `json:"summary_input_tokens"`
 			OutputTokens     int    `json:"summary_output_tokens"`
 			Model            string `json:"summary_model"`
@@ -202,6 +225,53 @@ func TestCheapCompactionMatchesPython(t *testing.T) {
 		}
 	}
 }
+
+// replaceMasker hides one value, the way the fixtures were made.
+type replaceMasker string
+
+func (value replaceMasker) MaskText(text string) string {
+	return strings.ReplaceAll(text, string(value), "<secret-hidden>")
+}
+
+func TestRetentionMatchesPython(t *testing.T) {
+	fixture := readContextContract(t)
+	if len(fixture.Retention) == 0 || len(fixture.SummaryInputs) == 0 || len(fixture.Reactive) == 0 {
+		t.Fatal("fixture carries no retention cases")
+	}
+	for i, row := range fixture.Retention {
+		limit := unlimitedRetainedMessages
+		if row.MaxCount != nil {
+			limit = *row.MaxCount
+		}
+		keep := retention{budgetTokens: row.Budget, maxCount: limit, keepHandoff: row.Handoff}
+		if row.Secret != "" {
+			keep.secrets = row.Secret
+		}
+		kept, omitted := retainUserMessages(row.Messages, keep)
+		if got := retainedMessages(kept); omitted != row.Omitted || len(got) != len(row.Kept) || len(got) > 0 && !reflect.DeepEqual(got, row.Kept) {
+			t.Fatalf("case %d kept %+v (%d omitted), want %+v (%d)", i, got, omitted, row.Kept, row.Omitted)
+		}
+	}
+	for i, row := range fixture.SummaryInputs {
+		var secrets TextMasker
+		if row.Secret != "" {
+			secrets = row.Secret
+		}
+		text, err := summaryInput(row.Messages, row.Limit, secrets)
+		if err != nil || text != row.Text {
+			t.Fatalf("case %d summary input drift: %v\n got %.400s\nwant %.400s", i, err, text, row.Text)
+		}
+	}
+	for i, row := range fixture.Reactive {
+		if got := EstimateTokens(row.Messages); got != row.Estimate {
+			t.Fatalf("case %d estimate %d != %d", i, got, row.Estimate)
+		}
+		if got, _, _ := reactiveMessages(row.Messages, row.Estimate, row.Retain, nil); !reflect.DeepEqual(got, row.Result) {
+			t.Fatalf("case %d reactive drift", i)
+		}
+	}
+}
+
 func TestMeterMatchesPython(t *testing.T) {
 	var meter TokenMeter
 	for i, fixture := range readContextContract(t).Meter {
@@ -289,7 +359,7 @@ func TestSpillAndSummaryMatchPython(t *testing.T) {
 	}
 	event, ok := compressed.Events[0].Summary()
 	want := fixture.Summary.Events[0]
-	if !ok || event.ReplacedMessages != want.ReplacedMessages || event.ReplacedTokensEstimate != want.ReplacedTokens || event.InputTokens.Metered() != want.InputTokens || event.OutputTokens.Metered() != want.OutputTokens || event.Model != want.Model || strings.ReplaceAll(event.Transcript, files.Root(), "<workspace>") != want.Transcript {
+	if !ok || event.ReplacedMessages != want.ReplacedMessages || event.ReplacedTokensEstimate != want.ReplacedTokens || event.RetainedUserMessages != want.Retained || event.OmittedUserMessages != want.Omitted || event.InputTokens.Metered() != want.InputTokens || event.OutputTokens.Metered() != want.OutputTokens || event.Model != want.Model || strings.ReplaceAll(event.Transcript, files.Root(), "<workspace>") != want.Transcript {
 		t.Fatalf("summary receipt drift: %+v", event)
 	}
 }

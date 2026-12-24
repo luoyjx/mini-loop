@@ -105,10 +105,12 @@ func (catalog *ToolCatalog) Snapshot() (ToolCatalogSnapshot, error) {
 }
 
 type SystemContext struct {
-	PlanMode  bool
-	Workspace string
-	Catalog   ToolCatalogSnapshot
-	Skills    string
+	PlanMode bool
+	// ProjectInstructions is the checkout's AGENTS.md text, or empty.
+	ProjectInstructions string
+	Workspace           string
+	Catalog             ToolCatalogSnapshot
+	Skills              string
 }
 type SystemBuilder interface {
 	BuildSystem(SystemContext) (string, error)
@@ -134,6 +136,9 @@ func (DefaultSystemBuilder) BuildSystem(value SystemContext) (string, error) {
 		}
 		core += fmt.Sprintf("\n\n%d registered tool(s) are NOT included in this request because the combined tool definitions exceed the per-request budget: %s%s. Their definitions were not sent, so they cannot be called reliably; if one is needed, it is unavailable.", len(omitted), strings.Join(names, ", "), tail)
 	}
+	if section := instructionsSection(value.ProjectInstructions); section != "" {
+		core += "\n\n" + section
+	}
 	if value.PlanMode {
 		core += "\n\n" + PlanSection
 	}
@@ -155,12 +160,32 @@ func (s *Session) buildRequest() (protocol.ModelRequest, string, error) {
 	if s.skills != nil {
 		descriptions = s.skills.Descriptions()
 	}
-	system, err := s.systemBuilder.BuildSystem(SystemContext{Workspace: s.executionRoot(), Catalog: snapshot, Skills: descriptions, PlanMode: s.PlanModeActive()})
+	system, err := s.systemBuilder.BuildSystem(SystemContext{Workspace: s.executionRoot(), Catalog: snapshot, Skills: descriptions, PlanMode: s.PlanModeActive(), ProjectInstructions: s.projectInstructions})
 	if err != nil {
 		return protocol.ModelRequest{}, "", err
 	}
 	request := protocol.ModelRequest{Model: s.model, MaxTokens: s.maxTokens, Messages: append([]protocol.Message(nil), s.messages...), System: &system, Tools: snapshot.Schemas(), Purpose: protocol.PurposeAgentTurn}
 	return request, requestEnvelope(snapshot, system), nil
+}
+
+func renderRuntimeFacts(facts string) string {
+	return "<runtime-state>\n" + facts + "\n</runtime-state>"
+}
+
+// restoreRuntimeFacts sends the runtime state again when a compaction removed
+// the last copy. The state itself has not changed, so nothing else would.
+func (s *Session) restoreRuntimeFacts(ctx context.Context, envelope string) error {
+	if s.runtimeFacts == "" {
+		return nil
+	}
+	want := renderRuntimeFacts(s.runtimeFacts)
+	for i := len(s.messages) - 1; i >= 0; i-- {
+		if text, ok := s.messages[i].Content.Plain(); ok && text == want {
+			return nil
+		}
+	}
+	s.runtimeFacts = ""
+	return s.injectRuntimeFacts(ctx, envelope)
 }
 
 func (s *Session) injectRuntimeFacts(ctx context.Context, envelope string) error {
@@ -197,7 +222,7 @@ func (s *Session) injectRuntimeFacts(ctx context.Context, envelope string) error
 	changed := facts != s.runtimeFacts
 	s.runtimeFacts = facts
 	if changed && facts != "" {
-		s.appendMessages(protocol.Message{Role: protocol.RoleUser, Content: protocol.PlainContent("<runtime-state>\n" + facts + "\n</runtime-state>")})
+		s.appendMessages(protocol.Message{Role: protocol.RoleUser, Content: protocol.PlainContent(renderRuntimeFacts(facts))})
 	}
 	return nil
 }

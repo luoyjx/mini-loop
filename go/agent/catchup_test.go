@@ -49,6 +49,10 @@ func TestCatchupActualPythonWindowAndBoundary(t *testing.T) {
 				After string
 				Limit int
 			}
+			Resets []struct {
+				Reason      StreamResetReason
+				AfterEvents int `json:"after_events"`
+			}
 			Subscribers int `json:"subscribers_after"`
 		}
 	}
@@ -93,11 +97,18 @@ func TestCatchupActualPythonWindowAndBoundary(t *testing.T) {
 				} // Must not deadlock live persistence.
 				return backing.LoadEvents(ctx, id, after, limit)
 			}
-			caught, err := session.CatchUpEvents(context.Background(), 5)
+			resumed, err := session.ResumeEvents(context.Background(), 5)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := catchupIDs(caught)
+			want := StreamResetReason("")
+			if len(recipe.Resets) > 0 {
+				want = recipe.Resets[0].Reason
+			}
+			if resumed.Reset != want {
+				t.Fatalf("reset %q, source %q", resumed.Reset, want)
+			}
+			got := catchupIDs(resumed.Records)
 			delivered := EventSequence(5)
 			if len(got) > 0 {
 				delivered = got[len(got)-1]
@@ -113,17 +124,13 @@ func TestCatchupActualPythonWindowAndBoundary(t *testing.T) {
 					draining = false
 				}
 			}
-			if recipe.Ephemeral == 0 {
-				if !reflect.DeepEqual(got, recipe.IDs) {
-					t.Fatalf("got %v, source %v", got, recipe.IDs)
-				}
-			} else {
-				// Actual source uses sequence 750 as a physical ordinal, losing 50 rows.
-				if len(recipe.IDs) != 200 || recipe.Reads[0].After != "750" || len(got) != 250 || got[0] != 11 || got[249] != 2750 {
-					t.Fatal("ephemeral-window evidence", len(got), recipe.Reads)
-				}
+			if !reflect.DeepEqual(got, recipe.IDs) {
+				t.Fatalf("got %v, source %v", got, recipe.IDs)
 			}
-			if !recipe.Null && limitRead != MaxEventCatchup {
+			if recipe.Ephemeral > 0 && (len(got) != 250 || got[0] != 11 || got[249] != 2750) {
+				t.Fatal("streamed fragments cost stored events", len(got))
+			}
+			if !recipe.Null && limitRead != MaxEventCatchup+1 {
 				t.Fatal(limitRead)
 			}
 			if recipe.Name == "bounded-tail" && strconv.FormatUint(uint64(afterRead), 10) != recipe.Reads[0].After {
@@ -140,7 +147,7 @@ func TestCatchupActualPythonWindowAndBoundary(t *testing.T) {
 	}
 }
 func TestCatchupFailuresAreReadOnlyAndFailClosed(t *testing.T) {
-	for _, name := range []string{"cursor", "read", "panic", "foreign", "order", "unknown", "ephemeral", "oversize"} {
+	for _, name := range []string{"cursor", "read", "panic", "foreign", "zero", "unknown", "ephemeral", "oversize"} {
 		t.Run(name, func(t *testing.T) {
 			backing := newRuntimeStateStore()
 			store := &catchupStore{runtimeStateStore: backing}
@@ -158,14 +165,14 @@ func TestCatchupFailuresAreReadOnlyAndFailClosed(t *testing.T) {
 					panic("private canary")
 				case "foreign":
 					rows[0].SessionID = "foreign"
-				case "order":
-					rows = append(rows, rows[0])
+				case "zero":
+					rows[0].Sequence = 0
 				case "unknown":
 					rows[0].Event = SessionEvent{}
 				case "ephemeral":
 					rows[0].Event = SessionEvent{kind: EventAssistantDelta}
 				case "oversize":
-					for len(rows) <= MaxEventCatchup {
+					for len(rows) <= MaxEventCatchup+1 {
 						rows = append(rows, rows[0])
 					}
 				}
@@ -275,5 +282,67 @@ func TestCatchupDetachedMaskedProjectionNeverInstallsHumanAuthority(t *testing.T
 	afterLive, _ := json.Marshal(s.core.events.snapshot())
 	if string(afterLive) != string(beforeLive) {
 		t.Fatal("reader changed live history")
+	}
+}
+
+// An event whose write failed is only in the backlog, and after that nowhere.
+func TestCatchupCoversEventsTheStoreRefused(t *testing.T) {
+	backing := newRuntimeStateStore()
+	s := stateManaged(t, &catchupStore{runtimeStateStore: backing}, &FakeProvider{}, "")
+	refuse := func(count int) {
+		backing.mu.Lock()
+		backing.faults["event"] = errors.New("database is locked")
+		backing.mu.Unlock()
+		for range count {
+			catchupStatus(s)
+		}
+		backing.mu.Lock()
+		delete(backing.faults, "event")
+		backing.mu.Unlock()
+	}
+	emit := func(count int) {
+		for range count {
+			catchupStatus(s)
+		}
+	}
+	check := func(cursor EventSequence, reset StreamResetReason, first, last EventSequence) {
+		t.Helper()
+		resumed, err := s.ResumeEvents(context.Background(), cursor)
+		if err != nil || resumed.Reset != reset {
+			t.Fatal(resumed.Reset, err)
+		}
+		ids := catchupIDs(resumed.Records)
+		if len(ids) != int(last-first)+1 || ids[0] != first || ids[len(ids)-1] != last {
+			t.Fatal(ids)
+		}
+	}
+	emit(5)
+	refuse(1)
+	emit(2)
+	check(3, "", 4, 8)
+	refuse(300)
+	emit(2)
+	check(8, ResetCursorExpired, 111, 310)
+	check(150, "", 151, 310)
+}
+
+func TestCatchupWithoutAStoreIgnoresFragmentGaps(t *testing.T) {
+	s := stateManaged(t, nil, &FakeProvider{}, "")
+	emit := func(count int) {
+		for range count {
+			catchupStatus(s)
+		}
+	}
+	emit(10)
+	for range 4 {
+		s.core.events.append(SessionEvent{kind: EventAssistantDelta, delta: AssistantDeltaEvent{Text: "x", StreamID: "s", Phase: PhaseCommentary, Provisional: true}})
+	}
+	emit(EventBacklog)
+	if resumed, err := s.ResumeEvents(context.Background(), 10); err != nil || resumed.Reset != "" {
+		t.Fatal(resumed.Reset, err)
+	}
+	emit(1)
+	if resumed, err := s.ResumeEvents(context.Background(), 10); err != nil || resumed.Reset != ResetCursorExpired {
+		t.Fatal(resumed.Reset, err)
 	}
 }

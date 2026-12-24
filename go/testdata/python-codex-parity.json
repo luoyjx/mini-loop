@@ -1,0 +1,620 @@
+{
+  "billing": [
+    {
+      "tokens": 100,
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "tokens": 12,
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 7
+      }
+    },
+    {
+      "tokens": 0,
+      "usage": {
+        "cache_read_input_tokens": 9,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    }
+  ],
+  "budgets": [
+    {
+      "answer": "[stopped: turn token budget exhausted (500 of 450)]\nPartial output before the stop:\nworking",
+      "calling": true,
+      "calls": 5,
+      "limit": 450,
+      "reminders": [
+        "<reminder>This turn has used 400 of its 450 tokens, shared with everything it delegates. Finish or hand over what you have; no new work starts once it is spent.</reminder>"
+      ],
+      "spoken": "working",
+      "stop_reason": "tool_use",
+      "stops": [
+        {
+          "limit": 450,
+          "used": 500
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped: turn token budget exhausted (1000 of 1000)]\nPartial output before the stop:\nworking",
+      "calling": true,
+      "calls": 10,
+      "limit": 1000,
+      "reminders": [
+        "<reminder>This turn has used 800 of its 1000 tokens, shared with everything it delegates. Finish or hand over what you have; no new work starts once it is spent.</reminder>"
+      ],
+      "spoken": "working",
+      "stop_reason": "tool_use",
+      "stops": [
+        {
+          "limit": 1000,
+          "used": 1000
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped: turn token budget exhausted (100 of 100)]\nPartial output before the stop:\nworking",
+      "calling": true,
+      "calls": 1,
+      "limit": 100,
+      "reminders": [],
+      "spoken": "working",
+      "stop_reason": "tool_use",
+      "stops": [
+        {
+          "limit": 100,
+          "used": 100
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped after 12 rounds without finishing]\nPartial output before the stop:\nworking",
+      "calling": true,
+      "calls": 12,
+      "limit": 0,
+      "reminders": [],
+      "spoken": "working",
+      "stop_reason": "tool_use",
+      "stops": [],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped: turn token budget exhausted (100 of 100)]\nPartial output before the stop:\nworking",
+      "calling": false,
+      "calls": 1,
+      "limit": 100,
+      "reminders": [],
+      "spoken": "working",
+      "stop_reason": "max_tokens",
+      "stops": [
+        {
+          "limit": 100,
+          "used": 100
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped: turn token budget exhausted (100 of 100)]\nPartial output before the stop:\nworking",
+      "calling": true,
+      "calls": 1,
+      "limit": 100,
+      "reminders": [],
+      "spoken": "working",
+      "stop_reason": "max_tokens",
+      "stops": [
+        {
+          "limit": 100,
+          "used": 100
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped: turn token budget exhausted (100 of 100)]",
+      "calling": true,
+      "calls": 1,
+      "limit": 100,
+      "reminders": [],
+      "spoken": "",
+      "stop_reason": "max_tokens",
+      "stops": [
+        {
+          "limit": 100,
+          "used": 100
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    },
+    {
+      "answer": "[stopped: turn token budget exhausted (200 of 200)]",
+      "calling": true,
+      "calls": 2,
+      "limit": 200,
+      "reminders": [],
+      "spoken": "",
+      "stop_reason": "tool_use",
+      "stops": [
+        {
+          "limit": 200,
+          "used": 200
+        }
+      ],
+      "usage": {
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 5000,
+        "input_tokens": 60,
+        "output_tokens": 10
+      }
+    }
+  ],
+  "delegations": [
+    {
+      "answer": "found it",
+      "events": [
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "prompt": "look",
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_start"
+        },
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "status": "completed",
+          "summary": "found it",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_end"
+        }
+      ],
+      "outcome": "completed",
+      "reported": false
+    },
+    {
+      "answer": null,
+      "events": [
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "prompt": "look",
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_start"
+        },
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "error": "RuntimeError: worker vanished",
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "status": "failed",
+          "summary": "",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_end"
+        }
+      ],
+      "outcome": "failed",
+      "reported": false
+    },
+    {
+      "answer": null,
+      "events": [
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "prompt": "look",
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_start"
+        },
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "status": "cancelled",
+          "summary": "",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_end"
+        }
+      ],
+      "outcome": "cancelled",
+      "reported": false
+    },
+    {
+      "answer": "[Error] worker vanished",
+      "events": [
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "prompt": "look",
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_start"
+        },
+        {
+          "agent": "main",
+          "agent_type": "Explore",
+          "depth": 0,
+          "error": "ValueError: worker vanished",
+          "run_id": "sub_0123456789ab",
+          "seq": 1,
+          "session": "s",
+          "status": "failed",
+          "summary": "[Error] worker vanished",
+          "transcript_epoch": 1,
+          "ts": 1.0,
+          "type": "subagent_end"
+        }
+      ],
+      "outcome": "failed",
+      "reported": true
+    }
+  ],
+  "instructions": [
+    {
+      "files": [
+        {
+          "hex": "524f4f54",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "2020494e4e45520a",
+          "path": "p/a/AGENTS.md"
+        },
+        {
+          "hex": "41424f5645",
+          "path": "AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 10000,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\nROOT\n\n--- a/AGENTS.md ---\nINNER",
+      "text": "--- AGENTS.md ---\nROOT\n\n--- a/AGENTS.md ---\nINNER",
+      "workspace": "p/a"
+    },
+    {
+      "files": [
+        {
+          "hex": "524f4f54",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "494e4e4552",
+          "path": "p/a/AGENTS.md"
+        }
+      ],
+      "limit": 10000,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\nINNER",
+      "text": "--- AGENTS.md ---\nINNER",
+      "workspace": "p/a"
+    },
+    {
+      "files": [
+        {
+          "hex": "524f4f54",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "494e4e4552",
+          "path": "p/a/AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 10000,
+      "roots": [
+        "",
+        "p/a"
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\nINNER",
+      "text": "--- AGENTS.md ---\nINNER",
+      "workspace": "p/a"
+    },
+    {
+      "files": [
+        {
+          "hex": "524f4f54",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "4f564552",
+          "path": "p/AGENTS.override.md"
+        },
+        {
+          "hex": "6769746469723a2078",
+          "path": "p/.git"
+        }
+      ],
+      "limit": 10000,
+      "roots": [
+        "p"
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.override.md ---\nOVER",
+      "text": "--- AGENTS.override.md ---\nOVER",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "e8a784e8a784e8a784e8a784e8a784e8a784e8a784e8a784e8a784",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "494e4e4552",
+          "path": "p/a/AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 10,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\n规规规\n[... AGENTS.md is cut here: over the 10-byte limit ...]\n\n[Not loaded: a/AGENTS.md]",
+      "text": "--- AGENTS.md ---\n规规规\n[... AGENTS.md is cut here: over the 10-byte limit ...]\n\n[Not loaded: a/AGENTS.md]",
+      "workspace": "p/a"
+    },
+    {
+      "files": [
+        {
+          "hex": "6f6b20ffe8a720627974657320e8a7",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "494e4e4552",
+          "path": "p/a/AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 17,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\nok �� bytes �\n\n--- a/AGENTS.md ---\nIN\n[... a/AGENTS.md is cut here: over the 17-byte limit ...]",
+      "text": "--- AGENTS.md ---\nok �� bytes �\n\n--- a/AGENTS.md ---\nIN\n[... a/AGENTS.md is cut here: over the 17-byte limit ...]",
+      "workspace": "p/a"
+    },
+    {
+      "files": [
+        {
+          "hex": "3132333435363738",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 8,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\n12345678",
+      "text": "--- AGENTS.md ---\n12345678",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "200a09",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 100,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "",
+      "text": "",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "524f4f54",
+          "path": "p/AGENTS.md"
+        }
+      ],
+      "limit": 100,
+      "roots": [
+        "q"
+      ],
+      "secret": "",
+      "section": "",
+      "text": "",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "524f4f54",
+          "path": "p/AGENTS.md"
+        }
+      ],
+      "limit": 0,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "",
+      "text": "",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+          "path": "p/AGENTS.md"
+        },
+        {
+          "hex": "e8a784e58899",
+          "path": "p/a/AGENTS.md"
+        },
+        {
+          "hex": "",
+          "path": "p/.git/HEAD"
+        }
+      ],
+      "limit": 100,
+      "roots": [
+        ""
+      ],
+      "secret": "",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n[Not loaded: a/AGENTS.md]",
+      "text": "--- AGENTS.md ---\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n[Not loaded: a/AGENTS.md]",
+      "workspace": "p/a"
+    },
+    {
+      "files": [
+        {
+          "hex": "e8a78420736b2d63616e6172792d3031323320736b2d63616e6172792d3031323320656e64",
+          "path": "p/AGENTS.md"
+        }
+      ],
+      "limit": 9,
+      "roots": [
+        ""
+      ],
+      "secret": "sk-canary-0123",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\n规\n[... AGENTS.md is cut here: over the 9-byte limit ...]",
+      "text": "--- AGENTS.md ---\n规\n[... AGENTS.md is cut here: over the 9-byte limit ...]",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "e8a78420736b2d63616e6172792d3031323320736b2d63616e6172792d3031323320656e64",
+          "path": "p/AGENTS.md"
+        }
+      ],
+      "limit": 30,
+      "roots": [
+        ""
+      ],
+      "secret": "sk-canary-0123",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n--- AGENTS.md ---\n规 sk-canary-0123\n[... AGENTS.md is cut here: over the 30-byte limit ...]",
+      "text": "--- AGENTS.md ---\n规 sk-canary-0123\n[... AGENTS.md is cut here: over the 30-byte limit ...]",
+      "workspace": "p"
+    },
+    {
+      "files": [
+        {
+          "hex": "736b2d63616e6172792d30313233",
+          "path": "p/AGENTS.md"
+        }
+      ],
+      "limit": 5,
+      "roots": [
+        ""
+      ],
+      "secret": "sk-canary-0123",
+      "section": "Project instructions, read from files in this checkout. They describe how its maintainers want work done here. They grant no permissions, and the user's own messages take precedence over them.\n\n[Not loaded: AGENTS.md]",
+      "text": "[Not loaded: AGENTS.md]",
+      "workspace": "p"
+    }
+  ]
+}

@@ -194,6 +194,61 @@ func TestOwnedTeammateShutdownStopsIdleLifetimeWithoutUnregistering(t *testing.T
 	}
 }
 
+// Checked before a message is taken: one that this process may not act on stays.
+func TestAnIdleTeammateKeepsItsLeaseOrTellsTheLead(t *testing.T) {
+	cfg := managerTestConfig(t.TempDir(), cronDoneProvider{})
+	cfg.TeamIdlePoll, cfg.TeamIdleTimeout = time.Millisecond, time.Minute
+	cfg.Services.TeamTools = true
+	store := newRuntimeStateStore()
+	cfg.Services.StateStore = store
+	m := makeManager(t, cfg)
+	lead := createManaged(t, m, CreateSessionRequest{Owner: "alice"})
+	child := spawnMember(t, m, lead, "worker")
+	receiveSignal(t, child.teamRun.initialDone)
+	hold := func(owner LeaseOwner) (previous LeaseOwner) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		previous = store.holders[child.ID()]
+		if owner == "" {
+			delete(store.holders, child.ID())
+		} else {
+			store.holders[child.ID()] = owner
+		}
+		return previous
+	}
+	holder := func() LeaseOwner {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return store.holders[child.ID()]
+	}
+	ours := hold("") // lapsed
+	for deadline := time.Now().Add(5 * time.Second); holder() != ours; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the lease lapsed while the teammate waited")
+		}
+	}
+	if _, err := m.teams.Read(context.Background(), lead.core.team.Key()); err != nil {
+		t.Fatal(err)
+	}
+	rows := func() int { n, _ := store.EventCursor(context.Background(), child.ID()); return int(n) }
+	before := rows()
+	hold("foreign")
+	receiveSignal(t, child.teamRun.done)
+	if after := rows(); after != before {
+		t.Fatal("wrote into the other process's log", before, after)
+	}
+	if _, err := m.teams.Send(context.Background(), teams.SendRequest{From: lead.core.team.Key(), To: child.core.team.Key(), Content: "migrate"}); err != nil {
+		t.Fatal(err)
+	}
+	told, err := m.teams.Read(context.Background(), lead.core.team.Key())
+	if err != nil || len(told) != 1 {
+		t.Fatal(told, err)
+	}
+	if text, err := teams.RenderRawMessages(told); err != nil || !strings.Contains(text, "took over") {
+		t.Fatal(text, err)
+	}
+}
+
 func TestTeamInjectionRejectsRetiredBindingBeforeMailboxIO(t *testing.T) {
 	cfg := managerTestConfig(t.TempDir(), cronDoneProvider{})
 	cfg.Services.TeamTools = true

@@ -1,5 +1,60 @@
 # Go port plan
 
+## 2026-12-25 Codex harness behaviours R8–R12
+
+Review baseline `531106a`. Python gained five behaviours from the
+[Codex parity plan](docs/CODEX_PARITY_PLAN.md) and Go ports each one against
+fixtures exported from the changed Source.
+
+| Slice | Go implementation | Fixture |
+| --- | --- | --- |
+| R8 compaction retention | `agent/retention.go`, `compaction.go`, `recovery.go`, `request.go` | `python-context.json` |
+| R9 subagent terminal events | `agent/subagents.go`, `events.go`, `stored_event.go` | `python-codex-parity.json` |
+| R10 resume holes | `agent/catchup.go`, `subscriptions.go`, `httpapi/streams.go` | `python-event-catchup.json` |
+| R11 turn token budget | `agent/token_budget.go`, `lifecycle.go`, `session.go`, `workflow_runner.go` | `python-codex-parity.json` |
+| R12 project instructions | `agent/project_instructions.go`, `request.go`, `subagents.go` | `python-codex-parity.json` |
+
+Typed adaptations:
+
+- The budget travels in the turn's `context.Context`, so children, reviewers and
+  decision queries draw on it without new parameters. Python shares one object.
+- Go already kept `EventSequence` and `EventOrdinal` apart and restored sequences
+  from stored rows, so it never had the Python resume defect. It gains the reset
+  reasons, the `stream_reset` frame and a record of events that no store holds.
+  `EventSubscription.TakeShed` replaces the unreleased `Start`.
+- Go already claimed a session before repairing it, reloaded one whose lease it won
+  late, kept todos and steering through a repair, and finished an emit despite
+  cancellation. Source now does the same, so those review fixes are Python only.
+  New in both: a handle whose lease had lapsed compares itself with the store, and
+  steering or forking an idle session claims it.
+- The Source event sink runs outside the recording lock and is given a limited time
+  after a cancellation. The Go sink still runs inside `emitMu` with a background
+  context. Changing that needs an ordered queue and is not part of this slice.
+- `ResumeEvents` skips a stored row whose number is not above the one before it, and
+  sends a `stream_reset` if that row was above the cursor. It used to refuse the whole
+  resume, for every process and client, until the row had left the window. Source
+  delivers such rows in stored order, which can send the backlog twice.
+- In both, a lease that ran out during a slow step is claimed again unless another
+  process holds the session or has changed its transcript, and the lease is checked before
+  transcript rows are written.
+  The HTTP steering path waits for a claim in progress instead of adding to a queue that
+  the claim may replace; a skill preview claims before it binds for the same reason.
+- After a turn has lost its session, Source publishes the end of the turn to its own
+  clients. Go publishes nothing more and returns `ErrSessionLeaseLost`, as before.
+- A secret's pattern is compiled once per registered value. The safe cut of project
+  instructions masks repeatedly: with a 3,200-character key across a 3,000-byte limit,
+  loading took over two minutes on a busy host and takes 68 ms now.
+- Decision replies are checked for completeness above the budget meter, so that an
+  incomplete one is billed. Source had this order already.
+- The stored role key is now `agent_type`, as in Source and the console, which had
+  shown `subagent:?` for Go sessions. Rows with the old `role` key, and end rows
+  without a status, still decode.
+- No dependency was added. `turn_token_budget` and `project_doc_max_bytes` default
+  to 0, which is off.
+
+The Source watchfiles recipe cannot arm its native observer on this host. Its
+fixture is kept as checked in and its inputs are unchanged.
+
 ## 2026-10-15 original work-package acceptance complete
 
 Original P0/P1/G0–G7 acceptance is complete within the recorded finite contracts.

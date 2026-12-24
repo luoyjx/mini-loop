@@ -1138,6 +1138,68 @@ def test_shutdown_records_service_cancel_reason(tmp_path):
     assert cancelled[0]["payload"]["reason"] == "service shutdown"
 
 
+@pytest.mark.parametrize("ending", ["stop", "cancel"])
+@pytest.mark.parametrize("stuck", [
+    # Asked before anybody wanted the run to stop.
+    "workflow_started", "workflow_agent_started", "workflow_agent_completed",
+    "workflow_completed",
+    # Asked because of it.
+    "workflow_cancelled",
+])
+def test_the_end_does_not_wait_for_a_sink_that_never_answers(
+    tmp_path, monkeypatch, stuck, ending
+):
+    from mini_loop import session as session_module
+    from mini_loop.workflows import service as service_module
+
+    for module in (session_module, service_module):
+        monkeypatch.setattr(module, "OBSERVER_GRACE_S", 0.05)
+    definition = _single_node_definition(wall_time_seconds=5)
+
+    async def main():
+        started, failing = asyncio.Event(), []
+
+        async def sink(event):
+            begin = "workflow_agent_started" if stuck == "workflow_cancelled" else stuck
+            if event["type"] == begin:
+                started.set()
+            if event["type"] == stuck or failing:
+                failing.append(event["type"])
+                await asyncio.Event().wait()
+
+        manager = SessionManager(
+            _settings(tmp_path, fake_llm=True, workflow_wall_time_seconds=5),
+            FakeAsyncAnthropic(delay=0.1, responder=lambda _request: (
+                [tool("return_artifact", value={"value": "x"})], "tool_use")),
+            enable_workflows=True,
+            event_sink=sink,
+        )
+        session = manager.create()
+        launched = await manager.workflows.launch(
+            session_id=session.id,
+            definition=definition,
+            args={},
+            run_context=RunContext.explicit_human(
+                approved_capabilities=("workflow.launch",)),
+            action_id="shutdown-action",
+            action_input={"definition": definition.to_dict(), "args": {}},
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await asyncio.sleep(0)
+        stopping = asyncio.create_task(
+            manager.stop() if ending == "stop" else manager.workflows.cancel(launched.run_id))
+        done, _ = await asyncio.wait({stopping}, timeout=5)
+        stopping.cancel()
+        await asyncio.wait({stopping}, timeout=5)
+        run = manager.workflows.store.get_run(launched.run_id)
+        return bool(done), run.status.value, [e["type"] for e in session._backlog]
+
+    stopped, status, published = asyncio.run(main())
+    assert stopped, "waited for the sink"
+    assert f"workflow_{status.lower()}" in published
+    assert "workflow_result_enqueued" in published
+
+
 def test_parent_delete_cancels_before_workspace_removal(tmp_path):
     definition = _single_node_definition(wall_time_seconds=5)
 

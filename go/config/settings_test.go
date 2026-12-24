@@ -29,7 +29,7 @@ func TestActualPythonSettings(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if len(fixture.Cases) != 128 {
+	if len(fixture.Cases) != 131 {
 		t.Fatalf("source cases: %d", len(fixture.Cases))
 	}
 	separatorProfiles := []string{
@@ -39,12 +39,12 @@ func TestActualPythonSettings(t *testing.T) {
 		"ast-binary-empty-rejected", "ast-digest-empty",
 	}
 	for index, row := range fixture.Cases {
-		if index < 64 {
+		if index < 67 {
 			if strings.HasPrefix(row.Name, "information-separator-") {
 				t.Fatal("new profiles replaced an original configuration recipe")
 			}
 		} else {
-			offset := index - 64
+			offset := index - 67
 			want := fmt.Sprintf("information-separator-%04x-%s", 0x1c+offset/len(separatorProfiles), separatorProfiles[offset%len(separatorProfiles)])
 			if row.Name != want {
 				t.Fatalf("Source separator inventory row %d = %q, want %q", index, row.Name, want)

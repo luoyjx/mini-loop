@@ -180,6 +180,7 @@ func maskedEvent(masker TextMasker, event SessionEvent) SessionEvent {
 	event.compact.summary.Model = mask(event.compact.summary.Model)
 	event.subagent.prompt = mask(event.subagent.prompt)
 	event.subagent.summary = mask(event.subagent.summary)
+	event.subagent.failure = mask(event.subagent.failure)
 	event.subagent.role = AgentRole(mask(string(event.subagent.role)))
 	approval := &event.approval
 	approval.snapshot.ApprovalID = ApprovalID(mask(string(approval.snapshot.ApprovalID)))

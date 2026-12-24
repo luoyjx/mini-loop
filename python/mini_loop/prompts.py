@@ -104,6 +104,12 @@ def default_system_builder(agent) -> str:
             "get past it."
         )
 
+    from .project_instructions import instructions_section
+
+    instructions = instructions_section(agent)
+    if instructions:
+        parts.append(instructions)
+
     if agent.state.get("agent_name"):
         # Team identity is assigned once at construction, so it is stable.
         parts.append(

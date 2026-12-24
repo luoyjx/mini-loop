@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,12 +154,13 @@ func TestRestoreActualPythonRecipeAndFirstRequest(t *testing.T) {
 			if again, err := manager.RestoreSessions(context.Background()); err != nil || len(again) != 0 {
 				t.Fatal("duplicate restore", again, err)
 			}
-			if session.core.events.next != 9 || recipe.SourceSequence != recipe.PhysicalCursor || recipe.PhysicalCursor != 1 {
+			if session.core.events.next != 9 || recipe.SourceSequence != 9 || recipe.PhysicalCursor != 1 {
 				t.Fatal("event sequence regression")
 			}
 			if recipe.Name == "foreign" {
-				// Python repairs before its failed claim; Go exposes facts without writes.
+				// Neither implementation writes to a session it does not hold.
 				equalRestoreMessages(t, session.Messages(), recipe.Initial)
+				equalRestoreMessages(t, recipe.Restored, recipe.Initial)
 				if _, err := session.Steer("cannot acknowledge"); !errors.Is(err, ErrSessionLeaseLost) {
 					t.Fatal(err)
 				}
@@ -176,10 +179,8 @@ func TestRestoreActualPythonRecipeAndFirstRequest(t *testing.T) {
 				if !reflect.DeepEqual(saved[0].Todos, row.Todos) || !reflect.DeepEqual(saved[0].PendingSteering, row.PendingSteering) {
 					t.Fatal("repair erased metadata", saved)
 				}
-				if recipe.Name == "bare-user" || recipe.Name == "bare-blocks" || recipe.Name == "tools" {
-					if len(recipe.SavedTodos) != 0 || len(recipe.SavedSteering) != 0 {
-						t.Fatal("source overwrite no longer reproduced")
-					}
+				if !reflect.DeepEqual(recipe.SavedTodos, row.Todos) || !reflect.DeepEqual(recipe.SavedSteering, row.PendingSteering) {
+					t.Fatal("Source repair erased metadata", recipe.SavedTodos, recipe.SavedSteering)
 				}
 				if recipe.Name == "tools" {
 					approvals, _ := store.ReadApprovals(context.Background(), row.SessionID, nil)
@@ -338,6 +339,9 @@ func TestRestoreFaultsNeverPublishOrDeleteHistory(t *testing.T) {
 			events := len(store.events[row.SessionID])
 			holder := store.holders[row.SessionID]
 			store.mu.Unlock()
+			if holder == "foreign" && fault == "renew-reject" {
+				holder = "" // theirs to keep
+			}
 			if !exists || events != 1 || holder != "" {
 				t.Fatal("failed restore destroyed history or retained lease", exists, events, holder)
 			}
@@ -503,5 +507,333 @@ func TestRestoreReservationsTombstonesAndCancellation(t *testing.T) {
 	// Cleanup errors are expected for the deliberately broken delete above.
 	if len(manager.CleanupErrors()) == 0 {
 		t.Fatal("delete failure not reported")
+	}
+}
+
+// Idle past the lease, taken over, given back: this handle never lost a race.
+func TestALeaseWonBackDoesNotHideWhoHeldItInBetween(t *testing.T) {
+	store := newRuntimeStateStore()
+	provider := stateProviderFunc(func(context.Context, protocol.ModelRequest) (protocol.ModelReply, error) { return stateFinal(), nil })
+	first := restoreManager(t, store, provider)
+	row := seedRestore(t, store, []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent("one")}})
+	session := restoreOne(t, first)
+	if _, err := session.Run(context.Background(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	before := session.Messages()
+	lapse := func() {
+		store.mu.Lock()
+		delete(store.holders, row.SessionID)
+		store.mu.Unlock()
+	}
+
+	lapse() // and nobody came: the handle goes on with what it has
+	if err := session.core.persistence.requireLease(context.Background()); err != nil || !reflect.DeepEqual(session.Messages(), before) {
+		t.Fatal(err)
+	}
+
+	lapse()
+	second := restoreManager(t, store, provider)
+	other := restoreOne(t, second)
+	if _, err := other.Run(context.Background(), "three"); err != nil {
+		t.Fatal(err)
+	}
+	newest := other.core.events.next
+	lapse()
+	live := session.Subscribe(false)
+	defer live.Close()
+	polled := make(chan struct{})
+	go func() { // for the race detector: the reload replaces what this reads
+		defer close(polled)
+		for range 100 {
+			session.Messages()
+		}
+	}()
+	if _, err := session.Run(context.Background(), "four"); err != nil {
+		t.Fatal(err)
+	}
+	<-polled
+	wire, _ := json.Marshal(session.Messages())
+	for _, said := range []string{"one", "two", "three", "four"} {
+		if strings.Count(string(wire), `"`+said+`"`) != 1 {
+			t.Fatal(said, string(wire))
+		}
+	}
+	// Those events never passed through this process's queues.
+	if shed := live.TakeShed(); shed != newest {
+		t.Fatal(shed, newest)
+	}
+	if record := <-live.Events(); record.Sequence != newest+1 {
+		t.Fatal(record.Sequence, newest)
+	}
+}
+
+// The number was given out by a process whose lease had lapsed. The row stays in
+// the log, and must not end every later resume.
+func TestOneMisnumberedRowDoesNotEndEveryResume(t *testing.T) {
+	store := newRuntimeStateStore()
+	session := stateManaged(t, store, stateProviderFunc(func(context.Context, protocol.ModelRequest) (protocol.ModelReply, error) { return stateFinal(), nil }), "")
+	if _, err := session.Run(context.Background(), "one"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := session.CatchUpEvents(context.Background(), 1)
+	if err != nil || len(before) < 2 {
+		t.Fatal(before, err)
+	}
+	store.mu.Lock()
+	rows := store.events[session.ID()]
+	store.events[session.ID()] = append(rows, rows[1])
+	store.mu.Unlock()
+	after, err := session.CatchUpEvents(context.Background(), 1)
+	if err != nil || len(after) != len(before) {
+		t.Fatal(len(after), len(before), err)
+	}
+}
+
+func TestSteeringNeverWritesAnotherProcessesRow(t *testing.T) {
+	store := newRuntimeStateStore()
+	provider := stateProviderFunc(func(context.Context, protocol.ModelRequest) (protocol.ModelReply, error) { return stateFinal(), nil })
+	row := seedRestore(t, store, []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent("one")}})
+	session := restoreOne(t, restoreManager(t, store, provider))
+	hold := func(owner LeaseOwner) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		if delete(store.holders, row.SessionID); owner != "" {
+			store.holders[row.SessionID] = owner
+		}
+	}
+	hold("foreign") // our lease lapsed, and somebody else took it
+	if _, err := session.Steer("lost?"); !errors.Is(err, ErrSessionLeaseLost) {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	finished := store.rows[row.SessionID]
+	finished.Todos, finished.PendingSteering, finished.RunCount = nil, nil, 9
+	store.rows[row.SessionID] = finished
+	epochs := store.messages[row.SessionID]
+	newest := TranscriptEpoch(0)
+	for epoch := range epochs {
+		newest = max(newest, epoch)
+	}
+	epochs[newest] = append(epochs[newest],
+		protocol.Message{Role: protocol.RoleUser, Content: protocol.PlainContent("two")},
+		protocol.Message{Role: protocol.RoleAssistant, Content: protocol.BlockContent(protocol.NewTextBlock("done"))})
+	store.mu.Unlock()
+	hold("") // and is gone again
+	if queued, err := session.Steer("kept"); err != nil || queued != 1 {
+		t.Fatal(queued, err)
+	}
+	saved, _ := store.LoadSessions(context.Background())
+	if len(saved[0].Todos) != 0 || saved[0].RunCount != 9 || !reflect.DeepEqual(saved[0].PendingSteering, []string{"kept"}) {
+		t.Fatal(saved[0])
+	}
+}
+
+func TestForkOfATurnThatRunsElsewhereIsUsable(t *testing.T) {
+	store := newRuntimeStateStore()
+	calls := 0
+	provider := stateProviderFunc(func(_ context.Context, request protocol.ModelRequest) (protocol.ModelReply, error) {
+		calls++
+		return stateFinal(), request.Validate()
+	})
+	row := seedRestore(t, store, []protocol.Message{
+		{Role: protocol.RoleUser, Content: protocol.PlainContent("one")},
+		{Role: protocol.RoleAssistant, Content: protocol.BlockContent(protocol.NewBashUse("t1", "true"))},
+	})
+	store.holders[row.SessionID] = "foreign"
+	config := managerTestConfig(t.TempDir(), provider)
+	config.Services.StateStore = store
+	manager := makeManager(t, config)
+	source := restoreOne(t, manager)
+	size := func() (int, int) {
+		messages, _ := store.LoadMessages(context.Background(), row.SessionID, nil)
+		events, _ := store.EventCursor(context.Background(), row.SessionID)
+		return len(messages), int(events)
+	}
+	fork := func() {
+		t.Helper()
+		child, err := manager.Fork(context.Background(), source.Owner(), source.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := child.Run(context.Background(), "go on"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	messages, events := size()
+	if fork(); calls != 1 {
+		t.Fatal(calls)
+	}
+	if m, e := size(); m != messages || e != events {
+		t.Fatal("the running turn was touched", m, e)
+	}
+	store.mu.Lock()
+	delete(store.holders, row.SessionID) // it died after all
+	store.mu.Unlock()
+	fork()
+	if m, e := size(); m != messages+1 || e != events+1 {
+		t.Fatal("claimed, so repaired and told", m, e)
+	}
+}
+
+// Only one process exists here. A human took longer than the lease to approve.
+func TestALeaseThatLapsedDuringASlowStepIsNotLost(t *testing.T) {
+	for _, meanwhile := range []string{"nothing", "a late event", "a turn"} {
+		t.Run(meanwhile, func(t *testing.T) {
+			overtaken := meanwhile == "a turn"
+			store := newRuntimeStateStore()
+			calls := 0
+			var id SessionID
+			provider := stateProviderFunc(func(_ context.Context, request protocol.ModelRequest) (protocol.ModelReply, error) {
+				if calls++; calls > 1 {
+					return stateFinal(), request.Validate()
+				}
+				store.mu.Lock()
+				defer store.mu.Unlock()
+				delete(store.holders, id)
+				if meanwhile == "a late event" { // how the process before finds out
+					store.events[id] = append(store.events[id], store.events[id][0])
+				}
+				if overtaken { // held, written to, and released again meanwhile
+					epochs := store.messages[id]
+					epochs[1] = append(epochs[1], protocol.Message{Role: protocol.RoleAssistant, Content: protocol.PlainContent("[interrupted]")})
+				}
+				return stateFinal(), nil
+			})
+			session := stateManaged(t, store, provider, "process")
+			id = session.ID()
+			_, err := session.Run(context.Background(), "one")
+			rows, _ := store.LoadMessages(context.Background(), id, nil)
+			if overtaken {
+				if !errors.Is(err, ErrSessionLeaseLost) || len(rows) != 2 || store.holders[id] != "" {
+					t.Fatal(err, len(rows), store.holders[id])
+				}
+			} else if err != nil || len(rows) != 2 || store.holders[id] != "process" {
+				t.Fatal(err, len(rows), store.holders[id])
+			}
+		})
+	}
+}
+
+// A steer that arrives while a request is still claiming the session.
+func TestSteeringDuringAClaimIsDeliveredOrRefused(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		t.Run(fmt.Sprintf("held=%v", held), func(t *testing.T) {
+			store := newRuntimeStateStore()
+			var seen []protocol.Message
+			provider := stateProviderFunc(func(_ context.Context, request protocol.ModelRequest) (protocol.ModelReply, error) {
+				seen = request.Messages
+				return stateFinal(), nil
+			})
+			row := seedRestore(t, store, []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent("one")}})
+			store.holders[row.SessionID] = "foreign"
+			gate := &pausedClaimStore{runtimeStateStore: store, entered: make(chan struct{}, 1), proceed: make(chan struct{})}
+			session := restoreOne(t, restoreManager(t, gate, provider))
+			if !held {
+				store.mu.Lock()
+				delete(store.holders, row.SessionID)
+				store.mu.Unlock()
+			}
+			gate.armed.Store(true)
+			before := store.rows[row.SessionID].Clone()
+			ran := make(chan error, 1)
+			go func() { _, err := session.Run(context.Background(), "two"); ran <- err }()
+			receiveSignal(t, gate.entered)
+			type answer struct {
+				SteeringReceipt
+				error
+			}
+			steered := make(chan answer, 1)
+			go func() { receipt, err := session.SubmitSteering("change course"); steered <- answer{receipt, err} }()
+			select {
+			case early := <-steered:
+				t.Fatal("answered before the claim was settled", early)
+			case <-time.After(20 * time.Millisecond):
+			}
+			close(gate.proceed)
+			got, err := <-steered, <-ran
+			if held {
+				if !errors.Is(got.error, ErrSessionLeaseLost) || !errors.Is(err, ErrSessionLeaseLost) || !reflect.DeepEqual(store.rows[row.SessionID], before) {
+					t.Fatal(got, err, store.rows[row.SessionID])
+				}
+				return
+			}
+			if got.error != nil || err != nil {
+				t.Fatal(got, err)
+			}
+			if _, err := session.Run(context.Background(), "three"); err != nil {
+				t.Fatal(err)
+			}
+			wire, _ := protocol.PythonJSON(seen, true, false)
+			if strings.Count(wire, "change course") != 1 {
+				t.Fatal("acknowledged and lost", wire)
+			}
+		})
+	}
+}
+
+type pausedClaimStore struct {
+	*runtimeStateStore
+	armed            atomic.Bool
+	entered, proceed chan struct{}
+}
+
+func (s *pausedClaimStore) AcquireLease(ctx context.Context, id SessionID, owner LeaseOwner, ttl time.Duration) (bool, error) {
+	if s.armed.CompareAndSwap(true, false) {
+		s.entered <- struct{}{}
+		<-s.proceed
+	}
+	return s.runtimeStateStore.AcquireLease(ctx, id, owner, ttl)
+}
+
+// The rows that are skipped may be the good ones, so the client is told.
+func TestSkippedRowsAreReported(t *testing.T) {
+	store := newRuntimeStateStore()
+	session := stateManaged(t, store, stateProviderFunc(func(context.Context, protocol.ModelRequest) (protocol.ModelReply, error) { return stateFinal(), nil }), "")
+	if _, err := session.Run(context.Background(), "one"); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	rows := store.events[session.ID()]
+	late := rows[1]
+	late.Sequence = rows[len(rows)-1].Sequence - 1
+	store.events[session.ID()] = append(rows, late)
+	store.mu.Unlock()
+	for cursor, reset := range map[EventSequence]StreamResetReason{late.Sequence - 1: ResetCursorExpired, late.Sequence: ""} {
+		resumed, err := session.ResumeEvents(context.Background(), cursor)
+		if err != nil || resumed.Reset != reset {
+			t.Fatal(cursor, resumed.Reset, err)
+		}
+		for i, record := range resumed.Records {
+			if record.Sequence != cursor+EventSequence(i)+1 {
+				t.Fatal(cursor, resumed.Records)
+			}
+		}
+	}
+}
+
+// Numbers given out by another process are not given out again.
+func TestAClaimBeforeATurnCountsEventsToo(t *testing.T) {
+	store := newRuntimeStateStore()
+	seedRestore(t, store, []protocol.Message{{Role: protocol.RoleUser, Content: protocol.PlainContent("zero")}})
+	session := restoreOne(t, restoreManager(t, store, stateProviderFunc(func(context.Context, protocol.ModelRequest) (protocol.ModelReply, error) { return stateFinal(), nil })))
+	if _, err := session.Run(context.Background(), "one"); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	rows := store.events[session.ID()]
+	late := rows[len(rows)-1]
+	late.Sequence += 5
+	store.events[session.ID()] = append(rows, late)
+	store.mu.Unlock()
+	if _, err := session.Run(context.Background(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	previous := EventSequence(0)
+	for _, row := range store.events[session.ID()] {
+		if row.Sequence <= previous {
+			t.Fatal("number used twice", row.Sequence, previous)
+		}
+		previous = row.Sequence
 	}
 }

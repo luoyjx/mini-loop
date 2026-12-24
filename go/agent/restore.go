@@ -240,6 +240,7 @@ func (manager *SessionManager) restoreSelected(ctx context.Context, id SessionID
 	}
 	pending = session
 	session.workspaceBound = bound
+	manager.bindProjectInstructions(session)
 	session.core.explicitSystem = clonePointer(system)
 	if row != nil {
 		err = session.core.persistence.restore(ctx, *row)
@@ -282,6 +283,7 @@ type restoredState struct {
 	record   SessionRecord
 	messages []protocol.Message
 	epoch    TranscriptEpoch
+	stored   EventOrdinal
 	next     EventSequence
 }
 
@@ -322,11 +324,10 @@ func (p *sessionPersistence) loadRestoreLocked(ctx context.Context, row SessionR
 		return snapshot, err
 	}
 	snapshot.epoch = max(1, snapshot.epoch)
-	var ordinal EventOrdinal
-	if err = stateFault(func() error { var e error; ordinal, e = p.store.EventCursor(ctx, p.session.ID()); return e }); err != nil {
+	if err = stateFault(func() error { var e error; snapshot.stored, e = p.store.EventCursor(ctx, p.session.ID()); return e }); err != nil {
 		return snapshot, err
 	}
-	snapshot.next = EventSequence(ordinal)
+	snapshot.next = EventSequence(snapshot.stored)
 	var events []SessionEventRecord
 	if err = stateFault(func() error { var e error; events, e = p.store.LoadEvents(ctx, p.session.ID(), 0, nil); return e }); err != nil {
 		return snapshot, err
@@ -376,10 +377,10 @@ func (p *sessionPersistence) applyRestoreLocked(snapshot restoredState) {
 	s.core.goals.armed = false
 	s.core.goals.mu.Unlock()
 	s.core.planMode.Store(snapshot.planMode)
-	s.core.messages = snapshot.messages
-	s.core.publishLive()
+	s.core.replaceMessages(snapshot.messages)
 	p.refs = append([]protocol.Message(nil), snapshot.messages...)
 	p.epoch = snapshot.epoch
+	p.stored = snapshot.stored
 	s.core.todos.mu.Lock()
 	s.core.todos.items = append([]protocol.TodoItem{}, snapshot.record.Todos...)
 	s.core.todos.mu.Unlock()
@@ -388,7 +389,14 @@ func (p *sessionPersistence) applyRestoreLocked(snapshot restoredState) {
 	s.core.control.mu.Unlock()
 	s.core.events.mu.Lock()
 	s.core.events.epoch = int(snapshot.epoch)
-	s.core.events.next = max(s.core.events.next, snapshot.next)
+	if snapshot.next > s.core.events.next {
+		s.core.events.next = snapshot.next
+		// What another process stored never passed through these queues, and the
+		// next event would carry their clients past it.
+		for subscription := range s.core.events.subscribers {
+			subscription.shed = max(subscription.shed, snapshot.next)
+		}
+	}
 	s.core.events.mu.Unlock()
 	p.restored = true
 }
@@ -461,8 +469,7 @@ func (p *sessionPersistence) finishRestoreLocked(ctx context.Context) error {
 	messages, repaired := repairRestoredMessages(p.session.core.messages, overrides)
 	p.repaired = append([]string{}, repaired...)
 	if len(repaired) > 0 || len(messages) != len(p.session.core.messages) {
-		p.session.core.messages = messages
-		p.session.core.publishLive()
+		p.session.core.replaceMessages(messages)
 		if err := p.flushLocked(messages); err != nil {
 			return err
 		}
@@ -533,13 +540,20 @@ func (p *sessionPersistence) reloadPendingLocked(ctx context.Context) error {
 	p.applyRestoreLocked(snapshot)
 	return p.finishRestoreLocked(ctx)
 }
-func (p *sessionPersistence) steeringReady() error {
+
+// claimIdle claims a session for work outside a turn, and reloads it if another
+// process has moved it on. A running turn holds the lease already, and the
+// transcript that a reload would replace.
+func (p *sessionPersistence) claimIdle(ctx context.Context) error {
 	if p == nil {
 		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.pendingRestore {
+	if p.cancel == nil {
+		return p.claimLocked(ctx)
+	}
+	if p.lost || p.pendingRestore {
 		return ErrSessionLeaseLost
 	}
 	return nil

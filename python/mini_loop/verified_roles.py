@@ -79,6 +79,7 @@ def readonly_role_agent(parent, role: str, *, system: str):
         max_rounds=parent.settings.subagent_max_rounds,
         state=state,
     )
+    agent.token_budget = parent.token_budget
     # The same inline assertion the Explore promise carries (round 183):
     # constructed wrong is refused at build time, not discovered at audit.
     assert agent.state["permission_mode"] == "readonly"

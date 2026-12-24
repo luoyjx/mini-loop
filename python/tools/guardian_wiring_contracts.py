@@ -142,7 +142,10 @@ def guardian_wiring_contracts() -> dict:
         by_name = {row["name"]: row for row in rows}
         assert by_name["automatic-allow"]["outcomes"] == [True]
         assert by_name["automatic-deny"]["outcomes"] == [False]
-        assert by_name["provider-fault-allow-word"]["outcomes"] == [True]
+        # An error report that contains the word is not a verdict: the human is
+        # asked, and here the human declines.
+        assert by_name["provider-fault-allow-word"]["outcomes"] == [False]
+        assert by_name["provider-fault-allow-word"]["parked"] == [True]
         assert by_name["provider-cancellation"]["outcomes"] == ["cancelled"]
         assert by_name["constructor-fault-human-allow"]["problems"] == [
             "auto-reviewer raised on bash: ValueError"]

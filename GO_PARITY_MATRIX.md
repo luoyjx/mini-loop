@@ -1,5 +1,22 @@
 # Python to Go parity matrix
 
+## 2026-12-25 Codex harness behaviours R8–R12
+
+| Behaviour | Python | Go | Compared through |
+| --- | --- | --- | --- |
+| User messages kept through compaction, snip and overflow | `compaction.py`, `recovery.py` | `agent/retention.go`, `compaction.go`, `recovery.go` | exact messages, counts and summary input, including kept summaries, recalled memory, cron repeats, team messages and masked cuts |
+| Runtime facts sent again after compaction | `agent.py`, `caching.py` | `agent/request.go` | native test |
+| One end per started subagent, with `run_id` and status | `agent.py` | `agent/subagents.go` | stored Source rows, including a reported failure, and native lifecycle tests |
+| Restore under a foreign lease, kept todos and steering | `manager.py`, `session.py` | `agent/restore.go`, `persistence.go` | seven Source restores and seven scheduled ones; lapsed leases, steering and forks natively |
+| Resume window, reset reasons, frame without an id | `session.py`, `server.py` | `agent/catchup.go`, `httpapi/streams.go` | 17 Source cursors; native HTTP frames |
+| Turn token budget: gate, billing, reminder, stop text, cut-off replies | `token_budget.py`, `recovery.py` | `agent/token_budget.go`, `recovery.go` | eight Source turns, three billing rows; native recovery tests |
+| `AGENTS.md` selection, limits, notes and framing | `project_instructions.py` | `agent/project_instructions.go` | fourteen Source trees, exact text |
+| Both settings, defaults and refusals | `config.py` | `config/settings.go` | 131 Source configurations |
+
+Not compared: estimated billing when a provider reports no usage (each side
+estimates its own wire form), and the size of an overrun from requests in flight.
+Events that no store accepted are tested natively on each side, not through a fixture.
+
 ## 2026-10-15 original required rows verified
 
 Original P0/P1/G0–G7 acceptance is complete within its recorded finite scope.

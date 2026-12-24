@@ -160,7 +160,8 @@ function eventSummary(type,o){
  if(type==='error'||type==='client_error')return o.error||'Unknown error';
  if(type==='status')return 'Session status: '+(o.status||'unknown')+(o.cancelled?' (cancelled)':'');
  if(type==='subagent_start')return 'Started '+(o.agent_type||'subagent')+': '+short(o.prompt||'');
- if(type==='subagent_end')return 'Subagent completed: '+short(o.summary||'');
+ if(type==='stream_reset')return 'Some events were missed ('+(o.reason||'unknown')+').';
+ if(type==='subagent_end')return 'Subagent '+(o.status||'completed')+': '+short(o.summary||o.error||'');
  if(type==='todo')return (o.items||[]).map(item=>item.status+': '+item.content).join(' | ')||'Todo list updated';
  if(type==='compact')return 'Context compaction: '+(o.kind||'unknown');
  if(type==='permission')return (o.decision||'decision')+' via '+(o.rule||'rule')+(o.reason?': '+o.reason:'');
@@ -185,6 +186,7 @@ function addMeta(row,text,className){
 }
 function renderEvent(eventName,payload,source='push'){
  const type=payload.type||eventName||'message';
+ if(source==='SSE'&&type==='stream_reset')lastSeq=0;
  if(source==='SSE'&&Number.isFinite(payload.seq)){
   if(payload.seq<=lastSeq)return;
   lastSeq=payload.seq;

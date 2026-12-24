@@ -97,6 +97,65 @@
       transcript(缓存必然重置),不构成额外破坏。**仅当**未来接入
       Responses 形态 provider 时重启此项。
 
+### R8–R12(2026-12-25 完成:对照新版 Codex 源码的第二轮)
+
+R1–R7 对照的是 2026-08-28 的 `31d338a`。这一轮重读 `f70b6e7`(2026-12-24),
+只收录 mini-loop 确实欠缺、且不需要新组件的行为。五项都在 Python 与 Go 两侧
+落地,Go 用 Python 导出的样本核对。
+
+| 轮次 | 原来的问题 | 现在的行为 | Codex 参照 |
+| --- | --- | --- | --- |
+| R8 压缩保留 | 完整摘要只看末尾 80,000 字符,再替换全部历史;早期约束两头都不在 | 用户原话在预算内逐字保留:先保第一条(通常是任务本身),再从最新的往回保,放不下的截中间并注明;摘要负责其余部分。snip 和溢出收缩不写摘要,所以另外保留最近一份旧摘要。snip 等到上下文过半才触发,一次清到低水位。溢出重试分两段收缩。被压缩掉的待办状态重新注入 | `core/src/compact.rs`:`COMPACT_USER_MESSAGE_MAX_TOKENS`、`build_compacted_history` |
+| R9 子代理终态 | 失败和取消不发 `subagent_end`,看起来仍在运行 | 每个开始有且只有一个结束(进程被杀时除外),带 `run_id` 和 `completed` / `failed` / `cancelled`;子代理因模型调用出错而结束算 `failed` | 子代理状态与完成事件分离的做法 |
+| R10 续传缺口 | 续传把事件序号当存储行号,开启流式后静默漏事件;重启后序号回退 | 两个坐标分开;确有缺口时发不带 id 的 `stream_reset` 帧,说明原因 | 无直接对应,核对 G7 时发现 |
+| R11 轮次预算 | 只限制回合数,每个子代理各算各的,委派会成倍放大用量 | 一轮和它委派的一切共用一个 token 预算;在每次真实请求处检查和结算;80% 提醒一次;用完后不再发起新请求,已付费的文字照常返回,但会注明是中途停止;被截断的工具调用不执行 | `core/src/rollout_budget.rs`:`check_start`、`record_usage`、`pending_reminder` |
+| R12 项目指令 | 绑定到检出目录的会话读不到该项目的 `AGENTS.md` | 从项目根到工作区逐级加载,共用字节上限,截断、读不了和放不下的文件都注明,指向项目外的链接直接忽略;只作上下文,不给审查者看 | `core/src/agents_md.rs` |
+
+- [x] R8 守卫 r268:compaction-drops-what-the-user-said、summary-reads-only-the-tail、
+      snip-fires-without-pressure、overflow-shrink-drops-the-task、runtime-state-lost-to-compaction
+- [x] R9 守卫 r269:failed-subagent-looks-alive
+- [x] R10 守卫 r270:catch-up-reads-a-seq-as-a-row-number、restart-reissues-sequence-numbers、
+      another-processs-rows-read-as-the-future、expired-cursor-is-silent、slow-consumer-hole-is-silent
+- [x] R11 守卫 r271:child-opens-its-own-budget、recovery-requests-ride-free、
+      budget-refusal-takes-the-paid-part-with-it
+- [x] R12 守卫 r272:scratch-workspace-instructs-its-own-agent、instructions-follow-links-out
+- [x] 独立审查 守卫 r273(21 条):第一版通过了自己的测试和守卫,但另外的审查者确认了 23 处缺陷,
+      又提出 3 处,已在两侧修复。只有一处按已知限制记录:进程崩溃后,未入库的流式片段编号会被重新使用。
+      归纳见 [加固记录](HARDENING_NOTES.md)
+- [x] 第二次独立审查 守卫 r274(17 条):审查的是修复之后的代码,确认 29 处(两处是同一个缺陷),其中 8 处是上一轮修复自己引入的。
+      R11 的守卫 budget-refusal-takes-the-paid-part-with-it 也因此失效过:后来的修复让它的测试在
+      去掉被保护的代码后仍能通过,现已改用能区分两者的测试
+- [x] 第三次独立审查 守卫 r275(9 条):审查第二轮修复,确认 22 处(两对重复),都已处理。
+      主要有:取消委派时仍会无限等待事件接收方;审查者说「DEFER,无法判断是否 ALLOW」会被当成批准;
+      唤醒队友的消息在第二次 snip 时丢失;队友会话从不认领租约。Go 侧新增的测试逐条用变异验证过
+- [x] 第四次独立审查 守卫 r276(9 条):只审查第三轮修复,确认 10 处,都已处理。最严重的一处是第三轮引入的:
+      队友有了租约之后,任何超过 120 秒的单步(例如等待人工批准)都会让它悄悄停下,即使只有一个进程。
+      现在租约到期后,只要没有别的进程持有会话或改动过它的转录,就继续执行。其余主要是:模型生成过程中取消仍会等待事件接收方;
+      Go 的 HTTP 追加指令在认领期间会被确认却丢失
+- [x] 第五次独立审查 守卫 r277(7 条):只审查第四轮修复,确认 10 处(两对重复),没有严重问题,都已处理。
+      主要有:会话被别的进程接管后,取消操作报错且客户端收不到结束事件;事件接收方在停机之前就已卡住时,
+      停止工作流仍会无限等待
+
+**默认值。** R8–R10 直接生效。R11(`MINILOOP_TURN_TOKEN_BUDGET`)和
+R12(`MINILOOP_PROJECT_DOC_MAX_BYTES`)默认 0,即关闭:前者会让长任务提前停下,
+后者会让仓库内容进入提示词,都应由部署方决定。
+
+**与 Codex 的有意差异。**
+- Codex 的用户消息预算是 20,000 token,从最新的往回填;这里取 20,000 与压缩阈值五分之一中的
+  较小值,并先给第一条消息留四分之一。只按新旧填充,长会话里最先丢的正是任务本身。
+- 项目指令只对绑定的工作区生效。mini-loop 的临时工作区里全是模型自己写的文件,
+  加载它们等于让模型给自己下指令。
+- 预算在进程内,重启后重新计算。没有全局或按 owner 的配额,见
+  [Grok Bot 对照评估](GROK_BOT_ARCHITECTURE_REVIEW.md) 的 G4。
+
+**看过但没有采纳。**
+- 世界状态的分节差分注入:运行时事实有三类(待办、上下文压力档位、记忆索引),合并成一条消息,
+  任何一类变化都会整条重发。目前没有测量过重发的开销,需要时再做分节差分。
+- 按模型切换的压缩实现、远程压缩:依赖服务端能力,与 §8.9 的结论相同。
+- 工具并行的读写锁:现有分组已经保证顺序,换成锁反而会丢掉顺序。
+- Linux 沙箱(bubblewrap 加 seccomp):确实欠缺,但需要新的原生程序和 Linux 验收环境,
+  放在 [Rust port 设计方案](RUST_PORT_DESIGN.md) 的第一步。
+
 ### 明确不做(§8.9)
 - remote compaction(依赖服务端能力)、MITM 网络代理(重型,sandbox+
   deny-list 够用)、服务端下发 prompt(单 provider 收益有限)。

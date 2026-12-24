@@ -346,7 +346,11 @@ func TestSubagentErrorsAndEmptySummary(t *testing.T) {
 		}
 		output, err := session.Delegate(context.Background(), "work", RoleExplore)
 		if failure != nil {
-			if !errors.Is(err, failure) || len(session.Events()) != 1 {
+			_, ends := subagentLifecycle(session.Events())
+			if !errors.Is(err, failure) || len(session.Events()) != 2 || len(ends) != 1 {
+				t.Fatal("provider failure left its start unanswered", err)
+			}
+			if status, _, _ := ends[0].Outcome(); status == SubagentCompleted {
 				t.Fatal("provider failure fabricated completion")
 			}
 		} else if err != nil || output != "(subagent produced no summary)" || len(session.Events()) != 2 {

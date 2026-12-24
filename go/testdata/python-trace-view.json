@@ -15319,7 +15319,7 @@
   },
   "js_sha256": "e7dae22ab55134d066de2dd51bf9fff0812ebfb08bfdae25569c5669ca09fd57",
   "source_sha256": {
-    "server.py": "d24e4a5371b48b0ab95c9f0b6cdf39f121f5684507e40c9426f066d5034cc479",
+    "server.py": "0410378409a62ff30ce1ffe746ad59b6e74dbcfddccc4232b7daebcd278ff477",
     "trace_view.py": "4bd8a8cd1602e6c194a936e5198aac92b93353cef1bc7cb7e7e407643f11b861",
     "trajectory.py": "27bf501f8869f6bf6533a555c3697bc5a657bc5fee5e0922e98fcee032cdbaa2"
   }

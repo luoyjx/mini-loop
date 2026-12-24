@@ -35,6 +35,7 @@ from mini_loop.actions import (
     InMemoryActionJournal,
 )
 from mini_loop.builtins import full_registry
+from mini_loop.compaction import estimate_tokens
 from mini_loop.fake_llm import FakeAsyncAnthropic
 
 SKILLS = pathlib.Path(__file__).resolve().parent.parent / "skills"
@@ -138,8 +139,12 @@ def test_shedding_is_reported():
 async def test_nothing_unbounded_survives_a_long_session(tmp_path):
     """Ninety turns, then ask what is still climbing."""
 
+    # Compaction answers to tokens, not to a message count, so the threshold is
+    # set where ninety short turns can reach it.
+    threshold = 2_000
     manager = SessionManager(
-        Settings(fake_llm=True, workspace_root=tmp_path / "ws", skills_dir=SKILLS),
+        Settings(fake_llm=True, workspace_root=tmp_path / "ws", skills_dir=SKILLS,
+                 token_threshold=threshold),
         FakeAsyncAnthropic(),
         tool_registry=full_registry(),
     )
@@ -159,7 +164,9 @@ async def test_nothing_unbounded_survives_a_long_session(tmp_path):
         await session.agent.run(f"q{i}")
     late = sizes()
 
-    assert late["messages"] == early["messages"], "compaction stopped holding messages"
+    assert late["messages"] < early["messages"] * 2, "compaction stopped holding messages"
+    # Checked before each request, so the reply after the last check is on top.
+    assert estimate_tokens(session.agent.messages) <= threshold + threshold // 10
     # Not "equal": the retention window itself is allowed to fill.
     assert late["result_bytes"] <= MAX_RESULTS_RETAINED * 4_100, (
         f"result text grew to {late['result_bytes']:,} bytes over 90 turns"

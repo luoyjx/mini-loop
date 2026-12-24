@@ -103,13 +103,15 @@ def test_recovery_reactive_compact_on_prompt_too_long(monkeypatch):
     monkeypatch.setattr(recovery, "backoff_delay", lambda *a, **k: 0)
 
     async def call(kw):
-        if len(kw["messages"]) > 10:  # succeeds once reactive_compact trims to ~7
+        if len(kw["messages"]) > 10:  # succeeds once reactive_compact trims it
             raise RuntimeError("prompt is too long: too many tokens")
         return _resp("end_turn")
 
     kw = {"model": "m", "messages": [{"role": "user", "content": str(i)} for i in range(20)], "max_tokens": 8000}
     asyncio.run(DefaultRecovery().run(_Stub(), kw, call))
-    assert len(kw["messages"]) <= 7  # reactive_compact trimmed it
+    # Marker, the last six, and the few user messages carried across.
+    assert len(kw["messages"]) <= 10
+    assert kw["messages"][1] == {"role": "user", "content": "0"}, "the task was dropped"
 
 
 def test_recovery_falls_back_to_model_after_529s(monkeypatch):

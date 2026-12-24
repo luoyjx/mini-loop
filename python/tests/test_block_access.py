@@ -177,7 +177,8 @@ def test_a_truncated_summary_still_produces_a_summary(tmp_path):
     )
 
     asyncio.run(DefaultCompactor().compact(agent))
-    remembered = agent.messages[0]["content"]
+    # Last, not first: the user's own messages are carried across ahead of it.
+    remembered = agent.messages[-1]["content"]
     assert "SUMMARY-ONE" in remembered and "SUMMARY-TWO" in remembered, (
         f"the transcript was replaced by a summary of nothing: {remembered!r}"
     )

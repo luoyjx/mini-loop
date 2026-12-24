@@ -169,7 +169,7 @@
       "id": "session",
       "type": "backend",
       "label": "AgentSession",
-      "sublabel": "lock + transcript + events",
+      "sublabel": "transcript + events + hole notices",
       "pos": [
         1410,
         260
@@ -184,7 +184,7 @@
       "id": "agent",
       "type": "backend",
       "label": "Agent Loop",
-      "sublabel": "model / tools / stop",
+      "sublabel": "model / tools / stop / budget",
       "pos": [
         1780,
         260
@@ -199,7 +199,7 @@
       "id": "context",
       "type": "backend",
       "label": "Context Pipeline",
-      "sublabel": "agent + owner skills / memory + cache",
+      "sublabel": "skills / memory / project docs + cache",
       "pos": [
         2110,
         100
@@ -390,7 +390,7 @@
       "id": "goContext",
       "type": "backend",
       "label": "Go Context Pipeline",
-      "sublabel": "public helpers / schemas / memory / cache / plan",
+      "sublabel": "helpers / schemas / memory / project docs / plan",
       "pos": [
         850,
         1360
@@ -2820,7 +2820,8 @@
         "Whole SDK usage enters a named private observation variant with no count authority. DecodeSDKUsage explicitly constructs null, Python text envelopes and partial named models; native counted object decoding retains required fields. Direct/SSE parity covers86 cases/48 stages, including exact nested SDK model/list repr. Private named model-array construction preserves wide integer observations/eligible integer text and finite wide floats without counted decoding; only closed kind and repr text are stored. Non-model SSE usage reaches a start snapshot before the captured delta-assignment fault. Explicit event usage null survives archival and SQLite reconstruction without granting authority. No topology, owner or default changed; complete provider/G0–G7 acceptance remains open. SDK integer-text limits count significant digits; zero padding can normalize to small inert integers without widening real metering.",
         "One lock serializes each session",
         "Fleet-wide LLM and tool semaphores bound parallel work",
-        "Parallel-safe tool results retain model-call order"
+        "Parallel-safe tool results retain model-call order",
+        "2026-12-25, review baseline 531106a: an optional turn token budget (MINILOOP_TURN_TOKEN_BUDGET, default off) is one process-local object shared by a turn and everything it delegates. It is checked and charged at each provider request; requests in flight may overrun it. Teammates, cron runs and workflow workers have their own. There is no fleet or owner quota. Each started subagent gets exactly one end event, completed, failed or cancelled, unless the process is killed first."
       ]
     },
     {
@@ -2833,7 +2834,8 @@
         "Only authenticated HTTP user/final turns enter preview",
         "Preview cannot publish; commit is a separate caller action",
         "Agent and user skills retain explicit provenance",
-        "Native plan-review and cron resolver/runner/persistence panic recovery reports only the Go type, without invoking caller Formatter/String/Error methods or retaining the original payload. Permission, mark-before-dispatch, lost-occurrence and cleanup rules are unchanged. Returned errors retain their existing contract."
+        "Native plan-review and cron resolver/runner/persistence panic recovery reports only the Go type, without invoking caller Formatter/String/Error methods or retaining the original payload. Permission, mark-before-dispatch, lost-occurrence and cleanup rules are unchanged. Returned errors retain their existing contract.",
+        "2026-12-25: a session bound to a checkout can load its AGENTS.md (MINILOOP_PROJECT_DOC_MAX_BYTES, default off). The text is model context and grants nothing. Files resolving outside the project are skipped, scratch workspaces get none, and reviewers are not shown it."
       ]
     },
     {
@@ -2844,7 +2846,8 @@
         "Committed owner skills and memory are durable local files, not SQLite rows",
         "Publication is create-only and activates in future sessions",
         "Native team SQLite integration compares two real database reopenings and an explicit resumed turn with actual Python Source. Owner/workspace/history/run count persist; restored child is its own team lead and old-team mail remains separate. Private role/runner/roster loss is checked by the agent adapter test. No restoration automatically invokes a model.",
-        "Memory replies parse fully into closed values; named memory.Body retains only kind, text and original length. Original consolidation identity is checked before deletion. 105 extraction/96 consolidation Source cases compare owner/anonymous records, diagnostics and mask calls: fallback name hash before body, then masking, authenticated original-name hash and final UTF-8 encoding. Partial writes remain; reply fields cannot choose owner/path/origin. 43 actual end-of-turn Source scenarios now verify ordinary masker-fault containment, continuing consolidation, partial writes and lifecycle release. Cancellation and native authority loss still propagate; panic payloads are not retained/emitted. Broader side effects and complete acceptance remain open. Named caller scopes now preflight complete replies before effects: pinned direct/Agent.run+SSE/HTTP POST budgets 979/974/970 containers. The trusted POST constructor selects an ephemeral parsing profile with unchanged HTTP authority; snapshots and peer delegation exclude it. 64 actual authenticated HTTP/SSE routes compare response frames, events, owner/foreign records and model budgets. 135 extraction/126 consolidation/85 endpoint Source cases cover adjacent limits and finite large text/width; other host/caller stacks, custom recursion settings and exhaustion/performance remain open."
+        "Memory replies parse fully into closed values; named memory.Body retains only kind, text and original length. Original consolidation identity is checked before deletion. 105 extraction/96 consolidation Source cases compare owner/anonymous records, diagnostics and mask calls: fallback name hash before body, then masking, authenticated original-name hash and final UTF-8 encoding. Partial writes remain; reply fields cannot choose owner/path/origin. 43 actual end-of-turn Source scenarios now verify ordinary masker-fault containment, continuing consolidation, partial writes and lifecycle release. Cancellation and native authority loss still propagate; panic payloads are not retained/emitted. Broader side effects and complete acceptance remain open. Named caller scopes now preflight complete replies before effects: pinned direct/Agent.run+SSE/HTTP POST budgets 979/974/970 containers. The trusted POST constructor selects an ephemeral parsing profile with unchanged HTTP authority; snapshots and peer delegation exclude it. 64 actual authenticated HTTP/SSE routes compare response frames, events, owner/foreign records and model budgets. 135 extraction/126 consolidation/85 endpoint Source cases cover adjacent limits and finite large text/width; other host/caller stacks, custom recursion settings and exhaustion/performance remain open.",
+        "2026-12-25: compaction keeps the user's own messages verbatim within a bounded budget and summarises the rest; the original is still archived. SSE resume compares event sequences and counts stored rows separately, continues sequences after a restart, and sends stream_reset without an id when a client has a real hole."
       ]
     },
     {

@@ -334,8 +334,8 @@ MUTATIONS = [
     ),
     Mutation(
         "deltas-are-replayed", 40, "mini_loop/session.py",
-        'if not event.get("ephemeral"):\n            self._backlog.append(event)',
-        "self._backlog.append(event)",
+        'if not event.get("ephemeral"):\n            if len(self._backlog) == BACKLOG:',
+        "if True:\n            if len(self._backlog) == BACKLOG:",
         "tests/test_streaming_failures.py",
         "stale progress is not replayed to a late subscriber",
     ),
@@ -1114,16 +1114,16 @@ MUTATIONS = [
     ),
     Mutation(
         "self-delete-reads-as-a-lease-steal", 157, "mini_loop/manager.py",
-        "        session.lease_owner = None\n        session.lease_confirmed = False",
-        "        pass",
+        "        session.state_store = NullStateStore()\n",
+        "        pass\n",
         "tests/test_durable_approvals.py::test_a_session_delete_is_recorded_as_cancelled",
-        "deleting a session disowns its lease before waking a parked turn, so the "
-        "self-delete is not read as another process stealing the lease mid-cancellation",
+        "deleting a session detaches its store before waking a parked turn, so the turn "
+        "neither writes the session back nor reads the deletion as a stolen lease",
     ),
     Mutation(
-        "sse-resume-gaps-beyond-the-backlog", 159, "mini_loop/server.py",
-        "                if last_seen > 0 and loader is not None:",
-        "                if False:",
+        "sse-resume-gaps-beyond-the-backlog", 159, "mini_loop/session.py",
+        "        if cursor <= 0:\n            return [], None",
+        "        if True:\n            return [], None",
         "tests/test_event_stream.py::test_a_resume_catches_up_from_the_store_beyond_the_backlog",
         "an SSE resume catches up from the durable store, not just the 200-event "
         "in-memory backlog: a client that missed more than the backlog otherwise "
@@ -1244,8 +1244,8 @@ MUTATIONS = [
     ),
     Mutation(
         "restore-skips-the-repair", 72, "mini_loop/session.py",
-        "        repaired = self._close_unanswered_tools(self._expire_parked_approvals())",
-        "        repaired = []",
+        "        self._close_open_turn(self._expire_parked_approvals())",
+        "        pass",
         "tests/test_restart_continuity.py",
         "a restored session can make another request the provider accepts",
     ),
@@ -1455,8 +1455,8 @@ MUTATIONS = [
     ),
     Mutation(
         "pause-budget-is-session-lifetime", 85, "mini_loop/agent.py",
-        "        self._resumptions = 0\n        try:",
-        "        try:",
+        "        self._resumptions = 0\n        self._budget_reminded = False",
+        "        self._budget_reminded = False",
         "tests/test_counter_scope.py::test_the_pause_budget_survives_a_long_session",
         "the pause budget is per turn, so a long session does not lose "
         "resumption permanently -- round 84 shipped it session-scoped",
@@ -1479,8 +1479,8 @@ MUTATIONS = [
     ),
     Mutation(
         "subscriber-queue-unbounded", 131, "mini_loop/session.py",
-        "        q: asyncio.Queue = asyncio.Queue(maxsize=SUBSCRIBER_QUEUE_MAX)",
-        "        q: asyncio.Queue = asyncio.Queue()",
+        "        q = Subscriber(maxsize=SUBSCRIBER_QUEUE_MAX)",
+        "        q = Subscriber()",
         "tests/test_long_session_growth.py::test_a_stalled_subscriber_queue_is_bounded",
         "a subscriber queue is bounded: a stalled SSE client otherwise "
         "accumulates every event for the life of the session, growing memory "
@@ -1640,9 +1640,9 @@ MUTATIONS = [
     Mutation(
         "restart-builds-before-binding-the-session-owner", 188,
         "mini_loop/manager.py",
-        "            session.owner = record.owner\n"
-        "            session.agent = self._build_agent(",
-        "            session.agent = self._build_agent(",
+        "                session.owner = record.owner\n"
+        "                session.agent = self._build_agent(",
+        "                session.agent = self._build_agent(",
         "tests/test_user_resource_lifecycle.py::"
         "test_owner_is_recorded_before_first_run_and_restored_before_build",
         "startup restore binds the persisted owner before Agent construction; "
@@ -1829,9 +1829,9 @@ MUTATIONS = [
     ),
     Mutation(
         "restore-mislabels-parked-as-unknown", 100, "mini_loop/session.py",
-        "        repaired = self._close_unanswered_tools(self._expire_parked_approvals())",
+        "        self._close_open_turn(self._expire_parked_approvals())",
         "        self._expire_parked_approvals()\n"
-        "        repaired = self._close_unanswered_tools()",
+        "        self._close_open_turn()",
         "tests/test_durable_approvals.py::test_a_parked_call_restores_as_not_run",
         "a call parked on an approval never ran and may be retried; answering "
         "it as unknown gives the model exactly the wrong advice",
@@ -2070,6 +2070,9 @@ MUTATIONS = [
         "                raise RuntimeError(\n"
         "                    self._closed_reason or \"session is not accepting turns\"\n"
         "                )\n"
+        "            # Under the lock: winning the lease may replace the transcript, and\n"
+        "            # a turn queued behind another must not do that to the one running.\n"
+        "            self._require_lease()\n"
         "            # `_running` is the task that HOLDS the lock -- the turn actually\n"
         "            # in flight -- not whoever most recently entered run(). Set before\n"
         "            # the lock, a caller still queued on it (a cron fire into a busy\n"
@@ -2084,6 +2087,9 @@ MUTATIONS = [
         "                raise RuntimeError(\n"
         "                    self._closed_reason or \"session is not accepting turns\"\n"
         "                )\n"
+        "            # Under the lock: winning the lease may replace the transcript, and\n"
+        "            # a turn queued behind another must not do that to the one running.\n"
+        "            self._require_lease()\n"
         "            # `_running` is the task that HOLDS the lock -- the turn actually\n"
         "            # in flight -- not whoever most recently entered run(). Set before\n"
         "            # the lock, a caller still queued on it (a cron fire into a busy\n"
@@ -2341,11 +2347,9 @@ MUTATIONS = [
     ),
     Mutation(
         "retry-without-a-smaller-surface", 175, "mini_loop/recovery.py",
-        '                    cost_before = estimate_tokens(kwargs["messages"])\n'
-        '                    compacted = reactive_compact(kwargs["messages"])\n'
+        '                        compacted = reactive_compact(kwargs["messages"], retain=False)\n'
         '                    if estimate_tokens(compacted) >= cost_before:',
-        '                    cost_before = estimate_tokens(kwargs["messages"])\n'
-        '                    compacted = reactive_compact(kwargs["messages"])\n'
+        '                        compacted = reactive_compact(kwargs["messages"], retain=False)\n'
         '                    if False:',
         "tests/test_retry_requires_progress.py::test_an_unshrinkable_surface_fails_without_a_retry",
         "a context-overflow retry is issued only when compaction actually "
@@ -2520,15 +2524,15 @@ MUTATIONS = [
     ),
     Mutation(
         "event-sink-failure-kills-the-turn", 181, "mini_loop/session.py",
-        '            try:\n'
+        '                try:\n'
+        '                    res = self._event_sink(event)\n'
+        '                    if inspect.isawaitable(res):\n'
+        '                        await res\n'
+        '                except Exception as error:\n'
+        '                    self.sink_error = f"{type(error).__name__}: {error}"',
         '                res = self._event_sink(event)\n'
         '                if inspect.isawaitable(res):\n'
-        '                    await res\n'
-        '            except Exception as error:\n'
-        '                self.sink_error = f"{type(error).__name__}: {error}"',
-        '            res = self._event_sink(event)\n'
-        '            if inspect.isawaitable(res):\n'
-        '                await res',
+        '                    await res',
         "tests/test_defensive_patterns.py::test_a_throwing_event_sink_cannot_kill_the_turn",
         "the event sink is a contained observer: one that throws is reported "
         "through info(), never allowed to kill the turn it observes",
@@ -2555,19 +2559,9 @@ MUTATIONS = [
     ),
     Mutation(
         "task-tool-bypasses-the-provider-seam", 183, "mini_loop/agent.py",
-        '        summary = await self.subagents.run(\n'
-        '            self,\n'
-        '            prompt=prompt,\n'
-        '            agent_type=agent_type,\n'
-        '            run_context=parent_context,\n'
-        '        )',
-        '        from .subagents import InProcessSubagents\n'
-        '        summary = await InProcessSubagents().run(\n'
-        '            self,\n'
-        '            prompt=prompt,\n'
-        '            agent_type=agent_type,\n'
-        '            run_context=parent_context,\n'
-        '        )',
+        '            summary = await self.subagents.run(\n',
+        '            from .subagents import InProcessSubagents\n'
+        '            summary = await InProcessSubagents().run(\n',
         "tests/test_subagent_provider.py::test_a_custom_provider_substitutes_and_telemetry_still_fires",
         "the task tool executes through the injected subagent provider, not "
         "a hard-wired in-process construction",
@@ -2805,8 +2799,8 @@ MUTATIONS = [
     ),
     Mutation(
         "restore-forgets-queued-steers", 192, "mini_loop/manager.py",
-        '        if record.pending_steering:',
-        '        if False:',
+        '        session._steering = [str(s) for s in record.pending_steering]',
+        '        session._steering = []',
         "tests/test_steering.py::test_a_queued_steer_survives_a_restart",
         "restore reseeds the undelivered steering queue from the session "
         "record; the promise survives the process",
@@ -2968,7 +2962,7 @@ MUTATIONS = [
     Mutation(
         "shadow-trusts-terminal-status", 204, "mini_loop/verified_shadow.py",
         '    saw_error = any(\n'
-        '        event.get("type") == "error"\n'
+        '        event.get("type") in ("error", "token_budget_exhausted")\n'
         '        or (event.get("type") == "stuck" and event.get("halted"))\n'
         '        for event in events\n'
         '    )',
@@ -3147,10 +3141,10 @@ MUTATIONS = [
     ),
     Mutation(
         "guardian-guesses-when-it-cannot-parse", 216, "mini_loop/guardian.py",
-        '        if match is None:\n'
-        '            return None  # DEFER or unparseable -> the human decides',
-        '        if match is None:\n'
-        '            return (True, "assumed safe")',
+        '        if match is None or match.group(1) == "DEFER":\n'
+        '            return None  #',
+        '        if match is None or match.group(1) == "DEFER":\n'
+        '            return (True, "assumed safe")  #',
         "tests/test_guardian.py::test_an_undecidable_reply_falls_through_to_the_human",
         "an undecidable guardian reply falls to the human (the stricter "
         "answerer), never to an assumed approval",
@@ -3628,14 +3622,602 @@ MUTATIONS = [
     Mutation(
         "compaction-summary-loses-its-handoff-framing", 253,
         "mini_loop/compaction.py",
-        '                f"{SUMMARY_PREFIX}\\n{summary}"}',
-        '                f"{summary}"}',
+        '                f"{note}{SUMMARY_PREFIX}\\n{summary}"}',
+        '                f"{note}{summary}"}',
         "tests/test_compaction_provenance.py::test_the_summary_is_requested_and_framed_as_a_handoff",
         "the summary replaces the whole transcript; without the handoff "
         "prefix the model can mistake it for user input or redo the work it "
         "describes",
     ),
 ]
+
+
+MUTATIONS.extend([
+    # Codex parity R8-R12 (docs/CODEX_PARITY_PLAN.md, 2026-12-24).
+    Mutation(
+        "compaction-drops-what-the-user-said", 268, "mini_loop/compaction.py",
+        '            *kept,\n            {"role": "user", "content":\n'
+        '                f"{HANDOFF_PREFIX} Full',
+        '            {"role": "user", "content":\n'
+        '                f"{HANDOFF_PREFIX} Full',
+        "tests/test_compaction_retention.py::test_an_early_rule_outlives_the_summary_and_a_restart",
+        "a rule the user stated survives the summary verbatim, not by the "
+        "summarizer's choice",
+    ),
+    Mutation(
+        "summary-reads-only-the-tail", 268, "mini_loop/compaction.py",
+        "        conv = summary_input(agent.messages, mask=_masker(agent))",
+        "        conv = json.dumps(agent.messages, default=str)[-80_000:]",
+        "tests/test_compaction_retention.py",
+        "the summarizer is shown the start of the history, where the task is",
+    ),
+    Mutation(
+        "snip-fires-without-pressure", 268, "mini_loop/compaction.py",
+        "        if context_used(agent) > threshold // 2:\n            snipped = snip_compact(",
+        "        if True:\n            snipped = snip_compact(",
+        "tests/test_compaction_retention.py::test_many_small_rounds_leave_the_prefix_alone",
+        "a message count alone never rewrites the cached prefix",
+    ),
+    Mutation(
+        "overflow-shrink-drops-the-task", 268, "mini_loop/recovery.py",
+        "            *kept, *messages[start:]]",
+        "            *messages[start:]]",
+        "tests/test_compaction_retention.py::test_an_overflow_keeps_the_task_it_was_serving",
+        "recovering from an overflow keeps the request being served",
+    ),
+    Mutation(
+        "runtime-state-lost-to-compaction", 268, "mini_loop/agent.py",
+        "            if restored:\n                self.messages.extend(restored)",
+        "            if False:\n                self.messages.extend(restored)",
+        "tests/test_compaction_retention.py::test_the_todo_board_is_visible_again_after_a_compaction",
+        "unchanged runtime state is sent again once a compaction removed it",
+    ),
+    Mutation(
+        "failed-subagent-looks-alive", 269, "mini_loop/agent.py",
+        '            failure = {"error": f"{type(error).__name__}: {error}"[:500]}\n'
+        '            raise\n        finally:\n            ended',
+        '            failure = {"error": f"{type(error).__name__}: {error}"[:500]}\n'
+        '            raise\n        if status == "completed":\n            ended',
+        "tests/test_subagent_terminal_events.py",
+        "every subagent_start is answered by one subagent_end, however it ended",
+    ),
+    Mutation(
+        "catch-up-reads-a-seq-as-a-row-number", 270, "mini_loop/session.py",
+        "            after=max(0, head - MAX_EVENT_CATCHUP - 1),",
+        "            after=max(cursor, self._seq - MAX_EVENT_CATCHUP - 1),",
+        "tests/test_event_catchup.py::test_a_streamed_session_resumes_without_losing_stored_events",
+        "the window is taken in stored rows; seq also counts streamed fragments",
+    ),
+    Mutation(
+        "restart-reissues-sequence-numbers", 270, "mini_loop/session.py",
+        '            *(int(event.get("seq") or 0) for event in logged_events),\n',
+        "",
+        "tests/test_event_catchup.py::test_sequence_numbers_are_not_reissued_after_a_restart",
+        "a restored session numbers its events past everything clients have seen",
+    ),
+    Mutation(
+        "another-processs-rows-read-as-the-future", 270, "mini_loop/session.py",
+        '        if cursor > max(self._seq, newest):',
+        "        if cursor > self._seq:",
+        "tests/test_event_catchup.py::test_rows_another_process_stored_are_not_the_future",
+        "a cursor is ahead only of what the store holds as well: with two "
+        "processes on one store, the live counter alone made a valid cursor look "
+        "impossible and sent the client back to a stale backlog",
+    ),
+    Mutation(
+        "expired-cursor-is-silent", 270, "mini_loop/session.py",
+        '            expired = expired or rows[0]["seq"] > cursor',
+        "            expired = expired or False",
+        "tests/test_event_catchup.py::test_the_window_edge_is_exact",
+        "a client whose missed events fall outside the window is told so",
+    ),
+    Mutation(
+        "slow-consumer-hole-is-silent", 270, "mini_loop/server.py",
+        '                        yield _reset("slow_consumer", delivered)\n',
+        "                        pass\n",
+        "tests/test_event_catchup.py::test_a_client_that_falls_behind_is_told_where_the_hole_is",
+        "events shed from a slow subscriber's queue leave a visible mark",
+    ),
+    Mutation(
+        "child-opens-its-own-budget", 271, "mini_loop/subagents.py",
+        "        child.token_budget = parent.token_budget\n",
+        "",
+        "tests/test_token_budget.py::test_a_child_draws_on_its_parents_budget",
+        "a delegation tree draws on one token budget",
+    ),
+    Mutation(
+        "recovery-requests-ride-free", 271, "mini_loop/agent.py",
+        "                    budget.charge(cost)\n",
+        "                    budget.used = max(budget.used, cost)\n",
+        "tests/test_token_budget.py::test_every_request_recovery_sends_is_billed",
+        "each request sent for one answer is charged",
+    ),
+    Mutation(
+        "budget-refusal-takes-the-paid-part-with-it", 271, "mini_loop/recovery.py",
+        "            if (budget is not None and budget.exhausted\n",
+        "            if (False and budget.exhausted\n",
+        "tests/test_token_budget.py::test_a_cut_off_tool_call_is_not_run_when_the_budget_is_gone",
+        "a truncated reply is settled where the budget is known to be spent, with "
+        "or without an escalation that would notice it later",
+    ),
+    Mutation(
+        "scratch-workspace-instructs-its-own-agent", 272, "mini_loop/manager.py",
+        '        if getattr(session, "workspace_bound", False):\n'
+        "            from .project_instructions",
+        "        if True:\n            from .project_instructions",
+        "tests/test_project_instructions.py::test_scratch_sessions_and_the_default_load_nothing",
+        "only an operator-bound checkout contributes standing instructions",
+    ),
+    Mutation(
+        "instructions-follow-links-out", 272, "mini_loop/project_instructions.py",
+        "        if path.is_file() and path.resolve().is_relative_to(project):",
+        "        if path.is_file():",
+        "tests/test_project_instructions.py::test_links_out_of_the_project_and_odd_files_are_not_read",
+        "a link cannot pull a file from outside the project into the prompt",
+    ),
+    # Found by reviewing R8-R12 before they were committed.
+    Mutation(
+        'snip-deletes-the-handoff', 273, 'mini_loop/compaction.py',
+        '        keep_handoff=True,\n        mask=mask,\n    )\n    removed',
+        '        mask=mask,\n    )\n    removed',
+        'tests/test_compaction_retention.py::test_a_snip_keeps_the_summary_of_what_came_before',
+        'a snip after a compaction keeps the only record of the work before it',
+    ),
+    Mutation(
+        'recalled-memory-poses-as-the-user', 273, 'mini_loop/compaction.py',
+        '    text = strip_memory_context(text)\n',
+        '',
+        'tests/test_compaction_retention.py::test_recalled_memory_neither_spends_the_budget_nor_poses_as_the_user',
+        'retention carries what was said, not the memory put in front of it',
+    ),
+    Mutation(
+        'clip-cost-is-guessed', 273, 'mini_loop/compaction.py',
+        '        if cost <= allowance:\n            return clipped',
+        '        if True:\n            return clipped',
+        'tests/test_compaction_retention.py::test_a_clipped_message_costs_no_more_than_its_allowance',
+        'a clipped message is measured, whatever script its ends are written in',
+    ),
+    Mutation(
+        'clip-halves-a-secret', 273, 'mini_loop/compaction.py',
+        '_clip_to_cost(mask(text) if mask is not None else text, allowance)',
+        '_clip_to_cost(text, allowance)',
+        'tests/test_compaction_retention.py::test_a_cut_does_not_leave_half_a_secret',
+        'text is masked before it is cut, since masking matches whole values',
+    ),
+    Mutation(
+        'cron-copies-crowd-out-the-user', 273, 'mini_loop/compaction.py',
+        '        if index == scheduled or not text.startswith(SCHEDULED_PROMPT_PREFIX)\n',
+        '',
+        'tests/test_compaction_retention.py::test_a_recurring_prompt_does_not_crowd_out_the_user',
+        'of a repeated scheduled prompt only the newest firing is retained',
+    ),
+    Mutation(
+        'retention-fails-the-overflow-it-should-save', 273, 'mini_loop/recovery.py',
+        '                    if retain and estimate_tokens(compacted) >= cost_before:',
+        '                    if False:',
+        'tests/test_compaction_retention.py::test_an_overflow_that_retention_cannot_shrink_falls_back_to_the_bare_one',
+        'when carrying user text leaves nothing smaller, the bare shrink is tried',
+    ),
+    Mutation(
+        'half-a-summary-replaces-everything', 273, 'mini_loop/compaction.py',
+        '                and budget is not None and budget.exhausted):\n            # Recovery hands back',
+        '                and False):\n            # Recovery hands back',
+        'tests/test_token_budget.py::test_half_a_summary_does_not_replace_the_transcript',
+        'a summary cut off by the turn budget leaves the transcript as it was',
+    ),
+    Mutation(
+        'cancel-splits-the-subagent-pair', 273, 'mini_loop/agent.py',
+        '        except asyncio.CancelledError as error:\n            interrupted = error\n',
+        '        except asyncio.CancelledError:\n            raise\n',
+        'tests/test_subagent_terminal_events.py::test_a_cancel_during_the_record_itself_leaves_no_half_pair',
+        'a cancellation during the record itself still leaves start and end paired',
+    ),
+    Mutation(
+        'cancel-hides-a-stored-event', 273, 'mini_loop/session.py',
+        '                    await self._complete(asyncio.to_thread(\n                        self._trajectory_store.append,',
+        '                    await (asyncio.to_thread(\n                        self._trajectory_store.append,',
+        'tests/test_event_catchup.py::test_a_cancelled_emit_is_published_once_it_is_stored',
+        'an event that has its number and its row also reaches connected clients',
+    ),
+    Mutation(
+        'provider-error-reads-as-completed', 273, 'mini_loop/subagents.py',
+        '        if child.run_error is not None:',
+        '        if False:',
+        'tests/test_subagent_terminal_events.py::test_a_child_that_ended_on_an_error_did_not_complete',
+        'a child that ended on a provider error is reported as failed',
+    ),
+    Mutation(
+        'refused-write-is-skipped-on-resume', 273, 'mini_loop/session.py',
+        '        if unstored:\n',
+        '        if False:\n',
+        'tests/test_event_catchup.py::test_an_event_the_store_refused_is_still_delivered',
+        'a resume includes events that only the backlog still has',
+    ),
+    Mutation(
+        'lost-events-are-silent', 273, 'mini_loop/session.py',
+        '        expired = self._lost_through > cursor\n',
+        '        expired = False\n',
+        'tests/test_event_catchup.py::test_refused_events_that_left_the_backlog_are_announced',
+        'events that neither the store nor the backlog holds are announced',
+    ),
+    Mutation(
+        'late-claim-drives-a-stale-session', 273, 'mini_loop/manager.py',
+        '            session.needs_reload = True',
+        '            pass',
+        'tests/test_event_catchup.py::test_restoring_beside_a_running_process_writes_nothing',
+        'a session restored under a foreign lease is re-read before it advances',
+    ),
+    Mutation(
+        'last-turns-answer-as-partial-output', 273, 'mini_loop/agent.py',
+        '        self.last_text = ""\n        self.last_stop_reason = None\n',
+        '        self.last_stop_reason = None\n',
+        'tests/test_token_budget.py::test_a_stop_does_not_pass_off_the_last_turns_answer_as_its_own',
+        'an early stop reports only what this turn produced',
+    ),
+    Mutation(
+        'cut-off-tool-call-runs', 273, 'mini_loop/recovery.py',
+        '        [block for block in part if block_field(block, "type") != "tool_use"]\n',
+        '        list(part)\n',
+        'tests/test_token_budget.py::test_a_cut_off_tool_call_is_not_run_when_the_budget_is_gone',
+        'a tool call truncated on the last affordable reply is not executed',
+    ),
+    Mutation(
+        'refused-retry-drops-the-paid-part', 273, 'mini_loop/recovery.py',
+        '                if isinstance(e, TokenBudgetExhausted):',
+        '                if False:',
+        'tests/test_token_budget.py::test_a_refused_retry_returns_the_part_already_bought',
+        'text bought before a sibling spent the rest is returned',
+    ),
+    Mutation(
+        'half-an-answer-reads-as-whole', 273, 'mini_loop/agent.py',
+        '            if not tool_blocks and reason == "max_tokens" and self._budget_spent():',
+        '            if False:',
+        'tests/test_token_budget.py::test_a_truncated_answer_survives_the_budget_running_out',
+        'an answer the budget cut short is returned as a stop with partial output',
+    ),
+    Mutation(
+        'unfinished-review-approves', 273, 'mini_loop/guardian.py',
+        '        if reviewer.last_stop_reason not in _FINISHED:',
+        '        if False:',
+        'tests/test_guardian.py::test_a_review_that_did_not_finish_is_not_a_verdict',
+        'a reviewer that was stopped has approved nothing',
+    ),
+    Mutation(
+        'instructions-cut-through-a-secret', 273, 'mini_loop/project_instructions.py',
+        '        if cut and mask is not None:',
+        '        if False:',
+        'tests/test_project_instructions.py::test_the_limit_never_leaves_part_of_a_secret',
+        'the byte limit never leaves an unmaskable piece of a registered secret',
+    ),
+    Mutation(
+        'unfitted-file-goes-unnamed', 273, 'mini_loop/project_instructions.py',
+        '                skipped.append(name)  # nothing of it fitted, which is not empty\n',
+        '                pass\n',
+        'tests/test_project_instructions.py::test_a_file_of_which_nothing_fits_is_named',
+        'an instruction file of which nothing fitted is named as not loaded',
+    ),
+    Mutation(
+        'one-checkout-stops-every-restore', 273, 'mini_loop/project_instructions.py',
+        '        except OSError:\n            # Restoring sessions',
+        '        except ZeroDivisionError:\n            # Restoring sessions',
+        'tests/test_project_instructions.py::test_one_unreadable_checkout_does_not_stop_the_other_sessions',
+        'a checkout that can no longer be searched does not stop other restores',
+    ),
+])
+
+
+# Second independent review of rounds 268-273 (2026-12-25).
+MUTATIONS.extend([
+    Mutation(
+        'masked-text-is-clipped-though-it-fits', 274, 'mini_loop/compaction.py',
+        '    if cost <= allowance:\n        return text\n    keep =',
+        '    keep =',
+        'tests/test_compaction_retention.py::test_a_message_that_masking_makes_fit_is_kept_whole',
+        'a message that masking made short enough is not cut again',
+    ),
+    Mutation(
+        'budgeted-summary-repeats-forever', 274, 'mini_loop/compaction.py',
+        '            max_tokens=SUMMARY_MAX_TOKENS if budget is None else DEFAULT_MAX_TOKENS,',
+        '            max_tokens=SUMMARY_MAX_TOKENS,',
+        'tests/test_token_budget.py::test_a_budget_smaller_than_one_summary_still_gets_past_it',
+        'a budget that one summary exhausts does not stop every later turn at it',
+    ),
+    Mutation(
+        'next-summary-never-sees-the-last-one', 274, 'mini_loop/compaction.py',
+        '    if handoff >= 0:\n        if _message_cost(whole)',
+        '    if False:\n        if _message_cost(whole)',
+        'tests/test_compaction_retention.py::test_a_long_task_does_not_push_the_last_handoff_out_of_the_next_summary',
+        'the summarizer is shown the whole earlier summary it is about to replace',
+    ),
+    Mutation(
+        'summary-request-halves-a-secret', 274, 'mini_loop/compaction.py',
+        '            value = mask(value)  # before the cut, which can halve a secret\n',
+        '            pass\n',
+        'tests/test_compaction_retention.py::test_the_summary_request_holds_no_half_of_a_secret',
+        'strings in the summary request are masked before they are cut',
+    ),
+    Mutation(
+        'woken-teammate-forgets-why', 274, 'mini_loop/compaction.py',
+        '    if inbox is not None:\n        found = sorted([*found, inbox])\n',
+        '',
+        'tests/test_compaction_retention.py::test_the_message_that_woke_a_teammate_survives',
+        "the message that opened a teammate's turn is kept like a user's",
+    ),
+    Mutation(
+        'budget-refusal-reads-as-a-429', 274, 'mini_loop/recovery.py',
+        '                    # message holds token counts, and "42900" reads as a 429.\n                    raise\n',
+        '                    # message holds token counts, and "42900" reads as a 429.\n',
+        'tests/test_token_budget.py::test_a_refusal_is_not_read_as_a_429_or_a_529',
+        'a budget refusal is neither retried nor answered with a fallback model',
+    ),
+    Mutation(
+        'refused-review-approves', 274, 'mini_loop/guardian.py',
+        '        answer = block_text(last["content"]) if last["role"] == "assistant" else ""\n',
+        '',
+        'tests/test_guardian.py::test_the_verdict_is_what_the_reviewer_said_last',
+        'a review whose last reply is empty does not fall back on earlier words',
+    ),
+    Mutation(
+        'goal-pays-for-rounds-that-never-ran', 274, 'mini_loop/goals.py',
+        '        if budget is not None and budget.exhausted:\n',
+        '        if False:\n',
+        'tests/test_token_budget.py::test_a_goal_round_the_turn_cannot_pay_for_is_not_used_up',
+        'a goal round is counted only when the turn can still send it',
+    ),
+    Mutation(
+        'shadow-verifies-a-turn-out-of-tokens', 274, 'mini_loop/verified_shadow.py',
+        '        event.get("type") in ("error", "token_budget_exhausted")\n',
+        '        event.get("type") == "error"\n',
+        'tests/test_verified_shadow.py::test_a_turn_that_ran_out_of_tokens_is_not_verified',
+        'a turn stopped by its token budget is not verified',
+    ),
+    Mutation(
+        'stalled-sink-keeps-the-turn-alive', 274, 'mini_loop/agent.py',
+        '            if grace is not None and deadline is None:\n',
+        '            if False:\n',
+        'tests/test_subagent_terminal_events.py::test_a_sink_that_never_answers_cannot_keep_a_turn_alive',
+        'a cancelled turn does not wait forever for an event sink',
+    ),
+    Mutation(
+        'stalled-sink-blocks-other-records', 274, 'mini_loop/session.py',
+        '            recorded.append(event)\n',
+        '            await self._notify_sink(event)\n',
+        'tests/test_subagent_terminal_events.py::test_a_sink_that_never_answers_holds_up_nobody_elses_record',
+        'events are recorded and published while another task waits for the sink',
+    ),
+    Mutation(
+        'lapsed-lease-hides-the-other-process', 274, 'mini_loop/session.py',
+        '(self.needs_reload or self._store_is_ahead())',
+        'self.needs_reload',
+        'tests/test_event_catchup.py::test_a_lease_won_back_does_not_hide_who_held_it_in_between',
+        'a handle re-reads what another process wrote while its lease had lapsed',
+    ),
+    Mutation(
+        'restore-repairs-a-running-turn', 274, 'mini_loop/session.py',
+        '        if not repair:\n            return len(agent.messages)\n',
+        '',
+        'tests/test_event_catchup.py::test_restoring_beside_a_running_process_writes_nothing',
+        "only the holder of the lease closes a session's open tool calls",
+    ),
+    Mutation(
+        'reload-delivers-a-steer-twice', 274, 'mini_loop/manager.py',
+        '        session._steering = [str(s)',
+        '        session._steering = session._steering or [str(s)',
+        'tests/test_event_catchup.py::test_a_reload_forgets_what_the_other_process_finished',
+        'a steer that another process delivered is not delivered again',
+    ),
+    Mutation(
+        'failed-reload-is-not-retried', 274, 'mini_loop/session.py',
+        '        self.needs_reload = True  # stays set until a reload has succeeded\n',
+        '        self.needs_reload = False\n',
+        'tests/test_event_catchup.py::test_a_reload_that_fails_is_tried_again',
+        'a reload that failed is repeated before the session advances',
+    ),
+    Mutation(
+        'reload-hides-rows-from-live-clients', 274, 'mini_loop/session.py',
+        '        if self._seq > seen or self._stored_events > stored:\n',
+        '        if False:\n',
+        'tests/test_event_catchup.py::test_a_connected_client_is_told_what_another_process_stored',
+        'connected clients learn that another process stored events',
+    ),
+    Mutation(
+        'turn-stream-hides-its-holes', 274, 'mini_loop/server.py',
+        '                if delivered < q.shed < event["seq"]:\n                    yield _stream_reset',
+        '                if False:\n                    yield _stream_reset',
+        'tests/test_event_catchup.py::test_the_turns_own_stream_announces_its_holes_too',
+        'the stream of a running turn announces events its queue discarded',
+    ),
+])
+
+
+# Third independent review, of the round-274 fixes (2026-12-25).
+MUTATIONS.extend([
+    Mutation(
+        'cancelled-turn-waits-for-the-sink', 275, 'mini_loop/session.py',
+        'self._record_ending(status, limited=cancelled, **ending)',
+        'self._record_ending(status, **ending)',
+        'tests/test_subagent_terminal_events.py::test_a_sink_that_never_answers_cannot_keep_a_turn_alive',
+        'the limit on the sink also covers events that a cancellation causes',
+    ),
+    Mutation(
+        'cancelled-child-waits-for-the-sink', 275, 'mini_loop/agent.py',
+        'grace=OBSERVER_GRACE_S, cancelled=status == "cancelled")',
+        'grace=OBSERVER_GRACE_S)',
+        'tests/test_subagent_terminal_events.py::test_a_sink_that_never_answers_cannot_keep_a_turn_alive',
+        'a cancelled delegation does not wait for the sink to hear of its end',
+    ),
+    Mutation(
+        'slow-disk-loses-the-end', 275, 'mini_loop/session.py',
+        '                cancelled = error\n        recorded: list',
+        '                raise\n        recorded: list',
+        'tests/test_subagent_terminal_events.py::test_a_slow_write_does_not_cost_a_cancelled_child_its_end',
+        'the limit on the sink does not cut the record itself short',
+    ),
+    Mutation(
+        'foreign-row-overwritten-by-a-steer', 275, 'mini_loop/session.py',
+        '        if not self.busy:\n',
+        '        if False:\n',
+        'tests/test_event_catchup.py::test_a_reload_forgets_what_the_other_process_finished',
+        'a steer writes the session row only while this process holds the lease',
+    ),
+    Mutation(
+        'teammate-runs-unclaimed', 275, 'mini_loop/manager.py',
+        '        self._record(session)\n        self._claim(session)\n        self._teammates',
+        '        self._teammates',
+        'tests/test_event_catchup.py::test_a_teammate_is_claimed_like_any_other_session',
+        "a teammate's running turn is protected by a lease",
+    ),
+    Mutation(
+        'fork-of-a-running-turn-stays-open', 275, 'mini_loop/manager.py',
+        '                child._close_open_turn()\n',
+        '',
+        'tests/test_session_fork.py::test_a_fork_of_a_turn_that_runs_elsewhere_is_usable',
+        'a fork closes the turn that its copy ends in',
+    ),
+    Mutation(
+        'one-bad-row-loses-the-claimed-sessions', 275, 'mini_loop/manager.py',
+        '                failure = error\n                break\n',
+        '                raise\n',
+        'tests/test_event_catchup.py::test_one_unusable_row_does_not_cost_the_sessions_before_it',
+        'sessions restored before an unusable row stay usable',
+    ),
+    Mutation(
+        'in-memory-snip-halves-a-secret', 275, 'mini_loop/compaction.py',
+        '            retain_tokens=retained_budget(threshold), mask=_masker(agent),\n        )\n        microcompact(agent.messages)\n\n\n',
+        '            retain_tokens=retained_budget(threshold),\n        )\n        microcompact(agent.messages)\n\n\n',
+        'tests/test_compaction_retention.py::test_a_cut_does_not_leave_half_a_secret',
+        'the compactor without a summary masks before it cuts, too',
+    ),
+    Mutation(
+        'deferred-review-approves', 275, 'mini_loop/guardian.py',
+        '(ALLOW|DENY|DEFER)',
+        '(ALLOW|DENY)',
+        'tests/test_guardian.py::test_only_a_finished_verdict_approves',
+        'a reviewer that defers approves nothing, whatever words follow',
+    ),
+])
+
+
+# Fourth independent review, of the round-275 fixes (2026-12-25).
+MUTATIONS.extend([
+    Mutation(
+        'slow-step-ends-the-turn', 276, 'mini_loop/session.py',
+        '                if self._retake_lapsed_lease():\n',
+        '                if False:\n',
+        'tests/test_event_catchup.py::test_a_slow_step_does_not_end_a_teammates_turn',
+        'a lease that ran out during a slow step is not lost while nobody else took it',
+    ),
+    Mutation(
+        'overtaken-turn-writes-on', 276, 'mini_loop/session.py',
+        '        if not self._store_is_ahead(events=False):\n',
+        '        if True:\n',
+        'tests/test_event_catchup.py::test_a_turn_that_was_overtaken_writes_nothing_and_says_so',
+        'a lapsed lease is kept only if no other process has written to the session',
+    ),
+    Mutation(
+        'lost-turn-ends-in-the-other-log', 276, 'mini_loop/session.py',
+        '        if not ephemeral and self._lease_lost:\n',
+        '        if False:\n',
+        'tests/test_event_catchup.py::test_a_turn_that_was_overtaken_writes_nothing_and_says_so',
+        'the end of a turn that lost its session reaches its clients and not the log',
+    ),
+    Mutation(
+        'idle-teammate-drops-the-message', 276, 'mini_loop/manager.py',
+        '                    session._require_lease()\n                except LeaseLost:\n                    raise\n',
+        '                    pass\n                except LeaseLost:\n                    raise\n',
+        'tests/test_event_catchup.py::test_an_idle_teammate_keeps_its_lease_or_tells_the_lead',
+        'an idle teammate holds its lease and takes no message without it',
+    ),
+    Mutation(
+        'steer-restores-a-deleted-session', 276, 'mini_loop/session.py',
+        '        if not self._accepting_runs:\n            raise RuntimeError(self._closed_reason or "session is not accepting turns")\n        if not self.busy',
+        '        if not self.busy',
+        'tests/test_event_catchup.py::test_a_steer_after_the_end_does_not_bring_the_row_back',
+        'a steer after stop or delete does not write the session row',
+    ),
+    Mutation(
+        'generation-waits-for-the-sink', 276, 'mini_loop/session.py',
+        '(limited or task.cancelling() > earlier)',
+        'limited',
+        'tests/test_subagent_terminal_events.py::test_a_sink_that_never_answers_cannot_keep_a_generation_alive',
+        'every event of a cancelled task gives the sink a limited time',
+    ),
+    Mutation(
+        'cancelled-writer-forgets-the-sink', 276, 'mini_loop/session.py',
+        '            if cancelled is not None and telling is None:\n',
+        '            if cancelled is not None:\n',
+        'tests/test_subagent_terminal_events.py::test_the_sink_hears_an_event_whose_writer_was_cancelled',
+        "an event that was recorded despite a cancellation reaches the sink",
+    ),
+    Mutation(
+        'cancelled-emitter-is-overtaken', 276, 'mini_loop/session.py',
+        '                await self._complete(asyncio.sleep(0))\n',
+        '',
+        'tests/test_subagent_terminal_events.py::test_a_cancelled_task_is_not_overtaken_on_the_way_to_the_sink',
+        "the sink hears a cancelled task's event in the recorded order",
+    ),
+    Mutation(
+        'workflow-shutdown-waits-for-the-sink', 276, 'mini_loop/workflows/service.py',
+        '                    cancelled=bool(\n                        self._closed\n',
+        '                    cancelled=False and bool(\n                        self._closed\n',
+        'tests/test_workflow_integration.py::test_the_end_does_not_wait_for_a_sink_that_never_answers',
+        'the events that report a cancelled workflow give the sink a limited time',
+    ),
+])
+
+
+# Fifth independent review, of the round-276 fixes (2026-12-25).
+MUTATIONS.extend([
+    Mutation(
+        'overtaken-cancel-tells-nobody', 277, 'mini_loop/session.py',
+        '        if terminal_event["type"] != "done":  # a finished answer may not be lost silently\n            self._settle_transcript()\n',
+        '',
+        'tests/test_event_catchup.py::test_cancelling_an_overtaken_turn_still_tells_its_clients',
+        'a loss of the session is noticed before the end of a turn is told, not in the middle of it',
+    ),
+    Mutation(
+        'late-event-ends-the-holders-turn', 277, 'mini_loop/session.py',
+        'self._store_is_ahead(events=False)',
+        'self._store_is_ahead()',
+        'tests/test_event_catchup.py::test_a_late_event_from_the_process_before_does_not_end_the_holders_turn',
+        'only transcript rows make a running turn out of date',
+    ),
+    Mutation(
+        'own-numbers-hide-the-reload', 277, 'mini_loop/session.py',
+        '        if self._seq > seen or self._stored_events > stored:\n',
+        '        if self._seq > seen:\n',
+        'tests/test_event_catchup.py::test_a_reload_is_told_however_many_numbers_were_used_up_here',
+        'live clients are told of a reload even if this process had used up more numbers',
+    ),
+    Mutation(
+        'writes-use-up-the-sinks-time', 277, 'mini_loop/session.py',
+        '            self._record_ending(status, limited=cancelled, **ending),\n            grace=None if cancelled else OBSERVER_GRACE_S,\n',
+        '            self._record_ending(status, **ending),\n            grace=OBSERVER_GRACE_S, cancelled=cancelled,\n',
+        'tests/test_subagent_terminal_events.py::test_a_slow_disk_does_not_keep_the_end_from_a_healthy_sink',
+        "the writes of a cancelled turn's ending do not shorten the sink's time",
+    ),
+    Mutation(
+        'one-cancellation-hurries-every-later-turn', 277, 'mini_loop/session.py',
+        'earlier = self._cancels_before_turn if task is self._running else 0',
+        'earlier = 0',
+        'tests/test_subagent_terminal_events.py::test_a_task_that_survived_a_cancelled_turn_is_not_hurried_later',
+        'only a cancellation of this turn limits the sink',
+    ),
+    Mutation(
+        'claim-overlooks-foreign-events', 277, 'mini_loop/session.py',
+        'if self.reload is not None and (self.needs_reload or self._store_is_ahead()):',
+        'if self.reload is not None and (self.needs_reload or self._store_is_ahead(events=False)):',
+        'tests/test_event_catchup.py::test_a_claim_before_a_turn_counts_events_too',
+        'a claim before a turn notices events that another process stored',
+    ),
+    Mutation(
+        'workflow-end-waits-for-an-earlier-event', 277, 'mini_loop/workflows/service.py',
+        '            loop.call_later(OBSERVER_GRACE_S, told.cancel)\n',
+        '            pass\n',
+        'tests/test_workflow_integration.py::test_the_end_does_not_wait_for_a_sink_that_never_answers',
+        'stopping a workflow ends the wait for a sink that was asked before',
+    ),
+])
 
 
 MUTATIONS.append(Mutation(

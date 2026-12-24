@@ -85,6 +85,14 @@ type liveRuntime struct {
 func (s *Session) publishLive() {
 	s.live.Store(&liveRuntime{len(s.messages), s.stuckState(), append([]protocol.Message(nil), s.messages...)})
 }
+
+// replaceMessages is for a session that has no turn, which would hold mu.
+func (s *Session) replaceMessages(messages []protocol.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.messages = messages
+	s.publishLive()
+}
 func (s *Session) appendMessages(messages ...protocol.Message) {
 	s.messages = append(s.messages, messages...)
 	s.publishLive()

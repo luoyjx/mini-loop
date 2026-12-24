@@ -68,11 +68,12 @@ def shadow_from_trajectory(trajectory: dict) -> dict:
     ]
     # Wider than the trajectory's own terminal status, deliberately: a
     # stuck-HALTED run returns normally, so its trajectory reads
-    # "completed" -- but the typed `stuck{halted}` event is on the record,
+    # "completed" -- but the typed `stuck{halted}` event is on the record
+    # (`token_budget_exhausted` for a turn that ran out of tokens),
     # and an audit gate that trusts terminal status alone would verify a
     # run the harness itself gave up on. Typed events only; never prose.
     saw_error = any(
-        event.get("type") == "error"
+        event.get("type") in ("error", "token_budget_exhausted")
         or (event.get("type") == "stuck" and event.get("halted"))
         for event in events
     )

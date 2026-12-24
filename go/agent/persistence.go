@@ -49,10 +49,12 @@ type sessionPersistence struct {
 	disabled        bool
 	epoch           TranscriptEpoch
 	refs            []protocol.Message
-	fault           *string
-	lost            bool
-	cancel          context.CancelCauseFunc
-	turn            uint64
+	// stored counts the event rows the store holds as far as this handle knows.
+	stored EventOrdinal
+	fault  *string
+	lost   bool
+	cancel context.CancelCauseFunc
+	turn   uint64
 }
 
 func stateFault(action func() error) (err error) {
@@ -171,14 +173,24 @@ func (p *sessionPersistence) flushLocked(history []protocol.Message) error {
 			}
 		}
 	}
+	if !rewritten && len(history) == len(p.refs) {
+		return nil
+	}
+	// Before the write: rows added to a session that another process has moved on
+	// would land behind that process's repair.
+	held, err := p.renewLocked()
+	if err != nil {
+		p.failLocked(err)
+		return nil
+	}
+	if !held {
+		return p.loseLocked()
+	}
 	if rewritten {
 		p.epoch++
 		p.refs = nil
 	}
 	pending := history[len(p.refs):]
-	if len(pending) == 0 {
-		return nil
-	}
 	projected := make([]protocol.Message, len(pending))
 	for i, message := range pending {
 		var err error
@@ -188,7 +200,7 @@ func (p *sessionPersistence) flushLocked(history []protocol.Message) error {
 			return nil
 		}
 	}
-	err := stateFault(func() error {
+	err = stateFault(func() error {
 		_, err := p.store.AppendMessages(context.Background(), p.session.ID(), projected, p.epoch)
 		return err
 	})
@@ -203,54 +215,69 @@ func (p *sessionPersistence) flushLocked(history []protocol.Message) error {
 		return nil
 	}
 	p.rememberRestoreProjectionLocked(row)
-	if p.owner != "" {
-		var renewed bool
-		err = stateFault(func() error {
-			var err error
-			renewed, err = p.store.RenewLease(context.Background(), p.session.ID(), p.owner, p.ttl)
-			return err
-		})
-		if err != nil {
-			p.failLocked(err)
-			return nil
-		}
-		if !renewed && p.confirmed {
-			return p.loseLocked()
-		}
-	}
 	return nil
 }
 
-func (p *sessionPersistence) capture(record *SessionEventRecord) error {
-	if p == nil || record.Event.Ephemeral() {
+// renewLocked keeps the lease on the same beat as persistence. Lapsed is not lost:
+// a human who takes two minutes to approve a command would otherwise end the turn
+// after the command has run, although no other process was ever near the session. A
+// handle that never held the lease has none to lose.
+func (p *sessionPersistence) renewLocked() (held bool, err error) {
+	if p.owner == "" {
+		return true, nil
+	}
+	ctx, id := context.Background(), p.session.ID()
+	err = stateFault(func() error {
+		var err error
+		if held, err = p.store.RenewLease(ctx, id, p.owner, p.ttl); err != nil || held || !p.confirmed {
+			held = held || !p.confirmed
+			return err
+		}
+		if held, err = p.store.AcquireLease(ctx, id, p.owner, p.ttl); err != nil || !held {
+			return err
+		}
+		if held = !p.storeIsAheadLocked(ctx, false); held {
+			return nil
+		}
+		// Somebody held it, wrote, and is gone. This turn's transcript is out of
+		// date; the next turn claims the session and reads it again.
+		_ = p.store.ReleaseLease(ctx, id, p.owner) // lost either way
 		return nil
+	})
+	return held, err
+}
+
+// capture reports whether the store now holds the event.
+func (p *sessionPersistence) capture(record *SessionEventRecord) (stored bool, err error) {
+	if p == nil || record.Event.Ephemeral() {
+		return false, nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.disabled {
-		return nil
+		return false, nil
 	}
 	if p.lost || p.pendingRestore {
-		return ErrSessionLeaseLost
+		return false, ErrSessionLeaseLost
 	}
 	// The source stamps the event before its subsequent flush can open an epoch.
 	record.TranscriptEpoch = int(p.epoch)
-	stored := *record
-	encoded, err := maskedEventArchive(stored, func(text string) string { return maskedText(p.session.core.secrets, text) })
+	encoded, err := maskedEventArchive(*record, func(text string) string { return maskedText(p.session.core.secrets, text) })
 	if err != nil {
 		p.failLocked(err)
-		return nil
+		return false, nil
 	}
-	stored, err = DecodeStoredEvent(encoded)
+	row, err := DecodeStoredEvent(encoded)
 	if err != nil {
 		p.failLocked(err)
-		return nil
+		return false, nil
 	}
-	if err := stateFault(func() error { _, err := p.store.AppendEvent(context.Background(), p.session.ID(), stored); return err }); err != nil {
+	if err := stateFault(func() error { _, err := p.store.AppendEvent(context.Background(), p.session.ID(), row); return err }); err != nil {
 		p.failLocked(err)
-		return nil
+		return false, nil
 	}
-	return p.flushLocked(p.history())
+	p.stored++
+	return true, p.flushLocked(p.history())
 }
 
 func (p *sessionPersistence) currentEpoch() int {
@@ -301,6 +328,10 @@ func (p *sessionPersistence) requireLease(ctx context.Context) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.claimLocked(ctx)
+}
+
+func (p *sessionPersistence) claimLocked(ctx context.Context) error {
 	if p.disabled {
 		return errors.New("session persistence is closed")
 	}
@@ -320,6 +351,7 @@ func (p *sessionPersistence) requireLease(ctx context.Context) error {
 		return ErrSessionLeaseLost
 	}
 	p.confirmed, p.lost = true, false
+	p.pendingRestore = p.pendingRestore || p.storeIsAheadLocked(ctx, true)
 	if p.pendingRestore {
 		p.fault = nil
 		if err := p.reloadPendingLocked(ctx); err != nil {
@@ -329,6 +361,40 @@ func (p *sessionPersistence) requireLease(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// storeIsAheadLocked reports whether another process advanced this session since
+// our last write. A lease lapses while a session sits idle, and winning it back
+// does not mean that nobody held it in between. Ahead, not merely different: a
+// handle whose own writes failed knows more than the store does. An unreadable
+// store is left to the transcript guard, which reports it.
+//
+// Without events only the transcript counts. A process that has lost the session
+// finds out by writing, and leaves an event or two in the log of the rightful
+// holder, whose turn is not out of date because of them.
+func (p *sessionPersistence) storeIsAheadLocked(ctx context.Context, events bool) (ahead bool) {
+	id := p.session.ID()
+	err := stateFault(func() error {
+		epoch, err := p.store.TranscriptEpoch(ctx, id)
+		if err != nil {
+			return err
+		}
+		if epoch != p.epoch {
+			ahead = epoch > p.epoch
+			return nil
+		}
+		count, err := p.store.MessageCount(ctx, id, nil)
+		if err != nil {
+			return err
+		}
+		if ahead = count > len(p.refs); ahead || !events {
+			return nil
+		}
+		stored, err := p.store.EventCursor(ctx, id)
+		ahead = stored > p.stored
+		return err
+	})
+	return err == nil && ahead
 }
 
 // Verified tasks run child transcripts without growing the parent's transcript.

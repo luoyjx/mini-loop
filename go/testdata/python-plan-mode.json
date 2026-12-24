@@ -629,9 +629,9 @@
   "section": "Plan mode is ACTIVE. Investigate and design, but do not mutate the workspace or run commands with side effects yet. When your plan is ready, present it with the `exit_plan_mode` tool -- a markdown plan starting with a `#` heading -- and wait for approval. If the reviewer asks for changes, revise the plan and present it again.",
   "source_sha256": {
     "plan_mode.py": "c451a71c5763cdc9e8d230f446f2c7f3a97144f9dc4afafd9c55236040f1c826",
-    "prompts.py": "4c7f4aaa9907d4e763df058117283b78c0d35738085697f3683cf88af62df74e",
+    "prompts.py": "dfd93f1d6e313f30f32631292513cc7afee60378b12e85c238fbb1050e830b7d",
     "registry.py": "b1982e49250d08888e987a8bbed433e49b67a6a662976b32f079260c89f3f027",
-    "session.py": "99685f8645cee17e0bfe1c274f2ef34a91f1b8bce9980b5753a1635a4409f944"
+    "session.py": "3baf91300d0e896930e911ed4d06b87a1e7eb707fb3bc70cb0a5e8ba79a7285b"
   },
   "variants": [
     {

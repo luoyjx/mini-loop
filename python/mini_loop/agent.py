@@ -39,7 +39,12 @@ from .actions import TERMINAL_STATUSES as _REPLAYABLE_STATUSES
 from .actions import InMemoryActionJournal
 from .builtins import default_registry
 from .blocks import block_field, block_text
-from .caching import CachePolicy, DefaultCachePolicy, runtime_facts_injector
+from .caching import (
+    CachePolicy,
+    DefaultCachePolicy,
+    restore_runtime_facts,
+    runtime_facts_injector,
+)
 from .compaction import Compactor, DefaultCompactor, estimate_tokens, microcompact  # re-exported
 from .metering import TokenMeter, prompt_tokens
 from .transport import DirectTransport
@@ -62,7 +67,9 @@ from .stuck import (
     ToolStep,
     step_hash,
 )
+from .subagents import SubagentFailed
 from .tool_policy import DEFAULT_ROLE_TOOL_POLICY, RoleToolPolicy
+from .token_budget import TokenBudget, TokenBudgetExhausted, billable_tokens
 from .token_efficiency import (
     MaskedObservation,
     MaskedRawArtifactStore,
@@ -199,6 +206,49 @@ def _injected_messages(extra, source) -> list:
                 f"{message!r:.80}. Each entry needs a 'role'."
             )
     return list(extra)
+
+
+#: How long a cancelled turn waits for code outside the harness (an event sink).
+#: Without a limit, a sink that never answers makes the turn impossible to stop.
+OBSERVER_GRACE_S = 1.0
+
+
+async def finish_despite_cancel(
+    work: Awaitable,
+    *,
+    grace: float | None = None,
+    cancelled: bool = False,
+) -> tuple[asyncio.Future, asyncio.CancelledError | None]:
+    """Wait for ``work`` to end, even if the waiting task is cancelled meanwhile.
+
+    For records that are wrong when half made. Returns the finished work and the
+    cancellation, which the caller raises once the record is complete. With
+    ``grace``, the work is itself cancelled that many seconds after the first
+    cancellation; use it when the work ends by calling somebody else's code. With
+    ``cancelled`` that cancellation has already happened: the work is what records
+    it, and no second one need arrive.
+    """
+
+    loop = asyncio.get_running_loop()
+    task = asyncio.ensure_future(work)
+    interrupted = None
+    deadline = loop.time() + grace if cancelled and grace is not None else None
+    while not task.done():
+        left = None
+        # Looked at before each wait, not after: a server that repeats the
+        # cancellation until the task ends never lets a wait return.
+        if deadline is not None and (left := deadline - loop.time()) <= 0:
+            task.cancel()
+            left = None
+        try:
+            await asyncio.wait({task}, timeout=left)
+        except asyncio.CancelledError as error:
+            interrupted = error
+            if grace is not None and deadline is None:
+                deadline = loop.time() + grace
+    if not task.cancelled():
+        task.exception()  # read here, so that a caller may drop it silently
+    return task, interrupted
 
 
 def unanswered_tool_uses(messages: list) -> list[str]:
@@ -677,6 +727,10 @@ class Agent:
         # it is a measurement, not a policy -- what to do about a full context
         # is the compactor's decision and that already swaps.
         self.token_meter = TokenMeter()
+        # The spending limit of the turn in progress. A child is handed its
+        # parent's object, so a whole delegation tree draws on one number.
+        self.token_budget: TokenBudget | None = None
+        self._budget_reminded = False
         self.transport = self.harness.resolve("transport", transport) or DirectTransport()
         #: Text a streaming transport has emitted for the current generation.
         #: Empty for `DirectTransport`, which shows nothing before it finishes.
@@ -713,6 +767,12 @@ class Agent:
         # builder and `tools=` payload then consume the exact same fitted view.
         self._request_tool_catalog = None
         self.last_text: str = ""
+        #: How the model ended its last reply of this turn. `last_text` does not
+        #: say whether the reply was finished.
+        self.last_stop_reason: str | None = None
+        #: Why the last turn ended on an error, or None. `last_text` says so
+        #: too, but only as prose; whoever delegated the turn needs the fact.
+        self.run_error: str | None = None
         self._last_model_span_id: str | None = None
         #: Catalog fingerprints already written to the durable log this
         #: process life (reconstructable-requests, round 197).
@@ -1006,7 +1066,24 @@ class Agent:
                     copy.deepcopy(protected_messages)
                 )
             async with self.semaphore:   # backoff sleeps happen OUTSIDE the slot
-                return await self.transport.send(self, dispatch)
+                # Here rather than once per `_create`: recovery sends several
+                # requests for one answer and each of them is billed. Inside
+                # the slot, because a call that queued for it may have been
+                # overtaken by siblings that spent the rest.
+                budget = self.token_budget
+                if budget is not None:
+                    budget.require()
+                sent = await self.transport.send(self, dispatch)
+                if budget is not None:
+                    cost = billable_tokens(getattr(sent, "usage", None))
+                    if cost is None:
+                        # A provider that reports no usage is billed an
+                        # estimate: a limit it could never reach is no limit.
+                        cost = estimate_tokens(dispatch["messages"]) + estimate_tokens(
+                            _content_payload(getattr(sent, "content", None) or [])
+                        )
+                    budget.charge(cost)
+                return sent
 
         span_id = f"model_{uuid.uuid4().hex[:16]}"
         self._last_model_span_id = span_id
@@ -1234,6 +1311,17 @@ class Agent:
         # answer -- the exact bug the counter was added to prevent, arriving
         # only in the long sessions nobody reproduces.
         self._resumptions = 0
+        self._budget_reminded = False
+        # What an early stop reports as its partial output. Left over from the
+        # turn before, it passed that turn's answer off as this one's.
+        self.last_text = ""
+        self.last_stop_reason = None
+        self.run_error = None
+        # A child already holds its parent's budget, and must not outlive the
+        # parent's limit by starting one of its own.
+        owns_budget = self.token_budget is None and self.settings.turn_token_budget > 0
+        if owns_budget:
+            self.token_budget = TokenBudget(self.settings.turn_token_budget)
         try:
             user_text = await self.hooks.user_prompt(self, user_text)
             # s09: index + selected bodies are loaded before the user turn.
@@ -1244,6 +1332,8 @@ class Agent:
             await self._loop(resolved_context)
             return self.last_text
         finally:
+            if owns_budget:
+                self.token_budget = None
             _CURRENT_RUN_CONTEXT.reset(token)
 
     # -- the loop --
@@ -1252,6 +1342,11 @@ class Agent:
             run_context or self.current_run_context or RunContext.default()
         )
         for _ in range(self.max_rounds):
+            # Before the injectors: what they hand over is consumed, and a turn
+            # that will not make another request would swallow it unread.
+            if self._budget_spent():
+                await self._stop_for_budget()
+                return
             # Pre-turn injection: background results, fired cron prompts, etc.
             for inject in self.injectors:
                 extra = await inject(self)
@@ -1261,6 +1356,9 @@ class Agent:
             # Every new notification goes through the same context-budget
             # pipeline before the model sees it.
             await self.compactor.maybe_compact(self)  # s08, pluggable
+            restored = await restore_runtime_facts(self)
+            if restored:
+                self.messages.extend(restored)
 
             # Model-visible means logged. Injectors and steering extend
             # `self.messages` between event beats, so at this exact point the
@@ -1328,8 +1426,14 @@ class Agent:
                     purpose="agent_turn",
                     tool_catalog_fingerprint=catalog.fingerprint,
                 )
+            except TokenBudgetExhausted:
+                # Spent between the check above and this request, by the
+                # compaction summary or by a sibling.
+                await self._stop_for_budget()
+                return
             except Exception as error:
                 detail = f"{type(error).__name__}: {error}"[:500]
+                self.run_error = detail
                 self.last_text = f"[Error] {detail}"
                 self.messages.append({
                     "role": "assistant",
@@ -1379,7 +1483,13 @@ class Agent:
             # opposite -- the model was interrupted and is asking to be sent
             # back -- and it arrives with no tool blocks, so a paused turn was
             # returned to the caller as a finished answer.
-            reason = getattr(response, "stop_reason", None)
+            reason = self.last_stop_reason = getattr(response, "stop_reason", None)
+            if not tool_blocks and reason == "max_tokens" and self._budget_spent():
+                # Cut off, and the rest is unaffordable. Returned bare, half an
+                # answer reads as a whole one.
+                await emit_text(COMMENTARY_PHASE)
+                await self._stop_for_budget()
+                return
             if not tool_blocks and reason in RESUMABLE_STOP_REASONS:
                 self._resumptions += 1
                 if self._resumptions <= MAX_RESUMPTIONS:
@@ -1473,6 +1583,15 @@ class Agent:
                 results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
                 self._rounds_without_todo = 0
 
+            if (
+                not self._budget_reminded
+                and self.token_budget is not None
+                and self.token_budget.nearly_exhausted
+                and not self.token_budget.exhausted
+            ):
+                results.append({"type": "text", "text": self.token_budget.reminder()})
+                self._budget_reminded = True
+
             # Loop detection rides the same seam as the todo nag: results are
             # still mutable, so a nudge stays inside the tool_result block the
             # provider protocol requires.
@@ -1486,8 +1605,13 @@ class Agent:
 
             self.messages.append({"role": "user", "content": results})
 
-            if self._pending_compact:
-                await self.compactor.compact(self)
+            if self._pending_compact and not self._budget_spent():
+                try:
+                    await self.compactor.compact(self)
+                except TokenBudgetExhausted:
+                    # The transcript is as it was; the model can ask again.
+                    await self._stop_for_budget()
+                    return
                 self._pending_compact = False
                 continue
 
@@ -1513,12 +1637,26 @@ class Agent:
 
         from .memory import memory_on_stop
 
+        if self._budget_spent():
+            return
         try:
             await memory_on_stop(self)
         except Exception as error:
             await self._send(
                 "memory_capture_error", detail=f"{type(error).__name__}: {error}"[:200]
             )
+
+    def _budget_spent(self) -> bool:
+        return self.token_budget is not None and self.token_budget.exhausted
+
+    async def _stop_for_budget(self) -> None:
+        budget = self.token_budget
+        await self._send(
+            "token_budget_exhausted", limit=budget.limit, used=budget.used
+        )
+        self._mark_stopped(
+            f"[stopped: turn token budget exhausted ({budget.used} of {budget.limit})]"
+        )
 
     def _mark_stopped(self, headline: str) -> None:
         """Report an early stop *before* the partial text, at the source.
@@ -2037,24 +2175,58 @@ class Agent:
         # builds a fresh in-process child, and an embedder can swap in a
         # forked, containerized, or remote worker without touching the loop.
         # Telemetry stays here so every provider's runs look the same.
-        await self._send(
+        #
+        # Every start is answered by exactly one end carrying the same run_id,
+        # whichever way the run finished. The end used to be sent only after a
+        # normal return, so a failed or cancelled delegation and one still
+        # running were the same thing to anyone reading the events. Both are
+        # sent to completion even if the turn is cancelled meanwhile: sending
+        # waits for a lock and for the trajectory, and stopping there would
+        # leave the pair half made.
+        run_id = f"sub_{uuid.uuid4().hex[:12]}"
+        started, interrupted = await finish_despite_cancel(self._send(
             "subagent_start",
+            run_id=run_id,
             agent_type=agent_type,
             prompt=prompt[:DISPLAY_CAP],
             _trajectory_fields={"prompt": prompt},
-        )
-        summary = await self.subagents.run(
-            self,
-            prompt=prompt,
-            agent_type=agent_type,
-            run_context=parent_context,
-        )
-        await self._send(
-            "subagent_end",
-            agent_type=agent_type,
-            summary=summary[:DISPLAY_CAP],
-            _trajectory_fields={"summary": summary},
-        )
+        ), grace=OBSERVER_GRACE_S)
+        if not started.cancelled() and (error := started.exception()) is not None:
+            raise interrupted or error  # a start that was not recorded has no end
+        status, summary, failure = "failed", "", {}
+        try:
+            if interrupted is not None:
+                raise interrupted
+            summary = await self.subagents.run(
+                self,
+                prompt=prompt,
+                agent_type=agent_type,
+                run_context=parent_context,
+            )
+            status = "completed"
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
+        except SubagentFailed as failed:
+            failure = {"error": str(failed)[:500]}
+            summary = failed.report
+        except Exception as error:
+            failure = {"error": f"{type(error).__name__}: {error}"[:500]}
+            raise
+        finally:
+            ended, interrupted = await finish_despite_cancel(self._send(
+                "subagent_end",
+                run_id=run_id,
+                agent_type=agent_type,
+                status=status,
+                summary=summary[:DISPLAY_CAP],
+                **failure,
+                _trajectory_fields={"summary": summary},
+            ), grace=OBSERVER_GRACE_S, cancelled=status == "cancelled")
+            if interrupted is not None:
+                raise interrupted
+            if status != "cancelled":  # the cancellation outranks a failed write
+                ended.result()
         return summary or "(subagent produced no summary)"
 
 #: The module's runtime-invariant posture (tools/verify_invariants.py).

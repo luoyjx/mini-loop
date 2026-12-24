@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/luoyjx/mini-loop/go/agent"
 	"github.com/luoyjx/mini-loop/go/internal/pytext"
@@ -33,6 +34,32 @@ func writeEvent(s *Server, w http.ResponseWriter, record agent.SessionEventRecor
 		name = "agent_event"
 	}
 	if _, err = fmt.Fprintf(w, "id: %d\r\nevent: %s\r\ndata: %s\r\n\r\n", record.Sequence, name, data); err != nil {
+		return err
+	}
+	return http.NewResponseController(w).Flush()
+}
+
+type streamReset struct {
+	Type    string                  `json:"type"`
+	Session agent.SessionID         `json:"session"`
+	Reason  agent.StreamResetReason `json:"reason"`
+	Cursor  agent.EventSequence     `json:"cursor"`
+}
+
+// writeReset tells the client that its picture has a hole, so it re-reads the
+// session. The frame has no id: it is about this connection, is not in the log,
+// and must not move the cursor the browser will resume from.
+func writeReset(w http.ResponseWriter, id agent.SessionID, reason agent.StreamResetReason, cursor agent.EventSequence, envelope bool) error {
+	const kind = "stream_reset"
+	data, err := json.Marshal(streamReset{kind, id, reason, cursor})
+	if err != nil {
+		return err
+	}
+	name := kind
+	if envelope {
+		name = "agent_event"
+	}
+	if _, err = fmt.Fprintf(w, "event: %s\r\ndata: %s\r\n\r\n", name, data); err != nil {
 		return err
 	}
 	return http.NewResponseController(w).Flush()
@@ -134,7 +161,7 @@ func (s *Server) observe(w http.ResponseWriter, r *http.Request) {
 	cursor := eventCursor(r.Header.Get("Last-Event-ID"))
 	subscription := session.Subscribe(true)
 	defer subscription.Close()
-	caught, err := session.CatchUpEvents(r.Context(), cursor)
+	resumed, err := session.ResumeEvents(r.Context(), cursor)
 	if err != nil {
 		if r.Context().Err() == nil {
 			writeJSON(s, w, http.StatusServiceUnavailable, ErrorResponse{"event catch-up failed"})
@@ -144,7 +171,15 @@ func (s *Server) observe(w http.ResponseWriter, r *http.Request) {
 	if err := startSSE(w); err != nil {
 		return
 	}
-	for _, record := range caught {
+	if resumed.Reset != "" {
+		if writeReset(w, session.ID(), resumed.Reset, cursor, envelope) != nil {
+			return
+		}
+		if resumed.Reset == agent.ResetCursorAhead {
+			cursor = 0
+		}
+	}
+	for _, record := range resumed.Records {
 		if r.Context().Err() != nil || writeEvent(s, w, record, envelope) != nil {
 			return
 		}
@@ -152,6 +187,7 @@ func (s *Server) observe(w http.ResponseWriter, r *http.Request) {
 	}
 	ticker := time.NewTicker(s.ping)
 	defer ticker.Stop()
+	var shed agent.EventSequence
 	for {
 		select {
 		case <-r.Context().Done():
@@ -164,8 +200,17 @@ func (s *Server) observe(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
+			shed = max(shed, subscription.TakeShed())
 			if record.Sequence <= cursor {
 				continue
+			}
+			// What the queue discarded is a hole only if the catch-up above did
+			// not already deliver it. The hole may also lie beyond this record,
+			// discarded since it was received; then the next one announces it.
+			if shed > cursor && shed < record.Sequence {
+				if writeReset(w, session.ID(), agent.ResetSlowConsumer, cursor, envelope) != nil {
+					return
+				}
 			}
 			if writeEvent(s, w, record, envelope) != nil {
 				return
@@ -209,6 +254,17 @@ func (s *Server) messageStream(w http.ResponseWriter, r *http.Request) {
 	go func() { defer close(done); session.RunWithContext(turnContext, *req.Message, run) }()
 	ticker := time.NewTicker(s.ping)
 	defer ticker.Stop()
+	var cursor, shed agent.EventSequence
+	send := func(record agent.SessionEventRecord) error {
+		shed = max(shed, subscription.TakeShed())
+		if shed > cursor && shed < record.Sequence {
+			if err := writeReset(w, session.ID(), agent.ResetSlowConsumer, cursor, false); err != nil {
+				return err
+			}
+		}
+		cursor = record.Sequence
+		return writeEvent(s, w, record, false)
+	}
 	for {
 		select {
 		case <-r.Context().Done():
@@ -218,14 +274,14 @@ func (s *Server) messageStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case record, open := <-subscription.Events():
-			if !open || writeEvent(s, w, record, false) != nil {
+			if !open || send(record) != nil {
 				return
 			}
 		case <-done:
 			for {
 				select {
 				case record, open := <-subscription.Events():
-					if !open || writeEvent(s, w, record, false) != nil {
+					if !open || send(record) != nil {
 						return
 					}
 				default:

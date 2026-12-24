@@ -45,6 +45,8 @@ type SubagentParent struct {
 	depth                                          int
 	model                                          string
 	maxTokens, tokenThreshold, maxRounds, maxDepth int
+	turnTokenBudget                                int
+	projectInstructions                            string
 	provider                                       Provider
 	recovery                                       Recovery
 	streamProgress                                 streamProgressPolicy
@@ -99,9 +101,19 @@ type SubagentRequest struct {
 	Role       AgentRole
 	RunContext RunContext
 }
+
+// SubagentProvider runs one delegated task. It returns a *SubagentFailure when
+// the run ended on an error that the parent should read rather than handle.
 type SubagentProvider interface {
 	RunSubagent(context.Context, SubagentRequest) (string, error)
 }
+
+// SubagentFailure is a delegated run that ended on an error instead of a
+// summary. The parent model receives Report as the tool's result; returning it
+// as an ordinary summary would say "completed", whatever it contains.
+type SubagentFailure struct{ Detail, Report string }
+
+func (failure *SubagentFailure) Error() string { return failure.Detail }
 
 // InProcessSubagents builds a fresh child in the parent's resolved workspace,
 // preserving the selected handlers, hooks, policy and context services.
@@ -131,7 +143,11 @@ func (provider *InProcessSubagents) RunSubagent(ctx context.Context, request Sub
 	provider.mu.Lock()
 	provider.lastLineage = child.lineage
 	provider.mu.Unlock()
-	return child.RunWithContext(ctx, request.Prompt, run)
+	report, err := child.RunWithContext(ctx, request.Prompt, run)
+	if err == nil && child.runError != "" {
+		return "", &SubagentFailure{Detail: child.runError, Report: report}
+	}
+	return report, err
 }
 
 // newSubagent owns the shared fresh-child construction; normal delegation and
@@ -282,6 +298,7 @@ func newSubagent(ctx context.Context, request SubagentRequest) (*Session, RunCon
 	child.recovery = parent.recovery
 	child.streamProgress = parent.streamProgress
 	child.model, child.maxTokens, child.tokenThreshold = parent.model, parent.maxTokens, parent.tokenThreshold
+	child.turnTokenBudget = parent.turnTokenBudget
 	child.skills, child.questions, child.compactor = parent.skills, questions, parent.compactor
 	if parent.cachePolicy != nil {
 		child.cachePolicy = parent.cachePolicy
@@ -297,7 +314,14 @@ func newSubagent(ctx context.Context, request SubagentRequest) (*Session, RunCon
 	child.subagentMaxDepth, child.subagentMaxRounds = parent.maxDepth, parent.maxRounds
 	child.todos, child.events, child.compression = handler.todos, handler.events, handler.compression
 	child.bindEventHistory()
-	child.systemBuilder = FixedSystem(fmt.Sprintf("You are a %s subagent in %s. Use tools to %s, then give a concise final summary. No preamble.", request.Role, parent.authority.Workspace, verb))
+	system := fmt.Sprintf("You are a %s subagent in %s. Use tools to %s, then give a concise final summary. No preamble.", request.Role, parent.authority.Workspace, verb)
+	// The checkout's rules bind whoever works in it, delegated or not. A
+	// reviewer replaces this builder and so is not instructed by what it reviews.
+	if section := instructionsSection(parent.projectInstructions); section != "" {
+		system += "\n\n" + section
+	}
+	child.projectInstructions = parent.projectInstructions
+	child.systemBuilder = FixedSystem(system)
 	child.lineage = &lineage
 	handler.session = child
 	child.mcp = handler.mcp
@@ -347,13 +371,36 @@ func (s *Session) runSubagent(ctx context.Context, prompt string, role AgentRole
 		s.events.append(SessionEvent{kind: EventSubagentRefused, subagent: SubagentEvent{kind: EventSubagentRefused, role: role, childDepth: childDepth, limit: s.subagentMaxDepth}})
 		return fmt.Sprintf("(delegation refused: depth %d exceeds subagent_max_depth=%d; do the work directly)", childDepth, s.subagentMaxDepth), nil
 	}
-	s.events.appendRecorded(SessionEvent{kind: EventSubagentStart, subagent: SubagentEvent{kind: EventSubagentStart, role: role, prompt: capSubagentDisplay(prompt)}}, trajectoryDetails{kind: EventSubagentStart, text: prompt})
-	parent := s.subagentParent(run)
-	summary, err := s.subagents.RunSubagent(ctx, SubagentRequest{parent, prompt, role, run.clone()})
+	span, err := newSpan("sub_", 12)
 	if err != nil {
 		return "", err
 	}
-	s.events.appendRecorded(SessionEvent{kind: EventSubagentEnd, subagent: SubagentEvent{kind: EventSubagentEnd, role: role, summary: capSubagentDisplay(summary)}}, trajectoryDetails{kind: EventSubagentEnd, text: summary})
+	runID := SubagentRunID(span)
+	s.events.appendRecorded(SessionEvent{kind: EventSubagentStart, subagent: SubagentEvent{kind: EventSubagentStart, runID: runID, role: role, prompt: capSubagentDisplay(prompt)}}, trajectoryDetails{kind: EventSubagentStart, text: prompt})
+	parent := s.subagentParent(run)
+	// Every start is answered by exactly one end, whichever way the run
+	// finished: a custom provider may also panic, and the gate contains that.
+	end := SubagentEvent{kind: EventSubagentEnd, runID: runID, role: role, status: SubagentFailed}
+	recorded := ""
+	defer func() {
+		s.events.appendRecorded(SessionEvent{kind: EventSubagentEnd, subagent: end}, trajectoryDetails{kind: EventSubagentEnd, text: recorded})
+	}()
+	summary, err := s.subagents.RunSubagent(ctx, SubagentRequest{parent, prompt, role, run.clone()})
+	var failed *SubagentFailure
+	if errors.As(err, &failed) {
+		summary, end.failure = failed.Report, truncateRunes(failed.Detail, 500)
+	} else if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			end.status = SubagentCancelled
+		} else {
+			end.failure = boundedError(err)
+		}
+		return "", err
+	}
+	if failed == nil {
+		end.status = SubagentCompleted
+	}
+	end.summary, recorded = capSubagentDisplay(summary), summary
 	if summary == "" {
 		return "(subagent produced no summary)", nil
 	}
@@ -377,6 +424,7 @@ func (s *Session) subagentParent(run RunContext) SubagentParent {
 		authority:    ToolAuthority{SessionID: s.id, OwnerID: s.owner, Workspace: s.executionRoot(), Mode: s.permissionMode(), RunContext: run.clone()}, label: s.label, depth: s.depth,
 		model: s.model, maxTokens: s.maxTokens, tokenThreshold: s.tokenThreshold, maxRounds: s.subagentMaxRounds, maxDepth: s.subagentMaxDepth,
 		provider: s.provider, recovery: s.recovery, streamProgress: s.streamProgress, catalog: s.gate.catalog, policy: s.gate.policy, hooks: GateHooks{Before: append([]BeforeHook(nil), s.gate.before...), Guards: append([]GuardHook(nil), s.gate.guards...), After: append([]AfterHook(nil), s.gate.after...), Observers: append([]ResultObserver(nil), s.gate.observers...)},
+		turnTokenBudget: s.turnTokenBudget, projectInstructions: s.projectInstructions,
 		promptHooks: append([]UserPromptHook(nil), s.promptHooks...), injectors: cloneInjectors(s.injectors), modelLimiter: s.modelLimiter, toolLimiter: s.toolLimiter,
 		skills: s.skills, questions: s.questions, compactor: s.compactor, subagents: s.subagents, rolePolicy: s.rolePolicy, events: s.events, secrets: s.secrets, cachePolicy: s.cachePolicy, stuckDetector: s.stuckDetector, stopHooks: append([]StopHook(nil), s.stopHooks...),
 	}

@@ -14,6 +14,7 @@ tool set and its background/team lifecycle injectors.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import inspect
 import json
@@ -687,6 +688,15 @@ class SessionManager:
             "workflow_service": self.workflows,
             "permission_mode": session.permission_mode,
         }
+        if getattr(session, "workspace_bound", False):
+            from .project_instructions import load_project_instructions
+
+            state["project_instructions"] = self.secrets.mask(
+                load_project_instructions(
+                    session.workspace, settings.bindable_roots,
+                    settings.project_doc_max_bytes, mask=self.secrets.mask,
+                )
+            )
         state.update(extra_state)
         return Agent(
             client=self.client,
@@ -822,6 +832,12 @@ class SessionManager:
                 "turn, not a completed boundary. Wait for the turn to finish "
                 "or cancel it."
             )
+        try:
+            # The newest transcript, repaired, if nobody else is driving it.
+            source._require_lease()
+            held = True
+        except LeaseLost:
+            held = False
         child = self.create(
             system=source.system,
             permission_mode=source.permission_mode,
@@ -842,6 +858,11 @@ class SessionManager:
             # Durable immediately: the fork's whole point is a transcript,
             # and a crash before the first turn must not lose it.
             child._flush_messages()
+            if not held:
+                # The copy may end inside a turn that another process is running.
+                # That one goes on; this one has nobody to finish it.
+                child._close_open_turn()
+                return child
             # The fork is visible in the SOURCE's own stream (round 196's
             # rule: what happened shows where people look). A conversation
             # that was duplicated should say so in its record, not only in
@@ -1023,10 +1044,13 @@ class SessionManager:
         # at the turn's start still re-checks and fails closed on a live foreign
         # lease -- the restored session that lost its claim stays unconfirmed and
         # does not raise on a renewal it was never going to win.
+        session.reload = lambda: self._rehydrate(session)
         if self.state_store.acquire_lease(
             session.id, self.instance_id, ttl=session.lease_ttl
         ):
             session.lease_confirmed = True
+        else:
+            session.needs_reload = True
 
     def _record(self, session: AgentSession) -> None:
         """Write the session's identity so a later process can rebuild it."""
@@ -1052,6 +1076,11 @@ class SessionManager:
         gone is restored with an empty one rather than being silently skipped,
         so the caller can see it and decide.
 
+        Claimed before anything is repaired. A session that another process
+        still holds comes back as recorded, unrepaired, and is read again when
+        this process wins the lease: closing its open tool calls now would add
+        rows under a turn that is still running.
+
         Not in this slice: run status is restored as recorded, so a process
         killed mid-run comes back as `running` with no run attached. There is no
         run state machine to resume yet, and inventing one here would be worse
@@ -1059,32 +1088,60 @@ class SessionManager:
         """
         if self._manager_stopped:
             raise RuntimeError("session manager is stopped")
-        restored = []
+        claimed = []
+        failure = None
         for record in self.state_store.load_sessions():
             if record.session_id in self._sessions:
                 continue
-            workspace = Path(record.workspace)
-            workspace.mkdir(parents=True, exist_ok=True)
-            session = AgentSession(
-                record.session_id,
-                workspace,
-                system=record.system,
-                event_sink=self.event_sink,
-                trajectory_store=self.trajectories,
-                state_store=self.state_store,
-            )
-            # Bind-time policy is what admitted the path; a restart keeps
-            # the flag so delete still knows the workspace is not scratch.
-            session.workspace_bound = record.workspace_bound
-            session.owner = record.owner
-            session.agent = self._build_agent(
-                session, settings=self.settings, extra_state={}
-            )
-            self._rehydrate(session, record)
-            self._claim(session)
-            self._sessions[record.session_id] = session
-            restored.append(session)
+            try:
+                workspace = Path(record.workspace)
+                workspace.mkdir(parents=True, exist_ok=True)
+                session = AgentSession(
+                    record.session_id,
+                    workspace,
+                    system=record.system,
+                    event_sink=self.event_sink,
+                    trajectory_store=self.trajectories,
+                    state_store=self.state_store,
+                )
+                # Bind-time policy is what admitted the path; a restart keeps
+                # the flag so delete still knows the workspace is not scratch.
+                session.workspace_bound = record.workspace_bound
+                session.owner = record.owner
+                session.agent = self._build_agent(
+                    session, settings=self.settings, extra_state={}
+                )
+                self._claim(session)
+            except Exception as error:
+                # Raised once the sessions before this one are usable: they are
+                # claimed already, and nothing is wrong with them.
+                failure = error
+                break
+            claimed.append(session)
+        # Listed again: until its claim, another process could advance a session.
+        records = {
+            record.session_id: record for record in self.state_store.load_sessions()
+        } if claimed else {}
+        restored: list[AgentSession] = []
+        try:
+            for session in claimed:
+                self._rehydrate(session, records.get(session.id))
+                self._sessions[session.id] = session
+                restored.append(session)
+        except BaseException:
+            for session in claimed[len(restored):]:
+                self._disclaim(session)
+            raise
+        if failure is not None:
+            raise failure
         return restored
+
+    def _disclaim(self, session: AgentSession) -> None:
+        """Give back the lease of a session that could not be restored."""
+        if session.lease_confirmed:
+            with contextlib.suppress(Exception):
+                self.state_store.release_lease(session.id, self.instance_id)
+        session.lease_confirmed = False
 
     def restore_scheduled_session(self, session_id: str) -> AgentSession:
         """Restore the stable session identity referenced by a durable cron job."""
@@ -1123,8 +1180,12 @@ class SessionManager:
         # Same rehydration as `restore_sessions`: without it the handle starts
         # with an empty transcript while the store already holds one, and the
         # next flush appends into that same epoch -- splicing two histories.
-        self._rehydrate(session, record)
         self._claim(session)
+        try:
+            self._rehydrate(session)
+        except BaseException:
+            self._disclaim(session)
+            raise
         self._sessions[session_id] = session
         return session
 
@@ -1148,7 +1209,18 @@ class SessionManager:
         session.created_at = record.created_at
         session.run_count = record.run_count
         session.status = record.status
-        restored_messages = session.restore()
+        # Before `restore`, whose repair writes this row back, and also when
+        # empty: this may be a reload, and the other process may have finished
+        # the plan and delivered the steers that this handle still remembers.
+        if session.agent is not None:
+            session.agent.todo.items = [dict(t) for t in record.todos]
+        # Queued but undelivered when the last process stopped. The next run's
+        # injector delivers them exactly as if no restart happened; `steer()`
+        # promised "queued", and the promise survives the process.
+        session._steering = [str(s) for s in record.pending_steering]
+        restored_messages = session.restore(
+            repair=session.lease_owner is None or session.lease_confirmed
+        )
         if restored_messages and session.agent is not None:
             # Historical rows have no per-message trusted HTTP provenance, so
             # never reconstruct the personal-skill ledger from them. Name the
@@ -1156,13 +1228,6 @@ class SessionManager:
             session.agent.state["personal_skill_turns_omitted"] = (
                 restored_messages
             )
-        if record.todos and session.agent is not None:
-            session.agent.todo.items = [dict(t) for t in record.todos]
-        if record.pending_steering:
-            # Queued but undelivered when the last process stopped. The next
-            # run's injector delivers them exactly as if no restart happened;
-            # `steer()` promised "queued", and the promise survives the process.
-            session._steering = [str(s) for s in record.pending_steering]
 
     # -- s15-17: spawn a teammate = a concurrent session sharing the workspace --
     async def spawn_teammate(
@@ -1235,6 +1300,11 @@ class SessionManager:
             for tool_name in ("Workflow", "WorkflowStatus", "WorkflowCancel"):
                 session.agent.tools.unregister(tool_name)  # no nested workflows
         self._sessions[session_id] = session
+        # Claimed like any other session: a teammate's first turn runs for a
+        # while, and a process that restores the store meanwhile must not take
+        # its open tool call for one that a crash left behind.
+        self._record(session)
+        self._claim(session)
         self._teammates.setdefault(team_id, {})[name] = session_id
         parent_context = (
             run_context
@@ -1299,10 +1369,14 @@ class SessionManager:
         run_context: RunContext | None = None,
     ) -> str:
         assert session.agent is not None
-        result = await session.run(
-            prompt,
-            run_context=run_context or self._teammate_run_context(session),
-        )
+        try:
+            result = await session.run(
+                prompt,
+                run_context=run_context or self._teammate_run_context(session),
+            )
+        except LeaseLost:
+            self._teammate_taken_over(session)
+            raise
         state = session.agent.state
         self._deliver(team_key(state["team_id"], state["agent_name"]),
                       team_key(state["team_id"], "lead"), result, "result")
@@ -1321,7 +1395,24 @@ class SessionManager:
             stamped_by="session_manager",
         )
 
+    def _teammate_taken_over(self, session: AgentSession) -> None:
+        """Tell the lead, who would otherwise wait for a report that never comes."""
+
+        state = session.agent.state
+        self._deliver(
+            team_key(state["team_id"], state["agent_name"]),
+            team_key(state["team_id"], "lead"),
+            "Another process took over this teammate's session; it stopped here.",
+            "idle_notification",
+        )
+
     async def _teammate_idle_loop(self, session: AgentSession) -> None:
+        try:
+            await self._teammate_wait_for_work(session)
+        except LeaseLost:
+            self._teammate_taken_over(session)
+
+    async def _teammate_wait_for_work(self, session: AgentSession) -> None:
         assert session.agent is not None
         agent = session.agent
         state = agent.state
@@ -1332,10 +1423,21 @@ class SessionManager:
 
         while loop.time() < deadline:
             await asyncio.sleep(self.settings.team_idle_poll)
+            if not session.busy:  # a turn started over the API has its own claim
+                # Keeps the lease through a long wait, and comes before a message
+                # is taken: one that this process may not act on stays unread.
+                try:
+                    session._require_lease()
+                except LeaseLost:
+                    raise
+                except Exception:
+                    pass  # an unreadable store is reported by the next turn
             messages = self.consume_team_inbox(team_id, name)
             if state.pop("shutdown_requested", False):
                 return
             if messages:
+                # Compact JSON: compaction knows this request from a report
+                # injected in mid-turn by its shape (TEAM_REQUEST_PREFIX).
                 prompt = f"<team_inbox>\n{json.dumps(messages, default=str)}\n</team_inbox>"
                 result = await session.run(
                     prompt,
@@ -1584,14 +1686,12 @@ class SessionManager:
             else ()
         )
         self._sessions.pop(session_id, None)
-        # Disown the lease before waking a parked turn below: `delete_session`
-        # removes the row this session's lease lived in, so a turn that emits
-        # after that finds its lease gone and -- if it held one -- would read the
-        # self-delete as another process stealing it. Clearing `lease_owner` (as
-        # the clean-shutdown path already does) makes the renewal a no-op, so the
-        # cancelled turn finishes recording its own cancellation instead.
-        session.lease_owner = None
-        session.lease_confirmed = False
+        # Detach the store before waking a parked turn below. The turn still ends
+        # in an orderly way and tells its live clients, but its last writes would
+        # bring back the rows that `delete_session` removes, and the next startup
+        # would restore the deleted session. The lease lived in that row, too: the
+        # turn would read its own deletion as another process taking the session.
+        session.state_store = NullStateStore()
         # A turn may be parked on an approval nobody will ever answer now;
         # denying it lets that turn finish instead of waiting out the timeout.
         self.approvals.cancel_session(session_id)
