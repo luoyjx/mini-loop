@@ -95,35 +95,41 @@ func (s *Store) Question(ctx context.Context, id int64) (Question, bool, error) 
 
 // AskQuestion records a worker's question with the turn's channel messages in
 // one transaction. It is idempotent per lead trigger: a re-run after a crash
-// returns the question it already asked and posts nothing new.
+// returns the question it already asked and posts nothing new. A turn's end
+// asks through Settle, which also settles its triggers.
 func (s *Store) AskQuestion(ctx context.Context, q Question, messages []ChannelMessage, now time.Time) (Question, bool, error) {
 	var asked Question
 	created := false
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		existing, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM questions WHERE trigger_id=?`, q.TriggerID))
-		if err == nil {
-			asked = existing
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		inserted, err := tx.ExecContext(ctx, `INSERT INTO questions(trigger_id,thread,session_id,text,status,created_at) VALUES(?,?,?,?,?,?)`, q.TriggerID, string(q.Thread), q.SessionID, q.Text, string(QuestionOpen), millis(now))
-		if err != nil {
-			return err
-		}
-		if q.ID, err = inserted.LastInsertId(); err != nil {
-			return err
-		}
-		for _, message := range messages {
-			if _, err := postChannel(ctx, tx, message, now); err != nil {
-				return err
-			}
-		}
-		q.Status, q.CreatedAt, asked, created = QuestionOpen, now, q, true
-		return appendLedger(ctx, tx, LedgerEntry{At: now, Kind: LedgerReport, Actor: "router", TriggerID: q.TriggerID, Thread: q.Thread, SessionID: q.SessionID, Detail: fmt.Sprintf("worker 提问 #%d：%s", q.ID, truncateRunes(q.Text, 120))})
+		var err error
+		asked, created, err = askQuestion(ctx, tx, q, messages, now)
+		return err
 	})
 	return asked, created, err
+}
+
+func askQuestion(ctx context.Context, tx *sql.Tx, q Question, messages []ChannelMessage, now time.Time) (Question, bool, error) {
+	existing, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM questions WHERE trigger_id=?`, q.TriggerID))
+	if err == nil {
+		return existing, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Question{}, false, err
+	}
+	inserted, err := tx.ExecContext(ctx, `INSERT INTO questions(trigger_id,thread,session_id,text,status,created_at) VALUES(?,?,?,?,?,?)`, q.TriggerID, string(q.Thread), q.SessionID, q.Text, string(QuestionOpen), millis(now))
+	if err != nil {
+		return Question{}, false, err
+	}
+	if q.ID, err = inserted.LastInsertId(); err != nil {
+		return Question{}, false, err
+	}
+	for _, message := range messages {
+		if _, err := postChannel(ctx, tx, message, now); err != nil {
+			return Question{}, false, err
+		}
+	}
+	q.Status, q.CreatedAt = QuestionOpen, now
+	return q, true, appendLedger(ctx, tx, LedgerEntry{At: now, Kind: LedgerReport, Actor: "router", TriggerID: q.TriggerID, Thread: q.Thread, SessionID: q.SessionID, Detail: fmt.Sprintf("worker 提问 #%d：%s", q.ID, truncateRunes(q.Text, 120))})
 }
 
 // AnswerQuestion records the user's answer: open → answered, the answer as
@@ -135,33 +141,44 @@ func (s *Store) AnswerQuestion(ctx context.Context, id int64, answer, actor stri
 	var answered Question
 	var trigger int64
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		q, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM questions WHERE id=?`, id))
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrUnknownRef
-		}
-		if err != nil {
-			return err
-		}
-		if q.Status != QuestionOpen {
-			return fmt.Errorf("question #%d is %s: %w", id, q.Status, ErrNotActionable)
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE questions SET status=?, answer=?, answered_at=? WHERE id=? AND status=?`, string(QuestionAnswered), answer, millis(now), id, string(QuestionOpen)); err != nil {
-			return err
-		}
-		if err := undismiss(ctx, tx, QuestionRef(id)); err != nil {
-			return err
-		}
-		if _, err := postChannel(ctx, tx, ChannelMessage{Role: RoleUser, Text: fmt.Sprintf("回答提问 #%d：%s", id, answer), TriggerID: q.TriggerID}, now); err != nil {
-			return err
-		}
-		if trigger, err = enqueueTrigger(ctx, tx, Trigger{Kind: TriggerAnswer, Thread: q.Thread, Ref: QuestionRef(id), Summary: truncateRunes(answer, MaxChatRunes)}, now); err != nil {
-			return err
-		}
-		q.Status, q.Answer, q.AnsweredAt = QuestionAnswered, answer, &now
-		answered = q
-		return appendLedger(ctx, tx, LedgerEntry{At: now, Kind: LedgerControl, Actor: actor, TriggerID: trigger, Thread: q.Thread, SessionID: q.SessionID, Detail: fmt.Sprintf("回答提问 #%d，交回 thread %s 的 worker", id, q.Thread)})
+		var err error
+		answered, trigger, _, err = answerQuestion(ctx, tx, id, answer, actor, "", now)
+		return err
 	})
 	return answered, trigger, err
+}
+
+// answerQuestion is AnswerQuestion inside the caller's transaction; source
+// tags the answer's channel line with the remote channel it came from. It
+// also returns that channel line.
+func answerQuestion(ctx context.Context, tx *sql.Tx, id int64, answer, actor, source string, now time.Time) (Question, int64, int64, error) {
+	q, err := scanQuestion(tx.QueryRowContext(ctx, `SELECT `+questionColumns+` FROM questions WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Question{}, 0, 0, ErrUnknownRef
+	}
+	if err != nil {
+		return Question{}, 0, 0, err
+	}
+	if q.Status != QuestionOpen {
+		return Question{}, 0, 0, fmt.Errorf("question #%d is %s: %w", id, q.Status, ErrNotActionable)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE questions SET status=?, answer=?, answered_at=? WHERE id=? AND status=?`, string(QuestionAnswered), answer, millis(now), id, string(QuestionOpen)); err != nil {
+		return Question{}, 0, 0, err
+	}
+	if err := undismiss(ctx, tx, QuestionRef(id)); err != nil {
+		return Question{}, 0, 0, err
+	}
+	message, err := postChannel(ctx, tx, ChannelMessage{Role: RoleUser, Text: fmt.Sprintf("回答提问 #%d：%s", id, answer), TriggerID: q.TriggerID, Source: source}, now)
+	if err != nil {
+		return Question{}, 0, 0, err
+	}
+	trigger, err := enqueueTrigger(ctx, tx, Trigger{Kind: TriggerAnswer, Thread: q.Thread, Ref: QuestionRef(id), Summary: truncateRunes(answer, MaxChatRunes)}, now)
+	if err != nil {
+		return Question{}, 0, 0, err
+	}
+	q.Status, q.Answer, q.AnsweredAt = QuestionAnswered, answer, &now
+	err = appendLedger(ctx, tx, LedgerEntry{At: now, Kind: LedgerControl, Actor: actor, TriggerID: trigger, Thread: q.Thread, SessionID: q.SessionID, Detail: fmt.Sprintf("回答提问 #%d，交回 thread %s 的 worker", id, q.Thread)})
+	return q, trigger, message, err
 }
 
 // questionID parses a QuestionRef.

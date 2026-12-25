@@ -60,6 +60,7 @@ type StateView struct {
 	Retrieval     string           `json:"retrieval"`
 	Vectors       *VectorStatus    `json:"vectors,omitempty"`
 	Integration   IntegrationView  `json:"integration"`
+	Remotes       []RemoteStatus   `json:"remotes"`
 	Workers       WorkersView      `json:"workers"`
 	Channel       []ChannelMessage `json:"channel"`
 	Proposals     []Proposal       `json:"proposals"`
@@ -119,12 +120,24 @@ type errorResponse struct {
 // requests must name a loopback host (DNS-rebinding guard), and writes must be
 // same-origin JSON (simple cross-site forms cannot set that content type).
 func (app *App) Handler() http.Handler {
+	mux := app.routes()
+	mux.HandleFunc("GET /{$}", serveIndex)
+	return guard(mux)
+}
+
+// serveIndex serves the page. It holds no owner data: everything it shows
+// comes from the API, so a fleet serves it without a credential.
+func serveIndex(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	_, _ = w.Write(indexHTML)
+}
+
+// routes is the API under /api, without the transport guard: the daemon puts
+// guard in front of it, a fleet its own authentication and jsonOnly.
+func (app *App) routes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
-		_, _ = w.Write(indexHTML)
-	})
 	mux.HandleFunc("GET /api/state", app.handleState)
 	mux.HandleFunc("POST /api/chat", app.handleChat)
 	mux.HandleFunc("POST /api/simulate", app.handleSimulate)
@@ -141,10 +154,11 @@ func (app *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/pause", app.handlePause)
 	mux.HandleFunc("POST /api/routines/{id}/run", app.handleRoutine)
 	mux.HandleFunc("GET /api/memory/search", app.handleMemorySearch)
-	return guard(mux)
+	return mux
 }
 
 func guard(next http.Handler) http.Handler {
+	next = jsonOnly(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -155,6 +169,14 @@ func guard(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusForbidden, errorResponse{"loopback host required"})
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// jsonOnly lets a write through only as same-origin JSON within the body
+// limit: a simple cross-site form cannot set that content type.
+func jsonOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if media != "application/json" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
@@ -187,18 +209,32 @@ func decode[T any](r *http.Request) (T, error) {
 	return value, nil
 }
 
+// handleState answers the page. The tag is read before the state is built,
+// so a change made meanwhile shows up as a newer tag on the next poll.
 func (app *App) handleState(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tag, err := app.stateTag(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{err.Error()})
+		return
+	}
+	tag, answered, err := app.notModified(w, r, tag)
+	if answered {
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{err.Error()})
+		return
+	}
 	now := app.now()
 	view := StateView{Model: app.ModelLabel, Now: now, Presets: Presets, Integration: IntegrationView{
 		Server: app.Connector.Server(), Transport: app.Connector.Transport(),
 		AgentTools: []string{MCPMailList, MCPMailRead, MCPCalendarList, MCPCalendarGet},
 		DaemonOnly: []string{MCPMailPoll + "（poller）", MCPCalendarList + "（scheduler：日程临近）", MCPMailSend + "（outbox）", MCPCalendarRespond + "（outbox）", MCPSimDeliver + " / " + MCPSimAddEvent + "（模拟器）"},
-	}, Workers: WorkersView{Capacity: app.Router.Capacity(), Reserved: app.Router.Reserved()}, Router: app.Router.Stats()}
+	}, Workers: WorkersView{Capacity: app.Router.Capacity(), Reserved: app.Router.Reserved()}, Router: app.Router.Stats(), Remotes: app.Remotes()}
 	if since, paused := app.Store.Paused(); paused {
 		view.Paused = &since
 	}
-	var err error
 	steps := []func() error{
 		func() error { view.Attention, err = app.Attention(ctx); return err },
 		func() error { view.Channel, err = app.Store.Channel(ctx, 200); return err },
@@ -245,6 +281,7 @@ func (app *App) handleState(w http.ResponseWriter, r *http.Request) {
 	if view.Integration.Error == "" {
 		view.Integration.Error = app.Poller.LastError()
 	}
+	w.Header().Set("ETag", tag)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -287,6 +324,7 @@ func (app *App) delivered(w http.ResponseWriter, mail DeliveredMail, err error) 
 		writeJSON(w, http.StatusBadRequest, errorResponse{err.Error()})
 		return
 	}
+	app.worldChanged()
 	app.Poller.Wake()
 	writeJSON(w, http.StatusAccepted, deliveredResponse{mail.ID})
 }
@@ -304,6 +342,7 @@ func (app *App) handleEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorResponse{err.Error()})
 		return
 	}
+	app.worldChanged()
 	app.Scheduler.Wake()
 	writeJSON(w, http.StatusAccepted, bookedResponse{event.ID, event.Start})
 }

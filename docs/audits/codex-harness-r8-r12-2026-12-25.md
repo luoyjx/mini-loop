@@ -101,3 +101,23 @@ five changes and marks the two that are off by default. The
 repair removed a duplicated lane. The image is illustrative. The README Mermaid is
 authoritative, and its generated page was
 [rendered and inspected](codex-harness-r8-r12-2026-12-25/canonical-preview.png).
+
+## After the merge with `ca79a2f`
+
+`main` on the remote had 21 more commits, mostly in `go/assistant`. They were merged, not
+rebased. Only the review note in `README.md` and the generated research index conflicted;
+both notes were kept and the index was generated again. The Python tree is the one that
+was checked above, so the mutation guards and the invariant check were not repeated.
+
+| Gate on the merged tree | Result |
+| --- | --- |
+| `.venv/bin/python -m pytest -q` | 2,512 passed, 28 skipped, in the second run |
+| `verify_scans.py` | passed |
+| `export_go_contracts.py --check` | the same one file differs |
+| `go vet ./...` | passed |
+| `go test -parallel=2 ./...` | 51 packages passed, 2 failed: `reload`, `worktrees` |
+| `go test -race -parallel=2 ./...` | 51 packages passed, 2 failed: the same two, no data race |
+
+The first Python run had one failure, the timing test
+`test_write_cost_does_not_grow_with_the_store`. Twelve repeated measurements each of the
+code before and after this work showed the same cost and no growth with the store.

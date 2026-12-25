@@ -6,7 +6,19 @@
 Python contract. They run a loopback-only demo of a proactive personal agent.
 It has a SQLite trigger queue, a routine scheduler, thread-subscribed worker
 sessions, a proposal outbox that only a human can release, and an append-only
-ledger. The channel is a simulated web page.
+ledger. The main channel is a loopback web page; opt-in remote channels add a
+private chat with the owner's Telegram bot, a DM with the owner's Discord bot, or
+email. The opt-in `fleet` subcommand hosts many owners' assistants in one process
+behind per-tenant tokens and keeps each asleep while it has nothing to do; an
+optional push token lets a mail notification wake one, and with `-advertise`
+several fleet processes serve one data directory. With
+`MINILOOP_FLEET_DATABASE_URL` the fleet keeps its registry and the tenants'
+files in PostgreSQL through `github.com/jackc/pgx/v5`, and a node's directory
+is a cache. The tenants' pages can then be spread over several databases
+(`MINILOOP_FLEET_SHARD_URLS`), and absent owners' tenants moved to a directory
+or an S3-compatible bucket (`-archive-store`), which also keeps the bulk of a
+tenant's file of `-large-file-kb` or more. The page follows changes
+with a long poll, and each worker turn's outcome is committed in one transaction.
 
 Mail and calendar live in a simulated MCP server, the `mock-mcp` subcommand, which
 runs as a child process with its own `world.db`. The daemon reaches it only through
@@ -56,6 +68,15 @@ facts about people (manager, employer, role) come from the contact table, the in
 the calendar and a nightly extraction from the user's chat; a new value closes the
 old one, `memory_search` lists the current facts first and marks memories that
 state a replaced value.
+
+Remote channels (all default off) join the page's chat thread. Telegram uses the
+Bot API's `getUpdates` long poll, Discord reads the bot's DM over REST without a
+gateway, and email reads the assistant's own mailbox over IMAP, read-only, and sends
+with `net/smtp`; no dependency is added. Each checks the owner's account on every
+message, and a mail must also pass DKIM or DMARC for the owner's domain. The
+assistant's lines are copied out in order and held while paused, a reply to a
+question's message answers it, and approvals stay on the page. Tokens and the
+mailbox password come only from the environment.
 
 The demo wires the existing `SessionManager`, `ToolGate`, `memory`, `sqlitestate`,
 `mcp` and `secrets` packages. It is the first non-test importer of `sqlitestate`.

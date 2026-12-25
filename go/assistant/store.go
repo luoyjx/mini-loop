@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -32,6 +33,12 @@ type Store struct {
 	// milliseconds; 0 while running). The data-directory lock makes this
 	// process its only writer.
 	paused atomic.Int64
+	// changes wakes the page's long polls after a write; Version tells them
+	// whether anything changed. See changes.go.
+	changes   changeFeed
+	versionMu sync.Mutex
+	lastTotal int64
+	base      int64
 }
 
 const schema = `
@@ -56,7 +63,11 @@ CREATE TABLE IF NOT EXISTS proposals(
 	receipt TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS channel(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, text TEXT NOT NULL,
-	proposal_id INTEGER, trigger_id INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+	proposal_id INTEGER, trigger_id INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+	source TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS remote_links(
+	source TEXT NOT NULL, external_id TEXT NOT NULL, message_id INTEGER NOT NULL,
+	direction TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(source, external_id));
 CREATE TABLE IF NOT EXISTS ledger(
 	id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL,
 	actor TEXT NOT NULL, trigger_id INTEGER NOT NULL DEFAULT 0, thread TEXT NOT NULL DEFAULT '',
@@ -126,7 +137,9 @@ type addedColumn struct{ table, column, definition string }
 // addedColumns upgrades older data directories: the first demo's proposals
 // table predates the outbox, settled_at (when a proposal was sent or finally
 // failed) arrived with the attention list, and admitted (a candidate the user
-// handed to a worker) with admission grading. The first demo's old mail and
+// handed to a worker) with admission grading, and the channel's source (the
+// remote channel a user line came from) with remote channels. The first
+// demo's old mail and
 // calendar tables are left in place and unused.
 var addedColumns = []addedColumn{
 	{"proposals", "attempts", "INTEGER NOT NULL DEFAULT 0"},
@@ -135,6 +148,7 @@ var addedColumns = []addedColumn{
 	{"proposals", "last_error", "TEXT NOT NULL DEFAULT ''"},
 	{"proposals", "settled_at", "INTEGER NOT NULL DEFAULT 0"},
 	{"triggers", "admitted", "INTEGER NOT NULL DEFAULT 0"},
+	{"channel", "source", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // addColumns adds each missing column in place.
@@ -226,7 +240,11 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	if err := fn(tx); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.changes.signal()
+	return nil
 }
 
 // ---- meta ----
@@ -362,20 +380,41 @@ func (s *Store) ClaimBatch(ctx context.Context, now time.Time, chatOnly bool) ([
 
 func (s *Store) FinishTrigger(ctx context.Context, id int64, status TriggerStatus, decision, session string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE triggers SET status=?, decision=?, session_id=?, updated_at=? WHERE id=?`, string(status), decision, session, millis(now), id)
+	s.changes.signal()
 	return err
 }
 
 func (s *Store) RetryTrigger(ctx context.Context, id int64, notBefore time.Time, decision string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE triggers SET status=?, decision=?, not_before=?, updated_at=? WHERE id=?`, string(TriggerPending), decision, millis(notBefore), millis(now), id)
+	s.changes.signal()
 	return err
 }
 
-// RequeueInterrupted returns triggers a crashed process left running to the
+// RequeueInterrupted returns triggers a stopped process left running to the
 // queue. Their workers may have produced proposals already; proposal dedupe
-// keys make the re-run converge instead of duplicating drafts.
+// keys make the re-run converge instead of duplicating drafts. A trigger that
+// was already claimed maxAttempts times is failed instead: a turn that takes
+// its process down every time it runs must not be run for ever. It reports how
+// many it requeued.
 func (s *Store) RequeueInterrupted(ctx context.Context, now time.Time) (int64, error) {
 	var count int64
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		spent, err := queryTriggers(ctx, tx, `SELECT `+triggerColumns+` FROM triggers WHERE status=? AND attempts>=? ORDER BY id`, string(TriggerRunning), maxAttempts)
+		if err != nil {
+			return err
+		}
+		for _, trigger := range spent {
+			cause := fmt.Sprintf("执行中被中断 %d 次，不再自动重试", trigger.Attempts)
+			if err := settleTrigger(ctx, tx, trigger.ID, TriggerFailed, cause, nil, now); err != nil {
+				return err
+			}
+			if _, err := postChannel(ctx, tx, ChannelMessage{Role: RoleSystem, Text: fmt.Sprintf("触发器 #%d 处理失败：%s", trigger.ID, cause), TriggerID: trigger.ID}, now); err != nil {
+				return err
+			}
+			if err := appendLedger(ctx, tx, LedgerEntry{At: now, Kind: LedgerRecovery, Actor: "daemon", TriggerID: trigger.ID, Thread: trigger.Thread, Detail: cause}); err != nil {
+				return err
+			}
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE triggers SET status=?, decision='进程重启后重新排队', updated_at=? WHERE status=?`, string(TriggerPending), millis(now), string(TriggerRunning))
 		if err != nil {
 			return err
@@ -389,21 +428,25 @@ func (s *Store) RequeueInterrupted(ctx context.Context, now time.Time) (int64, e
 	return count, err
 }
 
-func (s *Store) Triggers(ctx context.Context, limit int) ([]Trigger, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+triggerColumns+` FROM triggers ORDER BY id DESC LIMIT ?`, limit)
+func queryTriggers(ctx context.Context, q queryer, query string, args ...any) ([]Trigger, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := []Trigger{}
+	triggers := []Trigger{}
 	for rows.Next() {
 		trigger, err := scanTrigger(rows)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, trigger)
+		triggers = append(triggers, trigger)
 	}
-	return result, rows.Err()
+	return triggers, rows.Err()
+}
+
+func (s *Store) Triggers(ctx context.Context, limit int) ([]Trigger, error) {
+	return queryTriggers(ctx, s.db, `SELECT `+triggerColumns+` FROM triggers ORDER BY id DESC LIMIT ?`, limit)
 }
 
 // ---- subscriptions ----
@@ -644,7 +687,7 @@ func postChannel(ctx context.Context, q queryer, message ChannelMessage, now tim
 	if message.ProposalID != nil {
 		proposal = sql.NullInt64{Int64: *message.ProposalID, Valid: true}
 	}
-	result, err := q.ExecContext(ctx, `INSERT INTO channel(role,text,proposal_id,trigger_id,created_at) VALUES(?,?,?,?,?)`, string(message.Role), message.Text, proposal, message.TriggerID, millis(now))
+	result, err := q.ExecContext(ctx, `INSERT INTO channel(role,text,proposal_id,trigger_id,created_at,source) VALUES(?,?,?,?,?,?)`, string(message.Role), message.Text, proposal, message.TriggerID, millis(now), message.Source)
 	if err != nil {
 		return 0, err
 	}
@@ -652,6 +695,7 @@ func postChannel(ctx context.Context, q queryer, message ChannelMessage, now tim
 }
 
 func (s *Store) Post(ctx context.Context, message ChannelMessage, now time.Time) (int64, error) {
+	defer s.changes.signal()
 	return postChannel(ctx, s.db, message, now)
 }
 
@@ -673,7 +717,7 @@ func (s *Store) PostAll(ctx context.Context, messages []ChannelMessage, now time
 }
 
 func (s *Store) Channel(ctx context.Context, limit int) ([]ChannelMessage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,role,text,proposal_id,trigger_id,created_at FROM (SELECT * FROM channel ORDER BY id DESC LIMIT ?) ORDER BY id`, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,role,text,proposal_id,trigger_id,created_at,source FROM (SELECT * FROM channel ORDER BY id DESC LIMIT ?) ORDER BY id`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -684,7 +728,7 @@ func (s *Store) Channel(ctx context.Context, limit int) ([]ChannelMessage, error
 		var role string
 		var proposal sql.NullInt64
 		var created int64
-		if err := rows.Scan(&m.ID, &role, &m.Text, &proposal, &m.TriggerID, &created); err != nil {
+		if err := rows.Scan(&m.ID, &role, &m.Text, &proposal, &m.TriggerID, &created, &m.Source); err != nil {
 			return nil, err
 		}
 		m.Role, m.CreatedAt = ChannelRole(role), fromMillis(created)
@@ -714,6 +758,7 @@ func appendLedger(ctx context.Context, q queryer, entry LedgerEntry) error {
 }
 
 func (s *Store) Append(ctx context.Context, entry LedgerEntry) error {
+	defer s.changes.signal()
 	return appendLedger(ctx, s.db, entry)
 }
 
@@ -876,18 +921,42 @@ func (s *Store) IngestMail(ctx context.Context, batch []InboundMail, cursor int6
 	return ingested, err
 }
 
-// ChatFromUser records the user's channel message and enqueues it.
+// ChatFromUser records the user's message typed on the page and enqueues it.
 func (s *Store) ChatFromUser(ctx context.Context, text string, now time.Time) (int64, error) {
 	var id int64
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		message, err := postChannel(ctx, tx, ChannelMessage{Role: RoleUser, Text: text}, now)
-		if err != nil {
-			return err
-		}
-		id, err = enqueueTrigger(ctx, tx, Trigger{Kind: TriggerChat, Thread: ChatThread, Ref: fmt.Sprintf("channel-%d", message), Summary: truncateRunes(text, MaxChatRunes)}, now)
+		var err error
+		_, id, err = chatFromUser(ctx, tx, text, "", now)
 		return err
 	})
 	return id, err
+}
+
+// chatFromUser posts the user's line, tagged with the remote channel it came
+// from ("" for the page), and enqueues it on the chat thread. It returns the
+// channel message and the trigger.
+func chatFromUser(ctx context.Context, q queryer, text, source string, now time.Time) (int64, int64, error) {
+	message, err := postChannel(ctx, q, ChannelMessage{Role: RoleUser, Text: text, Source: source}, now)
+	if err != nil {
+		return 0, 0, err
+	}
+	trigger, err := enqueueTrigger(ctx, q, Trigger{Kind: TriggerChat, Thread: ChatThread, Ref: chatRef(message), Summary: truncateRunes(text, MaxChatRunes)}, now)
+	return message, trigger, err
+}
+
+// chatRef names a chat trigger's channel message.
+func chatRef(message int64) string { return fmt.Sprintf("channel-%d", message) }
+
+// ChatSource is where a chat trigger's message came from: "" for the page,
+// or a remote channel's name.
+func (s *Store) ChatSource(ctx context.Context, ref string) (string, error) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(ref, "channel-"), 10, 64)
+	if err != nil || !strings.HasPrefix(ref, "channel-") {
+		return "", fmt.Errorf("not a chat ref: %q", ref)
+	}
+	var source string
+	err = s.db.QueryRowContext(ctx, `SELECT source FROM channel WHERE id=?`, id).Scan(&source)
+	return source, err
 }
 
 // MaxChatRunes bounds one channel message; the trigger keeps the full text.

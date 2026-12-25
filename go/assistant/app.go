@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/luoyjx/mini-loop/go/agent"
@@ -36,6 +37,12 @@ type Config struct {
 	LeaseTTL      time.Duration
 	// Embedder adds the dense retrieval leg; nil keeps memory search lexical.
 	Embedder Embedder
+	// Remotes are the real messaging channels the owner also talks through
+	// (Telegram, Discord, email); none by default, leaving only the page.
+	Remotes []RemoteChannel
+	// Admission is set by a host that runs many assistants in one process
+	// (see Fleet) to bound the model work this one starts; nil for a daemon.
+	Admission Admission
 }
 
 type App struct {
@@ -49,15 +56,24 @@ type App struct {
 	Manager   *agent.SessionManager
 	// Memory is the owner's memory, shared with the workers' remember tool;
 	// Search ranks it for memory_search, the per-turn prefetch and the page.
-	Memory     *memory.ScopedStore
-	Search     *MemorySearch
-	Health     *Health
+	Memory *memory.ScopedStore
+	Search *MemorySearch
+	Health *Health
+	// Bridges connect the remote channels, one per channel.
+	Bridges    []*Bridge
 	ModelLabel string
 
 	now     clock
 	states  *sqlitestate.Store
 	release func() error
 	wg      sync.WaitGroup
+	// epoch, world and halt serve the page's long poll (changes.go): epoch
+	// tells this process's tags from an earlier one's, world counts
+	// simulator writes the store does not see, and halt closes when the
+	// loops stop so held polls return.
+	epoch string
+	world atomic.Int64
+	halt  chan struct{}
 }
 
 // lockFile is the data directory's single-daemon lock.
@@ -107,6 +123,13 @@ func NewApp(ctx context.Context, config Config) (app *App, err error) {
 		return nil, fmt.Errorf("open agent state: %w", err)
 	}
 	closers = append(closers, states.Close)
+	// The directory's lock makes this process the only one on agent.db, so
+	// a lease found there belongs to a process that stopped without
+	// releasing it. Waiting for it to expire would fail the first run of
+	// every turn that process left unfinished.
+	if _, err = states.ClearLeases(ctx); err != nil {
+		return nil, fmt.Errorf("clear stale session leases: %w", err)
+	}
 	memories, err := memory.NewStore(ctx, filepath.Join(config.DataDir, "memory"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("open memory: %w", err)
@@ -121,7 +144,7 @@ func NewApp(ctx context.Context, config Config) (app *App, err error) {
 	if err = refreshProfile(ctx, store, owned, now()); err != nil {
 		return nil, fmt.Errorf("profile: %w", err)
 	}
-	router := NewRouter(RouterConfig{Store: store, Connector: config.Connector, Rules: DefaultRules(), Now: now, Log: config.Log, Workers: config.Workers, TurnLimit: config.TurnLimit})
+	router := NewRouter(RouterConfig{Store: store, Connector: config.Connector, Rules: DefaultRules(), Now: now, Log: config.Log, Workers: config.Workers, TurnLimit: config.TurnLimit, Admission: config.Admission})
 	router.triage = &Triage{provider: observeProvider(config.Provider), model: config.Model}
 	router.consolidator = NewConsolidator(store, config.Connector, owned, now)
 	router.consolidator.aliaser = &Aliaser{provider: observeProvider(config.Provider), model: config.Model}
@@ -175,16 +198,26 @@ func NewApp(ctx context.Context, config Config) (app *App, err error) {
 	outbox.health = health
 	poller := NewPoller(store, config.Connector, router, now, config.PollInterval, config.Log)
 	poller.health = health
+	bridges := []*Bridge{}
+	seen := map[string]bool{}
+	for _, remote := range config.Remotes {
+		if seen[remote.Name()] {
+			return nil, errors.Join(fmt.Errorf("remote channel %s configured twice", remote.Name()), manager.Stop(ctx))
+		}
+		seen[remote.Name()] = true
+		bridges = append(bridges, NewBridge(remote, store, router.Wake, health, now, config.Log))
+	}
 	return &App{
 		Store: store, Connector: config.Connector, Router: router, Scheduler: scheduler,
 		Poller: poller, Outbox: outbox, Preparer: preparer, Manager: manager, Memory: owned, Search: search, Health: health,
-		ModelLabel: label, now: now, states: states, release: release,
+		Bridges: bridges, ModelLabel: label, now: now, states: states, release: release,
+		epoch: randomHex(4), halt: make(chan struct{}),
 	}, nil
 }
 
 // Start runs the dispatcher, scheduler (routines, task checks, event
-// reminders, watchdog), mail poller, outbox and preparation runner until ctx
-// ends.
+// reminders, watchdog), mail poller, outbox, preparation runner and each
+// remote channel's receive and delivery loops until ctx ends.
 // The first poll runs before Start returns, so a first-time daemon pins its
 // mail cursor to the service's head before anything else can deliver.
 func (app *App) Start(ctx context.Context) {
@@ -193,6 +226,10 @@ func (app *App) Start(ctx context.Context) {
 	if app.Search.vectors != nil {
 		loops = append(loops, app.warmVectors)
 	}
+	for _, bridge := range app.Bridges {
+		loops = append(loops, bridge.ReceiveLoop, bridge.DeliverLoop)
+	}
+	loops = append(loops, func(ctx context.Context) { <-ctx.Done(); close(app.halt) })
 	app.wg.Add(len(loops))
 	for _, loop := range loops {
 		go func() { defer app.wg.Done(); loop(ctx) }()
@@ -235,7 +272,19 @@ func (app *App) SetPaused(ctx context.Context, paused bool) (bool, error) {
 	app.Outbox.Wake()
 	app.Scheduler.Wake()
 	app.Preparer.Wake()
+	for _, bridge := range app.Bridges {
+		bridge.Wake()
+	}
 	return true, nil
+}
+
+// Remotes is the page's view of the remote channels.
+func (app *App) Remotes() []RemoteStatus {
+	statuses := make([]RemoteStatus, 0, len(app.Bridges))
+	for _, bridge := range app.Bridges {
+		statuses = append(statuses, bridge.Status())
+	}
+	return statuses
 }
 
 // Attention is everything that waits for the user: the store's items, then

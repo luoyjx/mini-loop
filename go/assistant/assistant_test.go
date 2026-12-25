@@ -50,13 +50,14 @@ func startAppWith(t *testing.T, dir string, clock *fixedClock, wrap func(mcpCall
 }
 
 // appOptions overrides the test daemon's MCP caller, model, worker count,
-// embedder or, when clock is nil, its time source.
+// embedder, remote channels or, when clock is nil, its time source.
 type appOptions struct {
 	wrap     func(mcpCaller) mcpCaller
 	provider agent.Provider
 	workers  int
 	now      func() time.Time
 	embedder Embedder
+	remotes  []RemoteChannel
 }
 
 func launchApp(t *testing.T, dir string, clock *fixedClock, options appOptions) (*App, func()) {
@@ -87,7 +88,7 @@ func launchApp(t *testing.T, dir string, clock *fixedClock, options appOptions) 
 	if wrap != nil {
 		caller = wrap(caller)
 	}
-	app, err := NewApp(ctx, Config{DataDir: dir, Connector: NewConnector(caller, "in-process"), Provider: provider, Model: ScriptedModelID, Now: now, Workers: workers, SchedulerTick: time.Hour, PollInterval: time.Hour, LeaseTTL: 2 * time.Second, Embedder: options.embedder})
+	app, err := NewApp(ctx, Config{DataDir: dir, Connector: NewConnector(caller, "in-process"), Provider: provider, Model: ScriptedModelID, Now: now, Workers: workers, SchedulerTick: time.Hour, PollInterval: time.Hour, LeaseTTL: 2 * time.Second, Embedder: options.embedder, Remotes: options.remotes})
 	if err != nil {
 		t.Fatal(errors.Join(err, world.Close()))
 	}
@@ -443,6 +444,64 @@ func TestInterruptedTriggersRequeueAndProposalsDedupe(t *testing.T) {
 	}
 }
 
+// A turn that stops its process every time it runs is given up after
+// maxAttempts claims, and the user is told; other interrupted triggers are
+// requeued as before.
+func TestATriggerInterruptedTooOftenIsFailed(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, t.TempDir()+"/assistant.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := newClock().Now()
+	poison, err := store.ChatFromUser(ctx, "这一条每次都让进程崩溃", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		batch, err := store.ClaimBatch(ctx, now, false)
+		if err != nil || len(batch) != 1 || batch[0].ID != poison || batch[0].Attempts != attempt {
+			t.Fatalf("claim %d: %+v %v", attempt, batch, err)
+		}
+		if attempt == maxAttempts {
+			break
+		}
+		if count, err := store.RequeueInterrupted(ctx, now); err != nil || count != 1 {
+			t.Fatalf("interruption %d requeues it: %d %v", attempt, count, err)
+		}
+	}
+	mails, _, err := presetMail(PresetManager, 7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.IngestMail(ctx, []InboundMail{{Seq: 7, Mail: mails[0]}}, 7, now); err != nil {
+		t.Fatal(err)
+	}
+	innocent, err := store.ClaimBatch(ctx, now, false)
+	if err != nil || len(innocent) != 1 {
+		t.Fatal(innocent, err)
+	}
+	if count, err := store.RequeueInterrupted(ctx, now); err != nil || count != 1 {
+		t.Fatalf("only the other trigger is requeued: %d %v", count, err)
+	}
+	triggers, _ := store.Triggers(ctx, 10)
+	if got := triggerByID(t, triggers, poison); got.Status != TriggerFailed || !strings.Contains(got.Decision, "不再自动重试") {
+		t.Fatalf("the trigger is failed: %+v", got)
+	}
+	if got := triggerByID(t, triggers, innocent[0].ID); got.Status != TriggerPending {
+		t.Fatalf("the other trigger waits to run again: %+v", got)
+	}
+	channel, _ := store.Channel(ctx, 10)
+	told := false
+	for _, message := range channel {
+		told = told || (message.Role == RoleSystem && message.TriggerID == poison && strings.Contains(message.Text, "处理失败"))
+	}
+	if !told {
+		t.Fatalf("the user is told: %+v", channel)
+	}
+}
+
 func TestHandlerRefusesForeignHostsAndFormPosts(t *testing.T) {
 	clock := newClock()
 	app, _ := startApp(t, t.TempDir(), clock)
@@ -469,5 +528,34 @@ func TestHandlerRefusesForeignHostsAndFormPosts(t *testing.T) {
 		if recorder.Code != c.want {
 			t.Errorf("%s: status %d, want %d (%s)", c.name, recorder.Code, c.want, recorder.Body.String())
 		}
+	}
+}
+
+// A routine slot that passed before the assistant was installed was not
+// missed: a new install in the evening runs no morning brief or nightly
+// consolidation until their next slots.
+func TestFreshInstallSkipsSlotsThatPassedBeforeIt(t *testing.T) {
+	clock := newClock()
+	clock.Set(time.Date(2026, 11, 2, 23, 47, 0, 0, time.Local))
+	dir := t.TempDir()
+	app, stop := startApp(t, dir, clock)
+	ctx := context.Background()
+	if fired := app.Scheduler.Due(ctx); fired != 0 {
+		t.Fatalf("slots before the install are not caught up, fired %d", fired)
+	}
+	if triggers := settle(t, app.Store); len(triggers) != 0 {
+		t.Fatalf("no routine ran: %+v", triggers)
+	}
+	standby, err := app.Standby(ctx, 24*time.Hour)
+	if err != nil || !standby.Timer.Equal(time.Date(2026, 11, 3, 7, 0, 0, 0, time.Local)) {
+		t.Fatalf("the next timer is tomorrow's brief: %+v %v", standby, err)
+	}
+	stop()
+	clock.Set(time.Date(2026, 11, 3, 7, 5, 0, 0, time.Local))
+	app, _ = startApp(t, dir, clock)
+	app.Scheduler.Due(ctx)
+	triggers := settle(t, app.Store)
+	if len(triggers) != 1 || triggers[0].Kind != TriggerRoutine || strings.Contains(triggers[0].Summary, "补跑") {
+		t.Fatalf("the next day's brief runs on time: %+v", triggers)
 	}
 }

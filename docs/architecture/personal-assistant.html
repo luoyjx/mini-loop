@@ -4498,11 +4498,11 @@
         <div class="pulse-dot"></div>
         <h1>mini-loop · Go Personal Assistant</h1>
       </div>
-      <p class="subtitle">消息入口、路由、Worker、工具、连接器与后台作业</p>
+      <p class="subtitle">消息入口、远程信道、多租户 fleet（可多节点；状态可存进 PostgreSQL，可分片，冷租户和大文件进归档存储）与推送唤醒、路由、Worker、工具、连接器与后台作业</p>
     </div>
 
     <script id="archify-guided-views-data" type="application/json">[]</script>
-    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"https://github.com/luoyjx/mini-loop","revision":"16ee882d9761d9b2c81e17214821da97e6e443b8","shortRevision":"16ee882"},"referenceCount":15,"nodes":{"channel":[{"path":"go/assistant/server.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/server.go"}],"store":[{"path":"go/assistant/store.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/store.go"}],"router":[{"path":"go/assistant/router.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/router.go"},{"path":"go/assistant/triage.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/triage.go"}],"workers":[{"path":"go/assistant/tasks.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/tasks.go"}],"tools":[{"path":"go/assistant/tools.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/tools.go"}],"connector":[{"path":"go/assistant/connector.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/connector.go"}],"mock":[{"path":"go/assistant/mockmcp.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/mockmcp.go"}],"model":[{"path":"go/assistant/model.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/model.go"}],"retrieval":[{"path":"go/assistant/retrieval.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/retrieval.go"},{"path":"go/assistant/facts.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/facts.go"}],"poller":[{"path":"go/assistant/poller.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/poller.go"}],"scheduler":[{"path":"go/assistant/jobs.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/jobs.go"},{"path":"go/assistant/routines.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/routines.go"}],"outbox":[{"path":"go/assistant/outbox.go","href":"https://github.com/luoyjx/mini-loop/blob/16ee882d9761d9b2c81e17214821da97e6e443b8/go/assistant/outbox.go"}]}}</script>
+    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"https://github.com/luoyjx/mini-loop","revision":"22b59f5cc513a174c0828cd5548da7fc0ac60f98","shortRevision":"22b59f5"},"referenceCount":29,"nodes":{"channel":[{"path":"go/assistant/server.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/server.go"},{"path":"go/assistant/changes.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/changes.go"}],"remoteSvc":[{"path":"go/assistant/telegram.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/telegram.go"},{"path":"go/assistant/discord.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/discord.go"},{"path":"go/assistant/imap.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/imap.go"}],"remote":[{"path":"go/assistant/remote.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/remote.go"},{"path":"go/assistant/email.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/email.go"}],"store":[{"path":"go/assistant/store.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/store.go"}],"router":[{"path":"go/assistant/router.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/router.go"},{"path":"go/assistant/triage.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/triage.go"},{"path":"go/assistant/settle.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/settle.go"}],"workers":[{"path":"go/assistant/tasks.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/tasks.go"}],"tools":[{"path":"go/assistant/tools.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/tools.go"}],"connector":[{"path":"go/assistant/connector.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/connector.go"}],"mock":[{"path":"go/assistant/mockmcp.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/mockmcp.go"}],"model":[{"path":"go/assistant/model.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/model.go"}],"retrieval":[{"path":"go/assistant/retrieval.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/retrieval.go"},{"path":"go/assistant/facts.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/facts.go"}],"poller":[{"path":"go/assistant/poller.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/poller.go"}],"scheduler":[{"path":"go/assistant/jobs.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/jobs.go"},{"path":"go/assistant/routines.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/routines.go"}],"fleet":[{"path":"go/assistant/fleet.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet.go"},{"path":"go/assistant/fleet_cluster.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet_cluster.go"},{"path":"go/assistant/fleet_budget.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet_budget.go"}],"vault":[{"path":"go/assistant/fleet_vault.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet_vault.go"},{"path":"go/assistant/fleet_shards.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet_shards.go"},{"path":"go/assistant/fleet_cold.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet_cold.go"}],"push":[{"path":"go/assistant/fleet_http.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/fleet_http.go"}],"outbox":[{"path":"go/assistant/outbox.go","href":"https://github.com/luoyjx/mini-loop/blob/22b59f5cc513a174c0828cd5548da7fc0ac60f98/go/assistant/outbox.go"}]}}</script>
     <div class="guided-views no-print" id="guided-views" hidden aria-label="Guided diagram views">
       <button id="guided-view-prev" type="button" aria-label="Previous guided view" title="Previous guided view ([)">&#8592;</button>
       <div class="guided-view-copy">
@@ -4546,7 +4546,7 @@
     <div class="diagram-container" data-detail-level="read">
       <svg viewBox="0 0 1600 760" role="img" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="blueprint" data-quality-profile="showcase">
         <title id="archify-diagram-title">mini-loop · Go Personal Assistant</title>
-        <desc id="archify-diagram-description">消息入口、路由、Worker、工具、连接器与后台作业</desc>
+        <desc id="archify-diagram-description">消息入口、远程信道、多租户 fleet（可多节点；状态可存进 PostgreSQL，可分片，冷租户和大文件进归档存储）与推送唤醒、路由、Worker、工具、连接器与后台作业</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -4574,21 +4574,27 @@
 
         <!-- Connection paths (before components for correct z-order) -->
         <path data-edge-from="channel" data-edge-to="store" data-edge-key="0" data-edge-id="ingest" data-composition-points="200,334;250,334" d="M 200 334 L 250 334" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="store" data-edge-to="router" data-edge-key="1" data-edge-id="route" data-composition-points="420,327;444,327;444,350;460,350;460,334;484,334" d="M 420 327 L 436 327 Q 444 327 444 335 L 444 342 Q 444 350 452 350 L 452 350 Q 460 350 460 342 L 460 342 Q 460 334 468 334 L 484 334" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="router" data-edge-to="workers" data-edge-key="2" data-edge-id="dispatch" data-composition-points="654,334;700,334" d="M 654 334 L 700 334" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="workers" data-edge-to="tools" data-edge-key="3" data-edge-id="act" data-composition-points="870,334;910,334" d="M 870 334 L 910 334" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="tools" data-edge-to="connector" data-edge-key="4" data-edge-id="connect" data-composition-points="1080,334;1130,334" d="M 1080 334 L 1130 334" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="connector" data-edge-to="mock" data-edge-key="5" data-edge-id="accept" data-composition-points="1300,334;1350,334" d="M 1300 334 L 1350 334" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="workers" data-edge-to="model" data-edge-key="6" data-edge-id="reason" data-composition-points="785,300;785,148" d="M 785 300 L 785 148" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="retrieval" data-edge-to="model" data-edge-key="7" data-edge-id="recall" data-composition-points="910,114;870,114" d="M 910 114 L 870 114" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="poller" data-edge-to="connector" data-edge-key="8" data-edge-id="poll" data-composition-points="1215,148;1215,300" d="M 1215 148 L 1215 300" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="scheduler" data-edge-to="store" data-edge-key="9" data-edge-id="schedule" data-composition-points="335,520;335,368" d="M 335 520 L 335 368" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="store" data-edge-to="outbox" data-edge-key="10" data-edge-id="enqueue" data-composition-points="420,341;452,341;452,554;484,554" d="M 420 341 L 444 341 Q 452 341 452 349 L 452 546 Q 452 554 460 554 L 484 554" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="outbox" data-edge-to="connector" data-edge-key="11" data-edge-id="deliver" data-composition-points="569,588;569,650;1215,650;1215,368" d="M 569 588 L 569 642 Q 569 650 577 650 L 1207 650 Q 1215 650 1215 642 L 1215 368" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="remote" data-edge-to="store" data-edge-label="chat in / lines out" data-edge-key="1" data-edge-id="remoteChat" data-composition-points="335,148;335,300" d="M 335 148 L 335 300" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="remote" data-edge-to="remoteSvc" data-edge-key="2" data-edge-id="remoteCall" data-composition-points="250,114;200,114" d="M 250 114 L 200 114" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="store" data-edge-to="router" data-edge-key="3" data-edge-id="route" data-composition-points="420,334;484,334" d="M 420 334 L 484 334" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="router" data-edge-to="workers" data-edge-key="4" data-edge-id="dispatch" data-composition-points="654,334;700,334" d="M 654 334 L 700 334" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="workers" data-edge-to="tools" data-edge-key="5" data-edge-id="act" data-composition-points="870,334;910,334" d="M 870 334 L 910 334" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="tools" data-edge-to="connector" data-edge-key="6" data-edge-id="connect" data-composition-points="1080,334;1130,334" d="M 1080 334 L 1130 334" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="connector" data-edge-to="mock" data-edge-key="7" data-edge-id="accept" data-composition-points="1300,334;1350,334" d="M 1300 334 L 1350 334" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="workers" data-edge-to="model" data-edge-key="8" data-edge-id="reason" data-composition-points="785,300;785,148" d="M 785 300 L 785 148" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="retrieval" data-edge-to="model" data-edge-key="9" data-edge-id="recall" data-composition-points="910,114;870,114" d="M 910 114 L 870 114" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="poller" data-edge-to="connector" data-edge-key="10" data-edge-id="poll" data-composition-points="1215,148;1215,300" d="M 1215 148 L 1215 300" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="scheduler" data-edge-to="store" data-edge-key="11" data-edge-id="schedule" data-composition-points="335,520;335,368" d="M 335 520 L 335 368" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="store" data-edge-to="outbox" data-edge-key="12" data-edge-id="enqueue" data-composition-points="420,348;452,348;452,554;484,554" d="M 420 348 L 444 348 Q 452 348 452 356 L 452 546 Q 452 554 460 554 L 484 554" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="router" data-edge-to="fleet" data-edge-label="turn slot / quota" data-edge-key="13" data-edge-id="fleetGate" data-composition-points="569,300;569,148" d="M 569 300 L 569 148" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="fleet" data-edge-to="store" data-edge-label="open / Standby / sleep" data-edge-key="14" data-edge-id="fleetSleep" data-composition-points="484,114;452,114;452,320;420,320" d="M 484 114 L 460 114 Q 452 114 452 122 L 452 312 Q 452 320 444 320 L 420 320" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="fleet" data-edge-to="vault" data-edge-label="checkpoints · tiers" data-edge-key="15" data-edge-id="fleetVault" data-composition-points="484,114;452,114;452,56;14,56;14,554;30,554" d="M 484 114 L 460 114 Q 452 114 452 106 L 452 64 Q 452 56 444 56 L 22 56 Q 14 56 14 64 L 14 546 Q 14 554 22 554 L 30 554" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="push" data-edge-to="fleet" data-edge-label="POST /push · wake hint" data-edge-key="16" data-edge-id="pushWake" data-composition-points="1435,80;1435,40;569,40;569,80" d="M 1435 80 L 1435 48 Q 1435 40 1427 40 L 577 40 Q 569 40 569 48 L 569 80" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="outbox" data-edge-to="connector" data-edge-key="17" data-edge-id="deliver" data-composition-points="569,588;569,650;1215,650;1215,368" d="M 569 588 L 569 642 Q 569 650 577 650 L 1207 650 Q 1215 650 1215 642 L 1215 368" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
         <!-- Components -->
-        <g id="node-channel" data-node-id="channel" data-node-label="Channel / Web" tabindex="0" role="button" aria-label="Focus Channel / Web, incoming messages, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="incoming messages" data-node-context="Architecture component">
-          <title>Channel / Web · incoming messages · Architecture component</title>
+        <g id="node-channel" data-node-id="channel" data-node-label="Channel / Web" tabindex="0" role="button" aria-label="Focus Channel / Web, long poll · tenant token, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="long poll · tenant token" data-node-context="Architecture component">
+          <title>Channel / Web · long poll · tenant token · Architecture component</title>
           <rect x="30" y="300" width="170" height="68" rx="6" class="c-mask"/>
           <rect x="30" y="300" width="170" height="68" rx="6" class="c-external" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(36 306) scale(0.6875)">
@@ -4596,7 +4602,30 @@
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
           <text data-detail-anchor x="115" y="332" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Channel / Web</text>
-        <text data-detail="context" x="115" y="348" class="t-muted" font-size="9" text-anchor="middle">incoming messages</text>
+        <text data-detail="context" x="115" y="348" class="t-muted" font-size="9" text-anchor="middle">long poll · tenant token</text>
+        </g>
+
+        <g id="node-remoteSvc" data-node-id="remoteSvc" data-node-label="Remote Services" tabindex="0" role="button" aria-label="Focus Remote Services, Bot API · REST · IMAP/SMTP, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="Bot API · REST · IMAP/SMTP" data-node-context="Architecture component">
+          <title>Remote Services · Bot API · REST · IMAP/SMTP · Architecture component</title>
+          <rect x="30" y="80" width="170" height="68" rx="6" class="c-mask"/>
+          <rect x="30" y="80" width="170" height="68" rx="6" class="c-external" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(36 86) scale(0.6875)">
+            <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
+            <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
+          </g>
+          <text data-detail-anchor x="115" y="112" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Remote Services</text>
+        <text data-detail="context" x="115" y="128" class="t-muted" font-size="9" text-anchor="middle">Bot API · REST · IMAP/SMTP</text>
+        </g>
+
+        <g id="node-remote" data-node-id="remote" data-node-label="Remote Channels" tabindex="0" role="button" aria-label="Focus Remote Channels, Telegram · Discord · email, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Telegram · Discord · email" data-node-context="Architecture component">
+          <title>Remote Channels · Telegram · Discord · email · Architecture component</title>
+          <rect x="250" y="80" width="170" height="68" rx="6" class="c-mask"/>
+          <rect x="250" y="80" width="170" height="68" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(256 86) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="335" y="112" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Remote Channels</text>
+        <text data-detail="context" x="335" y="128" class="t-muted" font-size="9" text-anchor="middle">Telegram · Discord · email</text>
         </g>
 
         <g id="node-store" data-node-id="store" data-node-label="Assistant Store" tabindex="0" role="button" aria-label="Focus Assistant Store, tasks + messages + facts, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="tasks + messages + facts" data-node-context="Architecture component">
@@ -4611,8 +4640,8 @@
         <text data-detail="context" x="335" y="348" class="t-muted" font-size="9" text-anchor="middle">tasks + messages + facts</text>
         </g>
 
-        <g id="node-router" data-node-id="router" data-node-label="Router / Triage" tabindex="0" role="button" aria-label="Focus Router / Triage, intent + admission, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="intent + admission" data-node-context="Architecture component">
-          <title>Router / Triage · intent + admission · Architecture component</title>
+        <g id="node-router" data-node-id="router" data-node-label="Router / Triage" tabindex="0" role="button" aria-label="Focus Router / Triage, admission · one-tx settle, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="admission · one-tx settle" data-node-context="Architecture component">
+          <title>Router / Triage · admission · one-tx settle · Architecture component</title>
           <rect x="484" y="300" width="170" height="68" rx="6" class="c-mask"/>
           <rect x="484" y="300" width="170" height="68" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(490 306) scale(0.6875)">
@@ -4622,7 +4651,7 @@
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-detail-anchor x="569" y="332" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Router / Triage</text>
-        <text data-detail="context" x="569" y="348" class="t-muted" font-size="9" text-anchor="middle">intent + admission</text>
+        <text data-detail="context" x="569" y="348" class="t-muted" font-size="9" text-anchor="middle">admission · one-tx settle</text>
         </g>
 
         <g id="node-workers" data-node-id="workers" data-node-label="Assistant Workers" tabindex="0" role="button" aria-label="Focus Assistant Workers, task execution, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="task execution" data-node-context="Architecture component">
@@ -4716,6 +4745,42 @@
         <text data-detail="context" x="335" y="568" class="t-muted" font-size="9" text-anchor="middle">jobs + routines</text>
         </g>
 
+        <g id="node-fleet" data-node-id="fleet" data-node-label="Fleet Host" tabindex="0" role="button" aria-label="Focus Fleet Host, sleep · push · opt-in nodes, Architecture component" aria-pressed="false" data-node-kind="security" data-node-sublabel="sleep · push · opt-in nodes" data-node-context="Architecture component">
+          <title>Fleet Host · sleep · push · opt-in nodes · Architecture component</title>
+          <rect x="484" y="80" width="170" height="68" rx="6" class="c-mask"/>
+          <rect x="484" y="80" width="170" height="68" rx="6" class="c-security" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(490 86) scale(0.6875)">
+            <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
+            <path d="m5.8 8 1.5 1.5 3-3"/>
+          </g>
+          <text data-detail-anchor x="569" y="112" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Fleet Host</text>
+        <text data-detail="context" x="569" y="128" class="t-muted" font-size="9" text-anchor="middle">sleep · push · opt-in nodes</text>
+        </g>
+
+        <g id="node-vault" data-node-id="vault" data-node-label="Fleet Storage" tabindex="0" role="button" aria-label="Focus Fleet Storage, opt-in · shards + archive, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="opt-in · shards + archive" data-node-context="Architecture component">
+          <title>Fleet Storage · opt-in · shards + archive · Architecture component</title>
+          <rect x="30" y="520" width="170" height="68" rx="6" class="c-mask"/>
+          <rect x="30" y="520" width="170" height="68" rx="6" class="c-database" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(36 526) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-detail-anchor x="115" y="552" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Fleet Storage</text>
+        <text data-detail="context" x="115" y="568" class="t-muted" font-size="9" text-anchor="middle">opt-in · shards + archive</text>
+        </g>
+
+        <g id="node-push" data-node-id="push" data-node-label="Push Relay" tabindex="0" role="button" aria-label="Focus Push Relay, wake hint · no content, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="wake hint · no content" data-node-context="Architecture component">
+          <title>Push Relay · wake hint · no content · Architecture component</title>
+          <rect x="1350" y="80" width="170" height="68" rx="6" class="c-mask"/>
+          <rect x="1350" y="80" width="170" height="68" rx="6" class="c-external" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1356 86) scale(0.6875)">
+            <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
+            <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
+          </g>
+          <text data-detail-anchor x="1435" y="112" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Push Relay</text>
+        <text data-detail="context" x="1435" y="128" class="t-muted" font-size="9" text-anchor="middle">wake hint · no content</text>
+        </g>
+
         <g id="node-outbox" data-node-id="outbox" data-node-label="Outbox" tabindex="0" role="button" aria-label="Focus Outbox, durable delivery, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="durable delivery" data-node-context="Architecture component">
           <title>Outbox · durable delivery · Architecture component</title>
           <rect x="484" y="520" width="170" height="68" rx="6" class="c-mask"/>
@@ -4730,6 +4795,10 @@
 
         <!-- Connection labels -->
 
+        <g data-detail="context" data-edge-from="remote" data-edge-to="store" data-edge-label="chat in / lines out" data-edge-key="1" data-edge-id="remoteChat">
+          <rect x="284.4" y="226" width="101.2" height="14" rx="3" class="c-mask"/>
+          <text x="335" y="236" class="t-backend" font-size="8" text-anchor="middle">chat in / lines out</text>
+        </g>
 
 
 
@@ -4740,6 +4809,23 @@
 
 
 
+
+        <g data-detail="context" data-edge-from="router" data-edge-to="fleet" data-edge-label="turn slot / quota" data-edge-key="13" data-edge-id="fleetGate">
+          <rect x="523.2" y="280" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="569" y="290" class="t-messagebus" font-size="8" text-anchor="middle">turn slot / quota</text>
+        </g>
+        <g data-detail="context" data-edge-from="fleet" data-edge-to="store" data-edge-label="open / Standby / sleep" data-edge-key="14" data-edge-id="fleetSleep">
+          <rect x="394.2" y="197" width="115.6" height="14" rx="3" class="c-mask"/>
+          <text x="452" y="207" class="t-security" font-size="8" text-anchor="middle">open / Standby / sleep</text>
+        </g>
+        <g data-detail="context" data-edge-from="fleet" data-edge-to="vault" data-edge-label="checkpoints · tiers" data-edge-key="15" data-edge-id="fleetVault">
+          <rect x="179.4" y="46" width="101.2" height="14" rx="3" class="c-mask"/>
+          <text x="230" y="56" class="t-messagebus" font-size="8" text-anchor="middle">checkpoints · tiers</text>
+        </g>
+        <g data-detail="context" data-edge-from="push" data-edge-to="fleet" data-edge-label="POST /push · wake hint" data-edge-key="16" data-edge-id="pushWake">
+          <rect x="942.2" y="30" width="115.6" height="14" rx="3" class="c-mask"/>
+          <text x="1000" y="40" class="t-messagebus" font-size="8" text-anchor="middle">POST /push · wake hint</text>
+        </g>
 
 
         <!-- Legend -->
@@ -4749,17 +4835,17 @@
             <rect x="40" y="736" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
             <text x="60" y="744" class="t-muted" font-size="8">External</text>
           </g>
+          <g data-legend-kind="backend">
+            <rect x="144" y="736" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
+            <text x="164" y="744" class="t-muted" font-size="8">Backend</text>
+          </g>
           <g data-legend-kind="database">
-            <rect x="144" y="736" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
-            <text x="164" y="744" class="t-muted" font-size="8">Database</text>
+            <rect x="243" y="736" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
+            <text x="263" y="744" class="t-muted" font-size="8">Database</text>
           </g>
           <g data-legend-kind="frontend">
-            <rect x="248" y="736" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
-            <text x="268" y="744" class="t-muted" font-size="8">Frontend</text>
-          </g>
-          <g data-legend-kind="backend">
-            <rect x="352" y="736" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
-            <text x="372" y="744" class="t-muted" font-size="8">Backend</text>
+            <rect x="347" y="736" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
+            <text x="367" y="744" class="t-muted" font-size="8">Frontend</text>
           </g>
           <g data-legend-kind="security">
             <rect x="451" y="736" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>

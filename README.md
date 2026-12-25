@@ -274,7 +274,7 @@ separate:
 
 ## Architecture
 
-Architecture review: **2026-12-25**, baseline `531106a`.
+Architecture review: **2026-12-25**, baseline `531106a`, merged with `ca79a2f`.
 This iteration ports five behaviours from a source review of the Codex harness to
 Python and Go: compaction keeps the user's own messages, every subagent start gets
 one terminal event while its process lives, a resumed event stream reports its holes,
@@ -287,7 +287,14 @@ gates that were run, and the [iteration illustration](docs/audits/codex-harness-
 marks where the changes sit. The [Rust port design](docs/RUST_PORT_DESIGN.md) is a
 proposal; the repository contains no Rust code.
 
-The previous review, the [Grok Bot architecture comparison](docs/GROK_BOT_ARCHITECTURE_REVIEW.md)
+The previous architecture review: **2026-11-21**, baseline `1d55b3c` plus D16 of the opt-in Go
+personal assistant: with an archive store, a tenant's file of `-large-file-kb`
+(1 MiB) or more keeps its bulk as one object in the store, and its shard keeps
+only the pages that differ from it. Tiering is by file, not by row: a row is
+already bounded by the input limits (see the Go personal-assistant baseline
+below). No dependency was added.
+
+The review of 2026-11-12, the [Grok Bot architecture comparison](docs/GROK_BOT_ARCHITECTURE_REVIEW.md),
 records eight scoped runtime/harness improvements, including compaction retention,
 durable approval semantics, execution environments and provider contracts. This
 is a documentation-only review: topology, authority, persistence and defaults
@@ -1243,59 +1250,255 @@ The optional `decision` tool evaluates explicit state through a configured
 provider; its typed result returns through
 the existing permission, tool-result, and event boundaries.
 
-Current architecture review baseline: **2026-11-02**, `4a6b87e` plus the
-time-bounded-facts iteration of the opt-in Go personal-assistant demo (D9, the
-third of three retrieval steps). `go/assistant` and `go/cmd/miniloop-assistant`
-remain a Go addition with no Python counterpart. `cmd/miniloop`, the Python runtime
-and both Deep Agents lanes keep their defaults. The `go/memory` and `go/agent`
-packages are unchanged; no dependency was added.
+Current architecture review baseline: **2026-11-21**, `1d55b3c` plus D16 of the
+opt-in Go personal-assistant demo. It tiers a tenant's data by size as D15
+tiered it by age: a file that grows past `-large-file-kb` (1024 KiB) keeps its
+bulk as one object in the archive store, and its shard keeps only the pages
+that differ from it. It needs `MINILOOP_FLEET_DATABASE_URL` and
+`-archive-store`; `-large-file-kb 0` turns it off. No dependency was added.
 
-- **Facts**: `assistant.db` gains entities (people and organizations), their
-  aliases (names and addresses) and facts. A fact has a start, an end and the fact
-  that replaced it. Three predicates hold one value at a time (manager, employer,
-  role); a new value closes the old one. Mail and meeting interactions keep the
-  latest five per person.
-- **Sources**: facts that need no model come from:
-  - the contact table: each contact is an entity, a work domain is the employer,
-    and the contact marked 经理 is the manager;
-  - the inbox and the calendar: which threads and meetings a contact started.
+- **What goes where**: a file reaching the size is written to the store as one
+  object, under a name no other object has. A database that changes a few
+  pages at a time goes on writing only those pages, over the object. Once the
+  pages over the object, or the pages one checkpoint changes, come to more
+  than a quarter of the file, it becomes a new object and its pages go. A file
+  that shrinks below half the size goes back to pages.
+- **Reading**: the object, then the pages over it, then the whole file's
+  SHA-256. A missing or changed object keeps the tenant closed.
+- **The store may be away**: a checkpoint waits for one request to it at most
+  5 s and 1 s per MiB, and never more than half its own time; the changes go
+  as pages. After a failure the node does not ask the store from a checkpoint
+  for 30 s. Store trouble does not count against the shard.
+- **No object lost or left over**: every object that may end up unused is a
+  row in the registry's `garbage` table before the step that could leave it
+  so. The janitor holds the tenant and makes itself the tenant's writer in its
+  shard before it checks whether the object is still named. Data removed from
+  a shard writes its objects down first.
+- **With the tenant**: a move copies the rows and both copies name the same
+  objects; an archiving puts the file whole into the tar and removes its
+  objects; reading back makes new ones.
+- **Upgrade**: shard schema step 3 adds four columns. A node with large files
+  on refuses to start while a node of D15 is running; one with
+  `-large-file-kb 0` runs beside it. A D15 node refuses a database a D16 node
+  has updated, also a shard it opens only afterwards.
+- **Measured** on PostgreSQL 16 and Garage v1.0.1: an 8 MiB database changed
+  24 times and a 2 MiB attachment rewritten 4 times wrote 0.26 MB of WAL
+  instead of 18.9 MB and left 148 page rows instead of 2,643, with checkpoints
+  as fast as before. Two processes from empty databases: an upgrade from the
+  D15 binary, a paused bucket (writes answered, median 37 ms, one at 7.5 s), a
+  killed node, archiving and removal with no object left.
+- **Limits**: a file that keeps growing is written whole again at each quarter
+  it grows (11.8 MB sent for databases that ended at 2.9 MiB with a 64 KiB
+  size). The 30 s cooldown is per node. Every node needs the same store and
+  the same size. Not run against Amazon S3 or under load.
 
-  Strangers never become entities. The nightly consolidation also asks the model
-  once, without tools, for manager, employer and role facts in what the user said
-  in the channel since the last run. A fact starts when the user said it. A failed
-  request is retried the next night.
-- **Precedence**: an earlier fact slots into the timeline. A newer value from a
-  weaker source never replaces a current one: the user's word beats the contact
-  table, which beats an address domain.
-- **Use**:
-  - the profile's manager line is a view of the current fact and the one before;
-  - `memory_search` lists the facts a question is about first, with their
-    validity;
-  - a fifth leg ranks memories that name the people asked about, or the current
-    manager for "my boss";
-  - a memory stating a replaced value carries an `outdated` note;
-  - each turn's prompt carries up to four facts about its events;
-  - the page lists the facts, struck through once replaced.
-- **Evaluation**: a fixed time-sensitive set of 11 questions over two months of
-  changes. The top memory states the current value for 5 and a replaced value for
-  5. The first fact is current for 11 of 11, and all 8 stale memories in the top 3
-  are marked. The chat lines use the phrasings the offline model's extraction rules
-  cover, so the fact figure is optimistic; extraction by a real model is
-  unmeasured. The D7 and D8 measurements are unchanged.
-- **Unchanged**: workers still cannot send. Effects still go only through approved
-  proposals and the outbox, and the channel, mail and calendar remain simulated.
+See the [proactive agent roadmap](docs/PROACTIVE_AGENT_ROADMAP.md), the
+[D16 audit](docs/audits/go-assistant-fleet-large-files-2026-11-21.md) and
+[go/assistant/README.md](go/assistant/README.md#large-files).
 
-See the [proactive agent roadmap](docs/PROACTIVE_AGENT_ROADMAP.md).
+Previous architecture review baseline: **2026-11-21**, `7ffcac2` plus D15 of the
+opt-in Go personal-assistant demo. It keeps the fleet's database fast and
+affordable as tenants grow, and closes the gaps a fleet of several nodes and
+several databases opens. `go/assistant` and `go/cmd/miniloop-assistant` remain a
+Go addition with no Python counterpart. `cmd/miniloop`, the Python runtime and
+both Deep Agents lanes keep their defaults. Everything here needs
+`MINILOOP_FLEET_DATABASE_URL`; a fleet without it, or with it and neither
+shards nor an archive store, behaves as before. No dependency was added.
 
-Previous architecture review baseline: **2026-11-02**, `66fe1f6` plus the
-local-embedding iteration (D8). `-embed ollama` (default off) added a semantic
-leg through a local Ollama server, with vectors in `assistant.db`, a lexical
-fallback and a health entry. With `qwen3-embedding:0.6b` the semantic leg alone
-found 43 of 44 queries and all four legs 44. Before that, `28b0dc5` added the
-memory-retrieval iteration (D7). `memory_search` replaced the built-in recall for
-new worker sessions. It ranked memories by BM25 with Chinese bigrams, BM25 over
-nightly aliases and the substring search, merged by rank. Each turn's prompt carried
-up to three related memories, and a fixed set measured 39 of 44 queries found.
+- **Shards**: `MINILOOP_FLEET_SHARD_URLS` names more PostgreSQL databases for
+  the tenants' pages. The registry database keeps one row per tenant, which
+  names the tenant's shard.
+  - A new tenant gets the open shard with the fewest tenants. A shard is
+    `open`, `closed`, `draining` or `retired`; a new one joins `closed`.
+  - Draining moves sleeping tenants to the open shards, eight per node every
+    five seconds: copy, point the registry at the copy, remove the old one.
+  - A shard that does not answer is left alone for five seconds at a time after
+    three failures. Its tenants get 503 at once; other shards' tenants are not
+    held up.
+- **Tiers**: a tenant's data is on a node's disk (a cache, bounded by
+  `-cache-after` and `-cache-max-mb`), in a shard, or in the archive store
+  (`-archive-store`) as one compressed object.
+  - A tenant whose owner has been away `-archive-after` and that is not due
+    within a day leaves its shard for the archive store, and is read back by
+    the node that next opens it.
+  - While the registry calls a tenant cold, the object is its data; once warm,
+    the shard is.
+- **Half-done steps**: a copy that must go is a row in the registry's `garbage`
+  table from before it exists until it is gone, and the janitor removes what
+  is written down.
+- **A node taken for dead changes nothing**: the registry changes where a
+  tenant's data is only in a statement that also finds the node's placement.
+  - The checkpoint fence moved into the shard: the node that opens a tenant
+    becomes its writer there, and a checkpoint or a removal needs the writer.
+  - Every archiving writes an object under a new name.
+- **The registry may be away**: open tenants stay open for `-registry-grace`
+  (two minutes) and their checkpoints go on. Requests for sleeping tenants get
+  503, not 401. Heartbeats are judged by the registry database's clock.
+  Model calls made meanwhile are counted in memory and recorded afterwards.
+- **Nodes that start together all start**: each clears the rows of the nodes
+  that stopped before, PostgreSQL lets one do it, and the others no longer
+  exit on being told so.
+- **Operations**: numbered schema steps and a refusal of a newer schema;
+  `/readyz` with `-leave-wait`; `/admin/metrics` in the Prometheus text format;
+  `/admin/shards`; a deadline on every statement; SHA-256 per stored file,
+  checked on read; `-usage-retention`.
+- **Limits**: the registry is one database and is not sharded. Nothing
+  balances shards by size. Damage is found, not repaired. Databases restored
+  to different moments are not reconciled. The archive store's keys are
+  static. Run with two nodes on one laptop against PostgreSQL 16 and Garage
+  v1.0.1 in containers; not across machines, not under load, and not against
+  Amazon S3 itself.
+
+See the [proactive agent roadmap](docs/PROACTIVE_AGENT_ROADMAP.md), the
+[D15 audit](docs/audits/go-assistant-fleet-shards-2026-11-21.md) and
+[go/assistant/README.md](go/assistant/README.md#shards-the-archive-and-outages).
+
+Previous architecture review baseline: **2026-11-21**, `36d3ec6` plus D14 of the
+opt-in Go personal-assistant demo. It moves the fleet's durable state off the
+nodes. `go/assistant` and `go/cmd/miniloop-assistant` remain a Go addition with
+no Python counterpart. `cmd/miniloop`, the Python runtime and both Deep Agents
+lanes keep their defaults, and a fleet without `MINILOOP_FLEET_DATABASE_URL`
+keeps everything in its data directory as before. The Go module gains
+`github.com/jackc/pgx/v5` v5.7.6, approved by the user on 2026-11-21, and the
+six modules it requires.
+
+- **Database**: with `MINILOOP_FLEET_DATABASE_URL`, the registry and every
+  tenant's data live in PostgreSQL, and `-data` is the node's cache. The URL
+  holds a password, so it is read only from the environment and never printed.
+  - The registry's statements are written once for both engines.
+  - A tenant is still an unchanged App on a directory of SQLite files, open on
+    one node at a time.
+- **Checkpoints**: while a tenant is open, the node stores what changed every
+  `-checkpoint` (2 s) and when it sleeps.
+  - One transaction replaces the changed 4 KiB pages and advances the
+    tenant's checkpoint number, so the database always holds one complete
+    state.
+  - The tenant's databases are read from snapshots checked to be of one
+    instant.
+- **Nothing the outside saw is undone**: an owner's write is answered, and an
+  approved effect is sent, only after a checkpoint has stored it.
+- **A node the others took for dead cannot write**: a checkpoint needs the
+  tenant's placement and the checkpoint number the node last wrote. No shared
+  file lock is needed.
+- **A turn survives its node**: the node that takes the tenant over reads the
+  last checkpoint, queues the interrupted triggers again and runs them in the
+  same worker session.
+  - Session leases a stopped process left are cleared when a directory is
+    opened, for the daemon too. Before, the first re-run failed on the lease
+    and waited out a 20 s backoff.
+  - A trigger interrupted on its fourth run is failed and the owner is told.
+- **Limits**: tenant data is stored as pages, not rows, so it cannot be queried
+  across tenants. A turn is run again from its start, not resumed at a step.
+  PostgreSQL's availability is the fleet's. Measured: 93 KB of pages written
+  per turn for 20 KB of new data, and 5–7 ms per checkpoint. Run with two
+  nodes on one laptop; not across machines or under load.
+
+See the [proactive agent roadmap](docs/PROACTIVE_AGENT_ROADMAP.md), the
+[D14 audit](docs/audits/go-assistant-fleet-database-2026-11-21.md) and
+[go/assistant/README.md](go/assistant/README.md#tenants-in-a-database).
+
+Previous architecture review baseline: **2026-11-21**, `23947de` plus D13 of the
+opt-in Go personal-assistant demo. It lets the fleet grow by adding processes.
+`go/assistant` and `go/cmd/miniloop-assistant` remain a Go addition with no
+Python counterpart. `cmd/miniloop`, the Python runtime and both Deep Agents
+lanes keep their defaults, a fleet without `-advertise` holds its directory
+alone as before, and no dependency was added.
+
+- **Nodes**: with `-advertise`, several `miniloop-assistant fleet` processes
+  share one data directory. Each is the same: it takes any request, opens any
+  tenant and runs the same waker, reaper and janitor.
+  - `fleet.db` gains `nodes` (address, open tenants, heartbeat) and `placements`
+    (the node that holds an open tenant).
+  - A node claims a tenant with one SQL statement before it opens it, and gives
+    the claim up in the transaction that records the tenant's sleep.
+- **Passing on**: a request, push or delete for a tenant that another live node
+  holds is passed to that node over HTTP, once. The owner's token travels with
+  it and is checked again. A full node passes an owner's request to the node
+  with the most room.
+- **Takeover**: a node that closes puts its tenants to sleep and they are due at
+  once. A node silent for `-node-ttl` (10 s) is dead: the others make its
+  tenants due, and unsettled turns are requeued as after a restart.
+  - A stalled node's tenant directories stay locked, so no other node can run
+    them. When it beats again it closes them.
+- **Limits**: the nodes need one filesystem with working `flock`, so one host or
+  a cluster filesystem. There is no copy of the data, the registry is still one
+  SQLite file, and `-max-active` and `-turns` are per node. Nodes on separate
+  disks, which need a network registry and a snapshot store, are design only.
+
+See the [proactive agent roadmap](docs/PROACTIVE_AGENT_ROADMAP.md), the
+[D13 audit](docs/audits/go-assistant-fleet-nodes-2026-11-21.md) and
+[go/assistant/README.md](go/assistant/README.md#several-nodes).
+
+Previous architecture review baseline: **2026-11-21**, `0bdd2a8` plus D12 of the
+opt-in Go personal-assistant demo. It compares the assistant with two published
+server diagrams, Grok Bot and DeepSeek's SuperAgent prototype, and fills three
+gaps. `go/assistant` and `go/cmd/miniloop-assistant` remain a Go addition with
+no Python counterpart. `cmd/miniloop`, the Python runtime and both Deep Agents
+lanes keep their defaults. `go/memory`, `go/agent` and `go/mcp` are unchanged,
+and no dependency was added.
+
+- **Push into the fleet**: with `MINILOOP_FLEET_PUSH_TOKEN` set, `POST /push/{id}`
+  says that a tenant may have new mail. It carries no content.
+  - An open tenant polls at once.
+  - A sleeping or closing tenant's next wake becomes now, and pushes coalesce.
+  - A tenant never opened or dormant is not woken.
+  - The push token is optional, comes only from the environment, and must differ
+    from the admin token. No provider is connected to it yet.
+- **Page subscription**: `GET api/state` answers with an `ETag`. With
+  `If-None-Match` and `?wait=25` the request is held until the state changes, or
+  answered 304.
+  - The tag is the store's version from `total_changes()`, a counter of simulator
+    writes and a hash of in-memory status.
+  - An unchanged check costs 6 µs instead of a 664 µs, 30.7 KB state build.
+  - A held poll keeps a fleet tenant open, and it returns at once when the daemon
+    or fleet stops.
+- **Turn settlement**: a turn's channel lines, the end of every trigger in its
+  batch, its task-check snapshots and its ledger rows are one transaction.
+  - Before, a crash between the writes posted the reply and left the trigger
+    running, so the restart posted it again.
+  - Triggers settle only while still running. A failed commit writes nothing and
+    retries the batch.
+- **Unchanged and still design only**: step-level replay of a turn, a sandbox per
+  user apart from the orchestrator, parallel preparation, OAuth connectors, and
+  several nodes. The daemon still polls mail.
+
+See the [proactive agent roadmap](docs/PROACTIVE_AGENT_ROADMAP.md), the
+[D12 audit](docs/audits/go-assistant-push-settle-2026-11-21.md) and the
+comparison table in [go/assistant/README.md](go/assistant/README.md#compared-with-hosted-agent-services).
+
+Previous architecture review baseline: **2026-11-12**, `4d7f982` plus the
+fleet-host iteration (D11). `miniloop-assistant fleet` hosted many owners'
+assistants in one process, off by default and behind `MINILOOP_FLEET_ADMIN_TOKEN`.
+Each tenant was an unchanged single-owner App on its own directory, and `fleet.db`
+kept each tenant's token hash, state, next wake, last visit and model use per day.
+An assistant was open only while its owner used it or work was due; a waker
+opened due tenants and LRU eviction applied at `-max-active`. One fleet-wide gate
+bounded turns and kept chat slots, every call was metered, and a tenant over
+`-daily-calls` was held until the next day. Owners away 7 days were no longer
+woken, and those away 30 days were archived. `/t/{id}/` needed that tenant's
+bearer token and `/admin/` the admin token. A fresh install no longer caught up
+routine slots that had passed. A sleeping tenant woke only for its own timers, and
+the page polled the whole state every 1.5 s. See the
+[D11 audit](docs/audits/go-assistant-fleet-2026-11-12.md).
+
+Previous architecture review baseline: **2026-11-11**, `16ee882` plus the
+remote-channel iteration (D10). The owner could also talk to the assistant from a
+private Telegram bot chat, a Discord DM or a mailbox, all off by default. Secrets
+came only from the environment, and only the owner's account was accepted (mail also
+needed DKIM or DMARC from `-email-authserv`). Owner lines joined the chat thread with
+explicit-human authority. Assistant lines were copied out in order, at least once,
+and held while paused. Approval stayed on the loopback page.
+Before that, `4a6b87e` added the
+time-bounded-facts iteration (D9). `assistant.db` gained entities, aliases and
+facts with a start, an end and the fact that replaced them. Facts came from the
+contact table, the inbox, the calendar and one nightly tool-less extraction from
+the user's chat; the user's word beat the contact table, which beat an address
+domain. `memory_search` listed the facts first, a fifth leg ranked memories naming
+the people asked about, and replaced values were marked outdated. On 11
+time-sensitive questions the first fact was current for 11. Before that, `66fe1f6`
+added local embeddings (D8: semantic leg alone 43 of 44, all legs 44) and `28b0dc5`
+added the memory-retrieval iteration (D7: BM25 with Chinese bigrams, nightly
+aliases and substring merged by rank, 39 of 44).
 Before that, `75ba6b4` added the
 long-term-memory iteration (P6). `lookup` followed refs across local records, a
 nightly "夜间整理" routine learned contacts from sent mail, read the meeting window,
@@ -1586,16 +1789,24 @@ flowchart LR
         TSActivity -. redacted spans + usage .-> TSTrace
     end
     subgraph GoAssistant["go/assistant · opt-in personal-assistant demo · Go addition · default-off"]
-        PAChannel["cmd/miniloop-assistant · simulated channel page<br/>loopback only · no authentication<br/>attention list · question answers · pause switch · chat · approval cards · task board · ledger view<br/>candidates tab · observe / auto mode · preparation jobs · contacts · profile and memories<br/>memory search box · aliases · legs and similarity per hit · vector index status"]
-        PAStore["assistant.db · SQLite · data dir held by one daemon<br/>trigger queue · mail cursor + ingested IDs · thread subscriptions<br/>durable tasks · event reminders · proposal outbox · open questions · channel log · append-only ledger<br/>pause switch · dismissed attention items<br/>contacts · candidate mode · preparation jobs · task-check snapshots · watchdog flags · user profile<br/>memory search aliases · keyed by memory name + text<br/>memory vectors · keyed by memory name + text + model<br/>entities · aliases · facts with valid_from / valid_to / superseded_by"]
-        PAScheduler["Scheduler · routines · task checks · event reminders<br/>claim + trigger in one transaction · task fallback check + six-check budget<br/>catch-up after downtime, sleep or pause · claims nothing while paused<br/>watchdog each tick: stuck detector over task-check snapshots<br/>nightly consolidation routine 23:30"]
-        PARouter["Assistant Router<br/>rule fast path + admission grade (known contact × addressed) · triage model for inferred candidates<br/>observe mode records · auto mode runs · failed triage records · decision counters in memory<br/>parallel workers across threads · per-thread batch claims, one turn per batch<br/>chat first + one reserved chat slot · claims nothing while paused<br/>model failure or round exhaustion = failed turn · subscribed worker reuse<br/>acts on worker report: notify / ask / quiet · sole channel writer"]
+        PAChannel["cmd/miniloop-assistant · simulated channel page<br/>daemon: loopback only · no authentication · fleet: one tenant's routes behind its token<br/>relative API paths · long poll with ETag and If-None-Match · a hidden tab stops it<br/>attention list · question answers · pause switch · chat · approval cards · task board · ledger view<br/>candidates tab · observe / auto mode · preparation jobs · contacts · profile and memories<br/>memory search box · aliases · legs and similarity per hit · vector index status<br/>remote channel badges · source of each remote line"]
+        PAStore["assistant.db · SQLite · data dir held by one daemon<br/>trigger queue · mail cursor + ingested IDs · thread subscriptions<br/>durable tasks · event reminders · proposal outbox · open questions · channel log · append-only ledger<br/>pause switch · dismissed attention items<br/>contacts · candidate mode · preparation jobs · task-check snapshots · watchdog flags · user profile<br/>memory search aliases · keyed by memory name + text<br/>memory vectors · keyed by memory name + text + model<br/>entities · aliases · facts with valid_from / valid_to / superseded_by<br/>remote links by service message ID · receive and delivery cursors per remote channel"]
+        PAScheduler["Scheduler · routines · task checks · event reminders<br/>claim + trigger in one transaction · task fallback check + six-check budget<br/>catch-up after downtime, sleep or pause · not for slots before the install · claims nothing while paused<br/>watchdog each tick: stuck detector over task-check snapshots<br/>nightly consolidation routine 23:30"]
+        PARouter["Assistant Router<br/>rule fast path + admission grade (known contact × addressed) · triage model for inferred candidates<br/>observe mode records · auto mode runs · failed triage records · decision counters in memory<br/>parallel workers across threads · per-thread batch claims, one turn per batch<br/>chat first + one reserved chat slot · claims nothing while paused<br/>model failure or round exhaustion = failed turn · subscribed worker reuse<br/>acts on worker report: notify / ask / quiet · sole channel writer<br/>one settlement per turn: lines · trigger end · check snapshots · ledger"]
         PAHealth["Health board · in memory<br/>three failures in a row → attention problem · success clears"]
         PATools["Agent tools · typed extensions<br/>MCP mail / calendar reads as read risk · propose_* drafts · task_* on own thread<br/>report: the turn's notify / ask / quiet result<br/>prepare_start / prepare_stop: background preparation jobs<br/>lookup: chain recall over assistant.db refs, next-hop IDs<br/>memory_search: ranked owner memories · replaces built-in recall for new sessions<br/>no send tool · replaces Bash / file catalogue"]
         PAConsolidator["Nightly consolidation · before the 夜间整理 turn<br/>recipients of sent mail → contacts · meeting window from the calendar<br/>duplicate memories removed · profile rebuilt · idempotent<br/>search aliases for new or changed memories · one model call, no tools · failure retried next night<br/>facts from contacts, inbox and calendar · fact extraction from the user's chat · one model call, no tools"]
-        PASearch["Memory search · derived, Markdown memory stays the authority<br/>BM25 with Chinese bigrams · BM25 over aliases · go/memory substring<br/>semantic leg with -embed ollama (default off): cosine ≥ 0.35 · lexical fallback<br/>entity leg: people named, current manager for "my boss"<br/>reciprocal rank fusion k=60 · facts listed first · outdated notes<br/>memory_search tool · per-turn prefetch of up to 4 facts and 3 memories"]
+        PASearch["Memory search · derived, Markdown memory stays the authority<br/>BM25 with Chinese bigrams · BM25 over aliases · go/memory substring<br/>semantic leg with -embed ollama (default off): cosine ≥ 0.35 · lexical fallback<br/>entity leg: people named, current manager for #quot;my boss#quot;<br/>reciprocal rank fusion k=60 · facts listed first · outdated notes<br/>memory_search tool · per-turn prefetch of up to 4 facts and 3 memories"]
         PAFacts["Facts · derived, in assistant.db<br/>people and organizations known by names and addresses · strangers never become entities<br/>manager / employer / role: one current value, a timeline with replaced values<br/>user's word > contact table > address domain · profile manager line is a view"]
         PAEmbed["Ollama · local embedding server · opt-in<br/>qwen3-embedding:0.6b · loopback by default<br/>started by the owner, not by the daemon or launchd"]
+        PARemote["Remote channel bridges · opt-in · default off<br/>Telegram getUpdates long poll · Discord DM over REST · email IMAP read-only + SMTP<br/>owner's account checked per message · email: From + DKIM/DMARC from -email-authserv<br/>lines + dedupe links + cursor in one transaction · a reply to a question answers it<br/>copies assistant lines in order, at least once · held while paused · approvals stay on the page"]
+        PAFleet["miniloop-assistant fleet · opt-in · default off · one App per tenant directory<br/>fleet.db: token hash · state · next wake · last visit · calls and tokens per day<br/>/t/{id}/ bearer token per tenant · /admin/ token from the environment · TLS off loopback<br/>opened by its owner or a due wake · sleeps when quiet and its owner gone · LRU eviction at max-active<br/>fleet-wide turn gate with chat slots · daily call quota · dormant after 7 days · archived after 30<br/>POST /push/{id} with the optional push token: poll now, wake now or defer · no content<br/>-advertise · opt-in: fleet.db nodes (heartbeat) + placements (holder of an open tenant) · claim before open<br/>MINILOOP_FLEET_DATABASE_URL · opt-in: registry and tenants in PostgreSQL · the data directory is this node's cache<br/>with it: open tenants kept through a registry outage for -registry-grace · /readyz · /admin/metrics · /admin/shards<br/>janitor: moves tenants out of draining shards · archives absent owners' tenants · removes leftover copies · trims the cache"]
+        PAFleetPeer["other fleet nodes · only with -advertise · identical processes<br/>same data directory: one filesystem with working flock · no copy of the data<br/>or the same database and a cache directory each"]
+        PAVault["PostgreSQL registry · only with MINILOOP_FLEET_DATABASE_URL · run by the operator<br/>tenants (shard, archive) · usage · nodes · placements · shards · garbage · fleet_meta (schema step)<br/>the nodes' clock · also the shard named home: tenants' pages when no other shard is configured"]
+        PAShards["PostgreSQL shards · only with MINILOOP_FLEET_SHARD_URLS · run by the operator<br/>vault_heads (writer, checkpoint number and name) · vault_files (SHA-256, object, pages over it) · vault_pages: each tenant's files as 4 KiB pages<br/>a file of -large-file-kb or more: only the pages that differ from its object<br/>open / closed / draining / retired · a checkpoint is one transaction, refused unless the node is the tenant's writer"]
+        PAArchive["Archive store · only with -archive-store · run by the operator<br/>a directory or an S3-compatible bucket · one gzip tar object per archived tenant<br/>one object per large file of an open tenant, under a name of its own · goes when nothing names it<br/>keys from the environment · requests signed with Signature Version 4"]
+        PAPush["Mail provider notification relay · outside the fleet · not connected yet<br/>knows which tenant owns a mailbox · push token from its environment"]
+        PARemoteSvc["Telegram Bot API · Discord REST · the assistant's IMAP / SMTP servers<br/>external services · tokens and password from the environment only"]
         PAPreparer["Preparer · one job at a time<br/>fresh session · mail / calendar / task reads only · untrusted<br/>result → job.done trigger on the starting thread<br/>stop · requeued after restart · claims nothing while paused"]
         PAModel["ScriptedModel offline default<br/>-model anthropic opt-in"]
         PAConnector["Connector · go/mcp stdio client<br/>startup contract check · typed args / results<br/>credential-shaped env withheld · child restarted on next call"]
@@ -1603,13 +1814,14 @@ flowchart LR
         PAOutbox["Outbox · sole effect caller<br/>approved → sent / failed · key proposal-id<br/>refusal fails · transport retries · resumes after restart or resume · user retry"]
         PAMock["mock-mcp child process · simulated MCP server<br/>world.db mail / calendar · idempotent effects<br/>sim_* tools stand in for the outside world"]
         PAChannel -->|chat · answer · pause / resume · retry / resume / dismiss<br/>hand over / ignore candidate · mode · stop job| PAStore
-        PAStore -->|attention items| PAChannel
+        PAStore -->|attention items · held poll answered on change| PAChannel
         PAChannel -. simulator delivery .-> PAConnector
         PAScheduler -->|claim slot / due task / reminder + enqueue| PAStore
         PAScheduler -->|calendar_list upcoming events| PAConnector
         PAPoller -->|mail_poll| PAConnector
         PAPoller -->|enqueue trigger + advance cursor| PAStore
         PAStore -->|claim one thread's batch| PARouter
+        PARouter -->|settle in one transaction: lines · triggers · checks · ledger| PAStore
         PATools -->|reads| PAConnector
         PATools -->|append pending proposal / create or schedule task / queue job| PAStore
         PAStore -->|claim queued job| PAPreparer
@@ -1634,9 +1846,23 @@ flowchart LR
         PAOutbox -. transport failures in a row .-> PAHealth
         PARouter -. model failures in a row .-> PAHealth
         PAHealth -. problems on attention list .-> PAChannel
+        PARemote -->|owner's lines as explicit-human chat or answers · links · cursor| PAStore
+        PAStore -->|assistant lines after the delivery cursor| PARemote
+        PARemote -->|getUpdates / sendMessage · DM read / post · IMAP EXAMINE + BODY.PEEK / SMTP| PARemoteSvc
+        PARemote -. receive or send failures in a row .-> PAHealth
         PAConnector -->|stdio JSON-RPC tools/call| PAMock
+        PAFleet -->|owner token checked · tenant API → that tenant's routes| PAChannel
+        PAFleet -->|open on demand · Standby → next wake · close| PAStore
+        PARouter -. turn slot before each claim · held over the daily quota .-> PAFleet
+        PAPush -. push for one tenant · wake hint only .-> PAFleet
+    PAFleet -. either way: request, push or delete for a tenant the other holds · passed on once over HTTP · token checked again<br/>stopped node: its tenants due after node-ttl .-> PAFleetPeer
+    PAFleet -. opt-in: registry statements · heartbeat by the database's clock · where each tenant's data is, changed only by the node that holds the tenant .-> PAVault
+    PAFleet -. opt-in: changed pages every 2 s, at sleep, before an owner's write is answered and before an approved effect is sent<br/>whole tenant read on open when the node's copy is not current · moves between shards · three failures: left alone 5 s .-> PAShards
+    PAFleet -. opt-in: owner away for archive-after and not due within a day: shard → one object · read back on the next open<br/>large files: a new object when a quarter changed · read before the pages over it · checkpoint waits at most half its time .-> PAArchive
+        PAFleet -->|open tenant: PollOnce · asleep: next wake now| PAPoller
     end
     Caller -. explicit demo command or LaunchAgent .-> PAChannel
+    Caller -. explicit fleet command + admin token .-> PAFleet
     PARouter -->|untrusted trigger turn / explicit-human chat turn| GoManager
     PAPreparer -->|untrusted session · read tools only| GoManager
     PARouter -->|triage request · no tools| PAModel
@@ -1716,6 +1942,16 @@ surface. It is meant to run on the owner's own Mac.
   separate child process with its own `world.db`. The daemon never opens that file
   and reaches it only through MCP `tools/call`. With `-embed ollama`, a local Ollama
   server the owner starts computes embeddings; the daemon does not start or stop it.
+- **Remote channels**: `-telegram-chat`, `-discord-user` and `-email-owner` (all
+  default off) connect the chat thread to the owner's Telegram bot chat, Discord DM
+  or a mailbox. Each bridge checks the owner's account on every message; for email,
+  From plus a DKIM or DMARC pass in the topmost `Authentication-Results` header from
+  `-email-authserv`. Accepted lines run as explicit-human chat, as on the page, and a
+  reply to a question's message answers it. Assistant lines are copied out in order,
+  at least once, and held while paused. Approvals stay on the loopback page. Tokens
+  and the mailbox password come only from the environment, the MCP child never
+  sees them, and `launchd-plist` refuses the flags. Copied lines leave the machine
+  through those services.
 - **Triggers**: triggers are claimed per thread, so a claim never runs while another
   trigger of the same thread is running; the due triggers of one trust class that
   queued up meanwhile are claimed together and handled in one turn. The user's chat
@@ -4109,7 +4345,7 @@ separate acceptance.
 | `go/` | Independent Go implementation; see the parity matrix for current coverage |
 | `deepagents-server/` | Independent opt-in Deep Agents graph on standard LangGraph Agent Server, with its own environment, lock, authentication and deployment configuration |
 | `go/audit/`, `go/cmd/miniloop-audit/` | Typed remote health audit and standalone CLI |
-| `go/assistant/`, `go/cmd/miniloop-assistant/` | Opt-in proactive personal-assistant demo for the owner's Mac: SQLite triggers, routines, durable tasks with self-scheduled checks, upcoming-event reminders, mail poller, proposal outbox executed through a simulated mail/calendar MCP child process, ledger, simulated channel page with an attention list and pause switch, per-thread trigger batches, structured worker reports with questions for the user, contact-based admission grading with a triage call for inferred candidates (observe by default), read-only background preparation jobs, a task-progress watchdog, chain recall over local records, a nightly memory consolidation with a structured user profile, ranked memory search (BM25 with Chinese bigrams, nightly aliases, substring, people named in the question and an optional local-embedding leg through Ollama, fused by rank) with a per-turn prefetch, time-bounded facts about people (contact table, inbox, calendar and a nightly extraction from the user's chat, with replaced values kept as history), single-daemon data-directory lock and LaunchAgent generator (Go addition) |
+| `go/assistant/`, `go/cmd/miniloop-assistant/` | Opt-in proactive personal-assistant demo for the owner's Mac: SQLite triggers, routines, durable tasks with self-scheduled checks, upcoming-event reminders, mail poller, proposal outbox executed through a simulated mail/calendar MCP child process, ledger, simulated channel page with an attention list and pause switch, per-thread trigger batches, structured worker reports with questions for the user, contact-based admission grading with a triage call for inferred candidates (observe by default), read-only background preparation jobs, a task-progress watchdog, chain recall over local records, a nightly memory consolidation with a structured user profile, ranked memory search (BM25 with Chinese bigrams, nightly aliases, substring, people named in the question and an optional local-embedding leg through Ollama, fused by rank) with a per-turn prefetch, time-bounded facts about people (contact table, inbox, calendar and a nightly extraction from the user's chat, with replaced values kept as history), opt-in remote channels (Telegram bot chat, Discord DM, email over IMAP and SMTP) that join the chat thread and copy the assistant's lines out, single-daemon data-directory lock and LaunchAgent generator, and an opt-in multi-tenant fleet host (per-tenant tokens, assistants asleep while idle with their next wake in a registry, a fleet-wide turn gate, daily call quotas, dormancy and cold archives; with `-advertise`, several fleet processes on one data directory; with `MINILOOP_FLEET_DATABASE_URL`, the registry and the tenants' files in PostgreSQL as checkpoints and each node's directory a cache; with `MINILOOP_FLEET_SHARD_URLS` and `-archive-store`, the tenants' pages spread over several databases and absent owners' tenants in a directory or an S3-compatible bucket) (Go addition) |
 | `go/httpapi/` | Embeddable typed authentication, REST admission and process-local SSE |
 | `go/identity/` | Streamed native executable fingerprint and shared process identity; success-only cache and wall-clock uptime |
 | `go/runtimeconfig/` | Pure validated-settings translation shared by Launcher and fake benchmark |

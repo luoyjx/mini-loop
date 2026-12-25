@@ -23114,3 +23114,509 @@ dependency was added.
 - disambiguation of same-name people, or facts beyond the five predicates;
 - facts read from memory files (they carry no time and may come from mail);
 - a real channel, real MCP servers or a Python counterpart.
+
+## Go-only slice — assistant demo: remote channels (2026-11-11)
+
+Code baseline: `16ee882` plus changes to `go/assistant` and
+`go/cmd/miniloop-assistant`.
+
+**Python contract:** none. This is still a labeled Go addition. No Python module,
+fixture or exported contract changes. `go/memory`, `go/agent` and `go/mcp` are
+unchanged; no dependency was added.
+
+**Go evidence:**
+
+- `RemoteChannel` (`remote.go`) is one messaging service that talks to the owner
+  only. `Bridge` runs a receive loop and a delivery loop per channel.
+  - `Store.ReceiveRemote` commits accepted lines, dedupe links by service message
+    ID (`remote_links`) and the receive cursor in one transaction.
+  - Lines join the chat thread tagged with `channel.source`. A reply to a delivered
+    question line answers that question through the shared `answerQuestion`.
+  - `RemotePending`, `SentRemote` and `SkipRemote` copy assistant and system lines
+    in channel order behind a delivery cursor; delivery waits while paused.
+  - A first start begins at the service's head and the channel's head.
+- The router's run context names the chat line's source (`web-sim` or the channel)
+  for explicit-human chat turns.
+- `Telegram` (`getUpdates` long poll, `sendMessage`) accepts only the configured
+  private chat. `Discord` opens the DM and reads it over REST every three seconds,
+  with no gateway. `EmailChannel` reads the inbox with a small read-only IMAP
+  client (`EXAMINE`, `UID SEARCH`, `BODY.PEEK[]`) and sends with `net/smtp`. A mail
+  needs From to be the owner and the topmost `Authentication-Results` from
+  `-email-authserv` to show `dmarc=pass` or `dkim=pass` for the owner's domain.
+- `miniloop-assistant` takes `-telegram-chat`, `-discord-user` and `-email-*`
+  flags. Secrets come only from `MINILOOP_TELEGRAM_TOKEN`, `MINILOOP_DISCORD_TOKEN`
+  and `MINILOOP_EMAIL_PASSWORD`, which the MCP child's scrubbing already withholds.
+  `launchd-plist` refuses the flags.
+- Tests cover:
+  - the bridge with a fake channel: head start, refusals, dedupe, cursor, order,
+    pause, a failed send retried, a refused line skipped, and a reply answering an
+    open question but not an answered one;
+  - an end-to-end run with the scripted model and two fake channels;
+  - fake Bot API, Discord REST, IMAP and SMTP servers, including token scrubbing,
+    error classification, forged headers below the trusted one, MIME parts, quoted
+    replies and charsets;
+  - CLI refusals.
+
+**Not claimed:**
+
+- a run against real Telegram, Discord or mail accounts: the live check used local
+  fakes of those services;
+- approving proposals from a remote channel, group chats, attachments, webhooks or
+  a Discord gateway connection;
+- exactly-once delivery: a crash after a service accepted a line sends it again;
+- real MCP mail and calendar servers or a Python counterpart.
+
+## Go-only slice — assistant demo: fleet host (2026-11-12)
+
+Code baseline: `4d7f982` plus changes to `go/assistant` and
+`go/cmd/miniloop-assistant`.
+
+**Python contract:** none. This is still a labeled Go addition. No Python module,
+fixture or exported contract changes. `go/memory`, `go/agent` and `go/mcp` are
+unchanged; no dependency was added.
+
+**Go evidence:**
+
+- `Fleet` (`fleet.go`) hosts many single-owner `App`s in one process, one per
+  tenant directory `tenants/<shard>/<id>/`. The registry `fleet.db`
+  (`fleet_registry.go`) keeps each tenant's token hash, state, next wake, last
+  visit and model use per day. `daemon.lock` in the root refuses a second fleet.
+  - A tenant is opened by its owner's request or by the waker when its next wake is
+    due, and put to sleep by the reaper when `Standby.Quiet` holds and its owner
+    has been idle `IdleTTL`.
+  - `App.Standby` (`standby.go`) reports running turns, runnable work and the
+    earliest timer: routine slot, task check, event reminder or approved effect.
+  - At `MaxActive`, an owner's request evicts the least recently used quiet tenant;
+    the waker never evicts. Tenants left active by a crash are due at once.
+- `Admission` (`router.go`, `jobs.go`) lets the router and the preparer ask for a
+  slot before claiming. The fleet's `turnGate` and per-tenant `tenantMeter`
+  (`fleet_budget.go`) bound turns across tenants, keep chat slots, meter every model
+  call and hold a tenant over its daily call quota.
+- `archiveAbsent` and `restore` (`fleet_archive.go`) compress long-absent tenants
+  and restore them on demand; extraction accepts only directories and regular files
+  inside the tenant directory.
+- `Fleet.Handler` (`fleet_http.go`) serves `/t/{id}/` behind a per-tenant bearer
+  token, the admin API behind `MINILOOP_FLEET_ADMIN_TOKEN`, a per-tenant token
+  bucket and a 429 for chat over the quota. `App.routes` and `jsonOnly` are shared
+  with the daemon's `Handler`, which keeps its loopback guard. The page uses
+  relative API paths and reads the token from the link's fragment.
+- `seed.go` and `nightly.go` mark a routine slot that passed before a fresh
+  install as taken, so neither a daemon nor a fleet tenant catches it up.
+- `miniloop-assistant fleet` takes `-max-active`, `-idle`, `-turns`,
+  `-chat-turns`, `-tenant-workers`, `-daily-calls`, `-dormant-after`,
+  `-archive-after`, `-sweep` and TLS flags, and refuses plain HTTP on a
+  non-loopback address unless `-behind-tls-proxy` is given.
+- Tests cover lazy provisioning, sleep until the next timer, routine wake, crash
+  recovery, the second-fleet refusal, LRU eviction, the daily quota, the chat-first
+  gate, the stall valve, dormancy and archive, directory-first restore, archive
+  path containment, per-tenant authentication, the token bucket, the fresh-install
+  slot, CLI refusals and an end-to-end CLI run.
+  `MINILOOP_FLEET_LOAD=<n>` runs an opt-in load measurement.
+
+**Not claimed:**
+
+- multi-node sharding, object-storage replication, self-service sign-up, token
+  rotation or provider push;
+- remote channels, embeddings or per-tenant time zones in fleet mode;
+- isolation beyond separate directories and databases in one process;
+- a run on a cloud host or with a real model: the load measurement used the
+  scripted model on one laptop;
+- real MCP mail and calendar servers or a Python counterpart.
+
+## Go-only slice — assistant demo: push, long poll and turn settlement (2026-11-21)
+
+Code baseline: `0bdd2a8` plus changes to `go/assistant` and
+`go/cmd/miniloop-assistant`.
+
+**Python contract:** none. This is still a labeled Go addition. No Python module,
+fixture or exported contract changes. `go/memory`, `go/agent` and `go/mcp` are
+unchanged; no dependency was added.
+
+**Go evidence:**
+
+- `Fleet.Push` (`fleet.go`) and `registry.nudge` (`fleet_registry.go`) take a
+  content-free push for one tenant:
+  - an open tenant runs `Poller.PollOnce` and wakes its scheduler;
+  - a sleeping tenant's next wake becomes now and the waker is kicked;
+  - a tenant that is closing is nudged after its hibernation;
+  - a new or dormant tenant is deferred.
+- `Fleet.Handler(admin, push)` (`fleet_http.go`) serves `POST /push/{tenant}` only
+  when a push token is configured, behind the same constant-time bearer check
+  as the admin API. `FleetStats` counts pushes.
+- `miniloop-assistant fleet` reads `MINILOOP_FLEET_PUSH_TOKEN` and refuses one
+  shorter than 24 characters or equal to the admin token.
+- `changes.go` adds the page's long poll:
+  - `Store.Version` (SQLite `total_changes()` on the pinned connection, never
+    going back) and a `changeFeed` signalled by every committed write;
+  - `App.stateTag` (process epoch, store version, simulator counter, a hash of
+    in-memory status) and `awaitChange`, bounded by 25 s, a 2 s recheck, the
+    client's context and `App.halt`.
+  `handleState` answers `If-None-Match` with 304 or holds it with `?wait=`. The
+  page uses one visible-only loop with backoff.
+- `settle.go` adds `Store.Settle` and `Store.FailBatch`. A turn's channel lines
+  or question, the end of each trigger still `running`, its task-check snapshots
+  (once per trigger) and its ledger rows are one transaction. The router's
+  `deliver`, `skip`, observed candidates and final failures use it; a failed
+  commit retries the batch.
+- Tests:
+  - `changes_test.go`: 304s, stale tags, the bounded wait, a wake on chat, a
+    simulator event and a held fleet poll released by `Close`;
+  - push authentication, outcomes, coalescing and a single ingest of the pushed
+    mail;
+  - CLI refusals and an end-to-end push;
+  - `settle_test.go`: a fault injected into the trigger update leaves no reply,
+    and exactly one reply follows once the fault is gone. The same test fails
+    against the previous router.
+  - `MINILOOP_STATE_COST=1` runs an opt-in cost measurement.
+
+**Not claimed:**
+
+- a connection to a real provider's notifications (Gmail watch, Graph
+  subscriptions) or a relay;
+- step-level replay inside a turn: a crash still repeats the turn's model calls;
+- a sandbox per user, parallel preparation, OAuth connectors or several nodes;
+- server-sent events or WebSockets: the page uses a long poll;
+- a Python counterpart.
+
+## Go-only slice — assistant demo: fleet nodes on one data directory (2026-11-21)
+
+Code baseline: `23947de` plus changes to `go/assistant` and
+`go/cmd/miniloop-assistant`.
+
+- `fleet_cluster.go` lets several fleet processes serve one data directory when
+  `FleetConfig.Advertise` (`-advertise`) is set:
+  - `fleet.db` gains `nodes` (address, open tenants, heartbeat) and `placements`
+    (the node that holds a tenant);
+  - `registry.claim` is one statement: it places a tenant on a node when the
+    tenant exists and no other live node holds it. `Fleet.open` claims before it
+    opens and gives the claim up when the open fails;
+  - `registry.hibernated` removes the placement and records the sleep in one
+    transaction, and writes nothing when the node no longer holds the tenant;
+  - `Fleet.heartbeat` beats every fifth of `NodeTTL` (10 s). `recoverOrphans`
+    makes the tenants of dead nodes due and removes those nodes; it also
+    replaces the start-up recovery of a single fleet;
+  - a node that did not beat for longer than `NodeTTL` closes its tenants
+    (`Fleet.fence`).
+- `fleet_http.go` passes a tenant request, a push or a delete on to the holder
+  through `httputil.ReverseProxy`, once (`X-Miniloop-Fleet-Hop`). A full node
+  passes an owner's request to the node with the most room.
+- `lock_unix.go`: cluster nodes hold the data directory's lock shared, a single
+  fleet or a daemon holds it exclusively, so the two modes exclude each other.
+- `FleetStats` adds `node`, `nodes`, `forwards`, `takeovers` and `fences`.
+- Tests (`fleet_cluster_test.go`, two fleets on one directory, reaching each
+  other over real HTTP):
+  - a request, push and delete passed on to the holder, and a wrong token
+    refused before anything is passed on;
+  - a stopped node's tenant made due after `NodeTTL` and run by the other node;
+  - a stalled node: the directory lock keeps the other node out until the
+    stalled one beats again and closes its tenants;
+  - overflow from a full node, and no second hop;
+  - eight due tenants woken by two wakers at once, each opened exactly once;
+  - mutual exclusion with a single fleet, and refused advertise addresses.
+- Two `miniloop-assistant fleet` processes were also run on one directory and
+  the holder killed with `SIGKILL`: 503 until the TTL, then 200 from the other.
+
+**Not claimed:**
+
+- nodes on machines without a shared filesystem that honours `flock`: that
+  needs a network registry and a snapshot store, and a dependency;
+- a copy of the data, or survival of a lost disk;
+- a measurement with more than two nodes, or of the shared registry's write
+  rate under many nodes;
+- a global `-max-active` or `-turns`: both are per node;
+- authentication between nodes beyond the shared data directory and tokens;
+- availability during `NodeTTL` after a node is killed;
+- a Python counterpart.
+
+## Go-only slice — assistant demo: the fleet's state in PostgreSQL (2026-11-21)
+
+Code baseline: `36d3ec6` plus changes to `go/assistant`,
+`go/cmd/miniloop-assistant`, one method in `go/sqlitestate`, `go/go.mod` and the
+Linux CI harness's module inventory.
+
+- `fleet_db.go`: the fleet's database is `fleet.db` or, with
+  `FleetConfig.Database` (`MINILOOP_FLEET_DATABASE_URL`), PostgreSQL through
+  `database/sql` and pgx. The registry's statements are written once for both
+  engines: `?` placeholders are numbered for PostgreSQL, times are `BIGINT`
+  milliseconds, and `INSERT OR IGNORE`, the scalar `MAX` and untyped insert
+  parameters were replaced by portable forms. `recoverOrphans` runs as a
+  snapshot transaction, which in PostgreSQL fails instead of writing over a row
+  a node changed meanwhile. The database URL is never printed.
+- `fleet_vault.go` keeps the tenants' files in the database, so a node's
+  directory is a cache:
+  - `vault_heads` (checkpoint number), `vault_files` and `vault_pages` (4 KiB
+    pages, each stored once). A checkpoint is one transaction that replaces the
+    changed pages and advances the number;
+  - the tenant's databases are read through SQLite's backup interface from read
+    snapshots; `replica.cut` checks, with each database's `data_version`, that
+    none was committed to between the first snapshot and the last, and reads
+    again otherwise. Plain files are compared after the databases;
+  - `replica.push` first takes the tenant's placement row and compares the
+    checkpoint number, and refuses the checkpoint when either is not this
+    node's (`errFenced`);
+  - `vault.attach` reuses the node's copy only when it was closed cleanly at
+    the vault's current checkpoint by this tenant (the copy records the
+    tenant's creation time); otherwise the copy is deleted and read from the
+    vault in one snapshot transaction.
+- `Fleet` checkpoints an open tenant every `Checkpoint` (2 s) and seals it at
+  sleep before the placement is given up. `serveStored` holds the answer to
+  every non-GET tenant request until a checkpoint has stored it, and
+  `Outbox.durable` does the same before an effect is executed. A node whose
+  checkpoint is refused closes the tenant without writing (`Fleet.lose`).
+- With a database nothing is archived: the janitor drops this node's copies of
+  tenants it last closed before `ArchiveAfter` (`sweepCache`). `registry.remove`
+  deletes a tenant's vault rows with its row.
+- `Fleet.recordSleeps`: a sleep the registry could not record is recorded by
+  the reaper once the registry answers, so the tenant is woken again.
+- `NewApp` calls `sqlitestate.Store.ClearLeases` after it has the directory's
+  lock. A lease left by a stopped process no longer fails the first re-run of
+  the turns that process was running.
+- `Store.RequeueInterrupted` fails a trigger that was already claimed
+  `maxAttempts` (4) times instead of queueing it again, and tells the owner.
+- `FleetStats` adds `database`, `vault`, `checkpoints`, `checkpoint_pages`,
+  `checkpoint_bytes`, `vault_pulls`, `vault_pulled_bytes`, `cache_reuses` and
+  `abandons`. The command adds `-checkpoint`.
+- Tests (`fleet_vault_test.go`; nodes with separate data directories, on a
+  SQLite file by default and on PostgreSQL when `MINILOOP_TEST_POSTGRES` is
+  set):
+  - a tenant written on one node, slept, read from the vault on another, and
+    the first node's own copy reused only while it is current;
+  - only changed pages stored, nothing for an unchanged tenant, shrunk and
+    removed files followed;
+  - a killed node: the checkpointed state survives, later writes do not, and
+    an acknowledged write is among what survives;
+  - a turn killed between two model calls is run again on the other node in
+    the same session, with one draft;
+  - a node taken for dead is refused by the placement and, separately, by the
+    checkpoint number; its write is answered 503 and it closes the tenant;
+  - a commit that lands between two snapshots makes the checkpoint read again;
+  - the outbox waits for the approval to be stored; a deleted tenant leaves no
+    rows and its stale copy is not reused; the registry's statements on both
+    engines; a missed sleep record; the interruption limit.
+- Two `miniloop-assistant fleet` processes with separate directories were run
+  against PostgreSQL 16: the holder was killed with `SIGKILL` right after it
+  accepted mail, the other node answered 503 until the TTL and then served the
+  tenant with that mail's turn done; the first node came back, the second was
+  stopped cleanly, and the first read the tenant from the vault.
+- `TestVaultReport` (opt-in) measures 93 KB of pages written per turn for 20 KB
+  of new data, 5–7 ms per checkpoint, and 1.06 MB of PostgreSQL tables for
+  three tenants of about 0.54 MB each.
+
+**Not claimed:**
+
+- tenant data as rows: it is SQLite pages, and cannot be queried across
+  tenants;
+- continuing a turn at the step it reached: an interrupted turn is run again
+  from its start in its session;
+- nodes on separate machines, a replicated database, more than two nodes or
+  any load: one laptop, PostgreSQL in a container;
+- availability while PostgreSQL cannot be reached, or during `NodeTTL` after a
+  node is killed;
+- migration of an existing data directory into the database;
+- trimming of a tenant's history, or a size limit per tenant;
+- a run of the Linux acceptance workflow with the new module inventory: only
+  the inventory check itself was run against `go.mod` and `go.sum`;
+- a Python counterpart.
+
+## Go-only slice — assistant demo: shards, tiers and what a lost node can change (2026-11-21)
+
+Code baseline: `7ffcac2` plus changes to `go/assistant` and
+`go/cmd/miniloop-assistant`. `go/go.mod` and `go/go.sum` are unchanged.
+
+- `fleet_shards.go`: with `FleetConfig.Shards` (`MINILOOP_FLEET_SHARD_URLS`) the
+  tenants' pages are spread over several PostgreSQL databases. The registry
+  database is the reserved shard `home`.
+  - `tenants.shard` names a tenant's shard; `registry.assign` gives a new
+    tenant the open shard with the fewest tenants. A shard is `open`, `closed`,
+    `draining` or `retired` (`Fleet.SetShard`, `GET` and `POST /admin/shards`).
+    One new to an existing fleet joins `closed`, the last open one cannot be
+    closed, and one is retired only with no tenants and no leftovers. A node
+    refuses to start without the URL of a shard the registry knows.
+  - `Fleet.drain` moves up to 8 sleeping tenants of a draining shard per pass.
+    `vault.move` empties the target, copies from one read snapshot into one
+    transaction (`copyTenant`), then `registry.moved` names the new shard, then
+    the old copy goes.
+  - Each `shard` connects lazily and has a breaker: three database troubles in
+    a row (`dbTrouble`) and it is not asked for 5 s (`errShardDown`), so a
+    request for one of its tenants is answered 503 at once.
+- The fence is in the shard. `take` makes the node the writer in the tenant's
+  `vault_heads` row; `replica.push` begins with an update that needs that
+  writer and the checkpoint number the node last wrote. `born` (the tenant's
+  creation time) keeps a deleted tenant's data from a later tenant of the same
+  name, and `mark` names a checkpoint, because numbers start again when a
+  tenant's data is written anew.
+- `fleet_cold.go`: with `FleetConfig.Archive` (`-archive-store`) a tenant whose
+  owner has been away `ArchiveAfter` and that is not due within 24 hours
+  (`registry.freezable`) is written from its shard into one gzip tar object
+  (`vault.freeze`), and read back by the node that next opens it
+  (`replica.thaw`).
+  - `coldStore` is a directory (`dirStore`) or an S3-compatible bucket
+    (`s3Store`): PUT, GET and DELETE of one object, signed with AWS Signature
+    Version 4 by `crypto/hmac` and `crypto/sha256`. No dependency was added.
+  - While the registry says `cold` the object is the tenant's data, and the
+    shard is emptied before the tenant is read back into it. Each archiving
+    writes an object under a new name (`tenants.archive`).
+  - A node's copies are a cache: `sweepCache` drops those not opened for
+    `CacheAfter` and, oldest first, those beyond `CacheBytes`, never an open
+    tenant's.
+- Leftovers: a copy that must go is a row in the registry's `garbage` table
+  (`intend`, `discard`) from before it exists until it is gone. `Fleet.collect`
+  removes what is written down while it holds the tenant.
+- A node taken for dead in the middle of a step changes nothing when it goes
+  on:
+  - `registry.moved`, `frozen` and `thawed` carry `heldBy`: the statement
+    changes the tenant's row only if the node's placement is still there;
+  - `purge` removes a shard's copy only while the node is its writer, and
+    `Fleet.clean` makes itself the writer (`vault.seize`) and reads the
+    registry again before it removes anything.
+- Registry outage: `Fleet.heartbeat` keeps open tenants for `RegistryGrace`
+  (12 × `NodeTTL`) while the registry does not answer, and `reclaim` then keeps
+  those no other node took. `serveTenant` answers 503, not 401, when a token
+  cannot be checked. Model use the registry could not take is kept
+  (`Fleet.count`) and recorded when it answers (`settleUsage`). Heartbeats are written and judged by the registry
+  database's clock (`syncClock`, `clusterNow`).
+- `fleet_db.go`: numbered schema steps recorded in `fleet_meta` under a
+  transaction-scoped advisory lock; a newer schema is refused
+  (`errNewerSchema`); shards and the archive store are refused while a node
+  from before them is alive. Every statement has a default deadline of 20 s
+  (`timely`), and transfers one that grows with the tenant (`bounded`).
+  PostgreSQL URLs may name several hosts; connections per database are bounded
+  by `DatabaseConns` (8).
+- Each stored file has a SHA-256 (`vault_files.sum`), checked when a tenant is
+  read from a shard (`errCorrupt`).
+- A close whose last checkpoint could not be stored marks the node's copy
+  `Ahead`; the same node goes on from it unless another node wrote the tenant
+  first.
+- `/readyz` answers 503 once `Fleet.Leave` was called (`-leave-wait`);
+  `/admin/metrics` gives the counters in the Prometheus text format;
+  forwarded requests use a 3 s route cache that holds the checked token's
+  hash; `-usage-retention` drops old usage rows a day at a time.
+- Tests (`fleet_shards_test.go`, `fleet_cold_test.go`; on SQLite files by
+  default and on PostgreSQL schemas when `MINILOOP_TEST_POSTGRES` is set):
+  - tenants spread over shards with no pages in the registry database; a
+    shard that is away holds up only its tenants; a new shard waits to be
+    opened; draining moves tenants and the shard is retired;
+  - a move stopped after the copy is undone and one stopped after the registry
+    was told is completed, and neither while the mover may still be at it;
+  - a deleted tenant leaves nothing in its shard, also when a tenant of the
+    same name exists again;
+  - a damaged or missing page is refused; a copy with the right number and
+    another checkpoint's name is not reused;
+  - absent tenants go to the archive store and back; one due soon stays; the
+    archive is read again after a reading back that did not finish; an S3
+    bucket served by a test server that checks every signature, and the
+    worked example from the Signature Version 4 documentation;
+  - `TestNodeTakenForDeadChangesNothingWhenItGoesOn` holds a node up at eight
+    points of a move, an archiving, a reading back and a removal while the
+    other node takes the tenant, and each time finds everything that was
+    written and no copy left over;
+  - a registry outage with open tenants kept, given up and timed out; the
+    registry's clock; the in-place upgrade from the tables before shards; the
+    cache budget; changes kept when a close could not store them.
+- Two `miniloop-assistant fleet` processes were run against a PostgreSQL 16
+  registry, two more PostgreSQL 16 servers as shards and a Garage v1.0.1
+  bucket: tenants spread 2 and 2 with no pages in the registry database; with
+  one shard's server paused, writes to the other shard's tenants took 23 and
+  43 ms and its own got 503; with the registry's server paused for 21 s, 24 of
+  24 writes to open tenants were stored and the 24 model calls were recorded
+  as 25; a holder killed with `SIGKILL` was replaced after `NodeTTL`; both
+  nodes were killed and started at the same moment five times and started
+  every time; a shard was drained and retired; four tenants were archived as
+  88.5 KB of objects for 1.49 MB of files and one was read back in 62 ms.
+- That run found one defect the tests had not: two nodes started at the same
+  moment both clear the rows of the nodes that stopped before, PostgreSQL ends
+  one of the two transactions with a serialization failure, and that node
+  exited. A node now leaves the clearing to the other and starts;
+  `TestNodesThatStartTogetherAllStart` starts six at once on PostgreSQL.
+
+**Not claimed:**
+
+- a sharded registry: it is one database with a row per tenant;
+- balancing by size: new tenants go to the shard with the fewest tenants, and
+  tenants move only out of a draining shard;
+- repair of damaged pages, or reconciliation of databases restored to
+  different moments;
+- an open tenant moved while it is open: it moves once it sleeps;
+- refreshed or role-based credentials for the archive store: static keys and
+  an optional session token;
+- a run against Amazon S3, a PostgreSQL failover, a connection pooler, more
+  than two nodes, separate machines or any load: one laptop, PostgreSQL 16 and
+  Garage v1.0.1 in containers, a paused container standing in for an outage;
+- mixed versions with shards or the archive store on: nodes from before them
+  must be stopped first;
+- continuing a turn at the step it reached, trimming of a tenant's history,
+  and a Python counterpart: all as before.
+
+## Go-only slice — assistant demo: large files in the archive store (2026-11-21)
+
+Code baseline: `1d55b3c` plus changes to `go/assistant` and
+`go/cmd/miniloop-assistant`. `go/go.mod` and `go/go.sum` are unchanged.
+
+- `fleet_files.go`: with `FleetConfig.Archive` and `FleetConfig.LargeFile`
+  (`-large-file-kb`, 1024 KiB by default, 0 off) a tenant's file of that size
+  or more keeps its bulk as one object in the archive store, and its shard keeps
+  only the pages that differ from it.
+  - Shard schema step 3 gives `vault_files` the object's token, size and
+    SHA-256 and the count of pages over it. `fileKey` names an object
+    `<tenant>.<born>.<token>.file` with a token of its own.
+  - `replica.stage` decides before a checkpoint's transaction whether each
+    changed file goes as pages, as a new object (`store`), or back to pages. A
+    new object is written when the file has none, or when the pages over the
+    object — the count the last checkpoint took — or the pages this checkpoint
+    changes come to more than a quarter of the file (`rebaseShare`). Below half
+    the size, or with large files off, a file goes back to pages.
+  - `replica.settle` removes the objects a written checkpoint no longer names;
+    `unstage` writes a failed checkpoint's objects down again.
+  - `vault.writeFile` reads the object, then the pages over it
+    (`overlayPages`), then checks the whole file's SHA-256; a missing or changed
+    object is `errCorrupt`.
+- The store may be away. `storeContext` bounds one request at `storeWait` (5 s)
+  and a second per MiB, never more than half the time left. After a failure
+  (`storeFailed`) the node's checkpoints do not ask the store for
+  `storeCooldown` (30 s), and the file's changes go as pages
+  (`large_fallbacks`). `errInStore` does not count as shard trouble.
+- Every object that may end up unnamed is a registry `garbage` row
+  (`~file/<token>`, `fileAt`) before the step that could leave it so.
+  `Fleet.cleanFile` holds the tenant and makes itself the writer in its shard
+  before it checks `referenced`; `vault.take` and removals write the objects
+  of the data they remove down first (`note`); `letGo` settles them.
+- A move copies the new columns, so both copies name the same objects; an
+  archiving puts a large file whole into the tar and removes its objects; a
+  reading back writes new ones.
+- `fleetVersion` 3: a node with large files on refuses to start while a node of
+  an earlier version is alive; with `-large-file-kb 0` it runs beside it.
+- `/admin/stats` and `/admin/metrics` add `large_file`, `objects_stored`,
+  `object_bytes`, `objects_read`, `objects_removed` and `large_fallbacks`.
+- Tests (`fleet_files_test.go`; SQLite by default, PostgreSQL with
+  `MINILOOP_TEST_POSTGRES`): an object and no pages, one page for one changed
+  page, a rewrite making a new object, shrinking back to pages; objects that
+  follow a move, an archiving, a reading back and a removal exactly; pages and
+  no shard trouble while the store fails or hangs, and no request within the
+  cooldown; a changed or missing object and a damaged page over it refused;
+  objects written down before shard data goes; a node held up before and after
+  storing its object while another takes the tenant; the version gate; the
+  same pages changed again not making a new object.
+- Report (`MINILOOP_LARGE_FILE_REPORT=1`, PostgreSQL 16 and Garage v1.0.1): an
+  8 MiB database changed 24 times and a 2 MiB attachment rewritten 4 times left
+  148 page rows instead of 2,643 and wrote 0.26 MB of WAL instead of 18.9 MB,
+  with checkpoints as fast (p50 26.5 against 27.7 ms).
+- Two `miniloop-assistant fleet` processes from empty databases at
+  `-large-file-kb 64`: an upgrade from the D15 binary; 40 long messages left 19
+  page rows (66 KB) instead of 750 (3.06 MB) and sent 31 objects (11.8 MB);
+  with the bucket's container paused 10 of 10 writes were answered, one after
+  7.5 s, and no shard was taken for down; a killed node, archiving and removal
+  left no object. That run found two defects the tests had not, both fixed
+  with tests: a hanging store used up a checkpoint's time and tripped the
+  shard's breaker, and the same pages were counted twice toward a new object.
+
+**Not claimed:**
+
+- a tier by row: rows are bounded by the input limits; the tier is by file;
+- a policy other than a quarter: a growing file is written whole again each
+  time it grows a quarter;
+- a tenant with a large file opened without the store, or nodes with different
+  stores or sizes;
+- a D15 node beside a D16 node for long: it refuses a database the new node
+  updated;
+- a run against Amazon S3, separate machines or any load, and a Python
+  counterpart.
