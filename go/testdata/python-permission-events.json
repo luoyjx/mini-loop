@@ -891,7 +891,7 @@
   },
   "scope": "Actual SessionManager/AgentSession.run with FakeAsyncAnthropic, PermissionHook and ApprovalBroker; safe handlers only, no shell or live network. Permission fields are emitted and masked by the real session; only random session identity and supplied turn identity are normalized. Private callback/handler observations retain actual arguments.",
   "source_sha256": {
-    "mini_loop/agent.py": "da6da1cbad3ce5a8694d53fb21c8ff377ad52c1c903b6317214df07611ab2637",
+    "mini_loop/agent.py": "64cee2432b61338bb83a88f7164896bb94b275d058203f9a407aab65af960dee",
     "mini_loop/approvals.py": "abb347fbe988d8b0500dc2d74b384578a9ca2b28fdd7237971a4f769383c13f5",
     "mini_loop/fake_llm.py": "69bc93ea2d875c668681b3b219705129f4d4bba5d44ce713820fcc9e597414a9",
     "mini_loop/manager.py": "bce2b5a2cf59da3774362bacb08b044e3f05251401eaf8843cb5bb1e16625560",

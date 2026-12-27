@@ -1,0 +1,21 @@
+[package]
+name = "ml-runtime"
+description = "Sessions, turns, subagents and approvals."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ml-context.workspace = true
+ml-exec.workspace = true
+ml-policy.workspace = true
+ml-protocol.workspace = true
+ml-provider.workspace = true
+ml-store.workspace = true
+
+[dev-dependencies]
+ml-contracts.workspace = true

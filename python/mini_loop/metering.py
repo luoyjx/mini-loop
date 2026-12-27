@@ -101,6 +101,8 @@ class TokenMeter:
         self._calibration = calibration
         self.smoothing = smoothing
         self.observations = 0
+        #: What the last summary left in the context, or less; see `grown`.
+        self._left: int | None = None
 
     @property
     def calibrated(self) -> bool:
@@ -206,6 +208,30 @@ class TokenMeter:
         ):
             return estimate_tokens(messages)
         return self.used(messages)
+
+    def summarized(self, used: int) -> None:
+        """Note that a summary replaced the transcript and left `used` tokens."""
+
+        self._left = used
+
+    def grown(self, used: int) -> int:
+        """How much of `used` was added since the last summary.
+
+        A summary shrinks neither the system prompt nor the tool schemas.
+        Where those alone reach the threshold, the context is still over it
+        afterwards, and a decision that only looks at the size summarizes
+        again before every request: a second model call for each, which also
+        throws away the results the request was about. Measured with a
+        threshold of 2,000 tokens and a fixed part of 3,500: 238 summaries for
+        239 requests. Without an earlier summary everything counts as new.
+        """
+
+        if self._left is None:
+            return used
+        # Right after a summary the size is an estimate, and it can be too
+        # high. A smaller reading later is closer to what was left.
+        self._left = min(self._left, used)
+        return used - self._left
 
     def snapshot(self) -> dict[str, Any]:
         """What the meter knows, for events and the console."""

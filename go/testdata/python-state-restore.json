@@ -599,7 +599,7 @@
   ],
   "not_run_result": "[not run] This tool was awaiting approval when the process terminated. It was never executed and had no side effect. Ask again if it is still needed.",
   "source_sha256": {
-    "agent.py": "da6da1cbad3ce5a8694d53fb21c8ff377ad52c1c903b6317214df07611ab2637",
+    "agent.py": "64cee2432b61338bb83a88f7164896bb94b275d058203f9a407aab65af960dee",
     "manager.py": "bce2b5a2cf59da3774362bacb08b044e3f05251401eaf8843cb5bb1e16625560",
     "session.py": "3baf91300d0e896930e911ed4d06b87a1e7eb707fb3bc70cb0a5e8ba79a7285b",
     "storage.py": "271010d955eeb00a1ae56050b37f990ad3a477e6e87ea777e1178d2c8c325159"

@@ -1030,7 +1030,7 @@ MUTATIONS = [
     ),
     Mutation(
         "worktree-sandbox-cannot-commit", 160, "mini_loop/sandbox.py",
-        "            if common is not None and common not in self.writable_roots:",
+        '            if gitdir is not None and not self._can_write(gitdir / "gitdir"):',
         "            if False:",
         "tests/test_sandbox.py::test_a_worktree_sandbox_can_write_the_shared_git_dir",
         "a git worktree's sandbox allows its shared .git dir: the harness "

@@ -238,8 +238,9 @@ def audit(manager, *, environ=None) -> list[Finding]:
                 "shell-confinement-unavailable",
                 f"confinement was requested but is unavailable: {reason}. Shell "
                 "commands are running on the host with the agent's full rights.",
-                "run this deployment in a container, or on a host where a "
-                "backend exists; passing a different sandbox= will not help",
+                "on Linux, install ml-confine so that its --check succeeds; "
+                "otherwise run this deployment in a container, or on a host "
+                "where a backend exists; passing a different sandbox= will not help",
             )
         )
     elif sandbox is None or _is_null(sandbox, "NullSandbox"):
@@ -251,7 +252,8 @@ def audit(manager, *, environ=None) -> list[Finding]:
                 "rights; `cwd` is the workspace but nothing stops `cd /`. The "
                 "DANGEROUS command list is a typo guard, not confinement -- it "
                 "is substring matching, and `$(echo rm) -rf /` walks past it",
-                "pass sandbox=SeatbeltSandbox(...) (or default_sandbox(workspace))",
+                "pass sandbox=default_sandbox(workspace) (or SeatbeltSandbox(...) "
+                "on macOS, ConfineSandbox(...) on Linux)",
             )
         )
 
@@ -544,7 +546,8 @@ def audit_posture(report: Mapping[str, Any], *, source: str) -> list[Finding]:
                 "shell-confinement-unavailable",
                 f"{source} asked for confinement and could not get it: "
                 f"{posture['sandbox_reason']}",
-                "run it in a container, or on a host with a backend",
+                "on Linux, install ml-confine there; otherwise run it in a "
+                "container, or on a host with a backend",
             )
         )
     elif posture.get("sandbox") in (None, "None", "NullSandbox", "UnavailableSandbox"):

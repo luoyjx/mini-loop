@@ -401,7 +401,7 @@
         {
           "check": "shell-confinement-unavailable",
           "detail": "http://fixture.invalid asked for confinement and could not get it: fixture platform unavailable",
-          "remedy": "run it in a container, or on a host with a backend",
+          "remedy": "on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend",
           "severity": "high"
         },
         {
@@ -412,7 +412,7 @@
         }
       ],
       "name": "unavailable-sandbox",
-      "rendered": "[HIGH    ] action-journal\n           http://fixture.invalid cannot tell, after a restart, which side effects already happened\n           -> start it with a SQLite state store\n[HIGH    ] authentication\n           http://fixture.invalid accepts unauthenticated callers; every session and transcript on it is readable by anyone who can reach it\n           -> set MINILOOP_API_TOKEN on the server\n[HIGH    ] secret-masking\n           http://fixture.invalid does not mask credentials in tool output\n           -> start it with secrets=SecretRegistry.from_environ()\n[HIGH    ] shell-confinement-unavailable\n           http://fixture.invalid asked for confinement and could not get it: fixture platform unavailable\n           -> run it in a container, or on a host with a backend\n[MEDIUM  ] durable-state\n           http://fixture.invalid keeps transcripts only in memory\n           -> start it with a SQLite state store\n\n5 finding(s): 4 high, 1 medium",
+      "rendered": "[HIGH    ] action-journal\n           http://fixture.invalid cannot tell, after a restart, which side effects already happened\n           -> start it with a SQLite state store\n[HIGH    ] authentication\n           http://fixture.invalid accepts unauthenticated callers; every session and transcript on it is readable by anyone who can reach it\n           -> set MINILOOP_API_TOKEN on the server\n[HIGH    ] secret-masking\n           http://fixture.invalid does not mask credentials in tool output\n           -> start it with secrets=SecretRegistry.from_environ()\n[HIGH    ] shell-confinement-unavailable\n           http://fixture.invalid asked for confinement and could not get it: fixture platform unavailable\n           -> on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend\n[MEDIUM  ] durable-state\n           http://fixture.invalid keeps transcripts only in memory\n           -> start it with a SQLite state store\n\n5 finding(s): 4 high, 1 medium",
       "report": {
         "authenticated": false,
         "experimental_workflows": false,
@@ -575,7 +575,7 @@
         {
           "check": "shell-confinement-unavailable",
           "detail": "http://fixture.invalid asked for confinement and could not get it: fixture live agent unavailable",
-          "remedy": "run it in a container, or on a host with a backend",
+          "remedy": "on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend",
           "severity": "high"
         },
         {
@@ -586,7 +586,7 @@
         }
       ],
       "name": "live-overrides",
-      "rendered": "[HIGH    ] action-journal\n           http://fixture.invalid cannot tell, after a restart, which side effects already happened\n           -> start it with a SQLite state store\n[HIGH    ] authentication\n           http://fixture.invalid accepts unauthenticated callers; every session and transcript on it is readable by anyone who can reach it\n           -> set MINILOOP_API_TOKEN on the server\n[HIGH    ] secret-unregistered\n           http://fixture.invalid has a secret registry but 2 credential-shaped variable(s) in its environment are not registered, so the shell inherits them and their values reach tool output unmasked\n           -> register them on the server (SecretRegistry.from_environ() picks up every credential-shaped name)\n[HIGH    ] shell-confinement-unavailable\n           http://fixture.invalid asked for confinement and could not get it: fixture live agent unavailable\n           -> run it in a container, or on a host with a backend\n[MEDIUM  ] durable-state\n           http://fixture.invalid keeps transcripts only in memory\n           -> start it with a SQLite state store\n\n5 finding(s): 4 high, 1 medium",
+      "rendered": "[HIGH    ] action-journal\n           http://fixture.invalid cannot tell, after a restart, which side effects already happened\n           -> start it with a SQLite state store\n[HIGH    ] authentication\n           http://fixture.invalid accepts unauthenticated callers; every session and transcript on it is readable by anyone who can reach it\n           -> set MINILOOP_API_TOKEN on the server\n[HIGH    ] secret-unregistered\n           http://fixture.invalid has a secret registry but 2 credential-shaped variable(s) in its environment are not registered, so the shell inherits them and their values reach tool output unmasked\n           -> register them on the server (SecretRegistry.from_environ() picks up every credential-shaped name)\n[HIGH    ] shell-confinement-unavailable\n           http://fixture.invalid asked for confinement and could not get it: fixture live agent unavailable\n           -> on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend\n[MEDIUM  ] durable-state\n           http://fixture.invalid keeps transcripts only in memory\n           -> start it with a SQLite state store\n\n5 finding(s): 4 high, 1 medium",
       "report": {
         "authenticated": false,
         "experimental_workflows": false,
@@ -1029,12 +1029,12 @@
         {
           "check": "shell-confinement-unavailable",
           "detail": "http://fixture.invalid asked for confinement and could not get it: fixture backend unavailable",
-          "remedy": "run it in a container, or on a host with a backend",
+          "remedy": "on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend",
           "severity": "high"
         }
       ],
       "name": "error-precedence",
-      "rendered": "[HIGH    ] action-journal\n           http://fixture.invalid cannot tell, after a restart, which side effects already happened\n           -> start it with a SQLite state store\n[HIGH    ] durable-state-failing\n           http://fixture.invalid has a state store whose writes are failing: fixture writes failing\n           -> check disk space and permissions on the server's database path\n[HIGH    ] secret-masking\n           http://fixture.invalid does not mask credentials in tool output\n           -> start it with secrets=SecretRegistry.from_environ()\n[HIGH    ] shell-confinement-unavailable\n           http://fixture.invalid asked for confinement and could not get it: fixture backend unavailable\n           -> run it in a container, or on a host with a backend\n\n4 finding(s): 4 high",
+      "rendered": "[HIGH    ] action-journal\n           http://fixture.invalid cannot tell, after a restart, which side effects already happened\n           -> start it with a SQLite state store\n[HIGH    ] durable-state-failing\n           http://fixture.invalid has a state store whose writes are failing: fixture writes failing\n           -> check disk space and permissions on the server's database path\n[HIGH    ] secret-masking\n           http://fixture.invalid does not mask credentials in tool output\n           -> start it with secrets=SecretRegistry.from_environ()\n[HIGH    ] shell-confinement-unavailable\n           http://fixture.invalid asked for confinement and could not get it: fixture backend unavailable\n           -> on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend\n\n4 finding(s): 4 high",
       "report": {
         "authenticated": true,
         "posture": {

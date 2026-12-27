@@ -21,8 +21,8 @@ import (
 )
 
 func TestLauncherSQLiteRestoreRebindsCurrentSeatbeltPolicy(t *testing.T) {
-	if !sandbox.Available() {
-		t.Skip(*sandbox.UnavailableReason())
+	if _, err := os.Stat(sandbox.Binary); err != nil {
+		t.Skip("Seatbelt is not on this host")
 	}
 	ctx := context.Background()
 	root := t.TempDir()

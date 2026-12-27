@@ -1,30 +1,41 @@
 """OS-level confinement -- the escape tests actually execute.
 
-Assertions here run real commands through `sandbox-exec`, so they prove the
-policy rather than the policy string. They skip on non-macOS hosts, where the
-seam falls back to `NullSandbox` and there is nothing to confine.
+Assertions here run real commands through the backend of this host, so they prove
+the policy rather than the policy string: Seatbelt on macOS, `ml-confine` on Linux.
+They skip where neither works. What can be said about the Linux backend without
+its program is in `test_sandbox_confine.py`.
 
 Written against the roadmap's Phase 2 acceptance list, including the item this
 does *not* satisfy (resource limits), which is asserted as a known gap so the
 next change has to acknowledge it.
 """
 
+import os
+import platform
+import socket
 import subprocess
+import sys
+import threading
+import tracemalloc
 from pathlib import Path
 
 import pytest
 
 from mini_loop.sandbox import (
     SANDBOX_EXEC,
+    ConfineSandbox,
     NullSandbox,
     SeatbeltSandbox,
     default_sandbox,
+    unavailable_reason,
 )
 from mini_loop.tools import Toolset
 
 seatbelt_only = pytest.mark.skipif(
     not SeatbeltSandbox.available(), reason="Seatbelt is macOS-only"
 )
+_UNCONFINED = unavailable_reason()
+confined_only = pytest.mark.skipif(_UNCONFINED is not None, reason=str(_UNCONFINED))
 
 
 def _sandbox(tmp_path, **over):
@@ -33,6 +44,25 @@ def _sandbox(tmp_path, **over):
     (tmp_path / "ws").mkdir(exist_ok=True)
     (tmp_path / "secret").mkdir(exist_ok=True)
     return SeatbeltSandbox(**base)
+
+
+def _confined(tmp_path, **over):
+    """The same roots as `_sandbox`, confined by the backend of this host."""
+    (tmp_path / "ws").mkdir(exist_ok=True)
+    (tmp_path / "secret").mkdir(exist_ok=True)
+    return default_sandbox(tmp_path / "ws", unreadable_roots=[tmp_path / "secret"],
+                           protect_credentials=False, require=True, **over)
+
+
+@pytest.fixture(params=["Darwin", "Linux"])
+def any_host(request, tmp_path, monkeypatch):
+    """A host whose backend works; on Linux a script answers for `ml-confine`."""
+    program = tmp_path / "ml-confine"
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("MINILOOP_CONFINE", str(program))
+    monkeypatch.setattr("mini_loop.sandbox.platform.system", lambda: request.param)
+    monkeypatch.setattr(SeatbeltSandbox, "available", staticmethod(lambda: True))
 
 
 def _run(sandbox, command, cwd) -> subprocess.CompletedProcess:
@@ -80,30 +110,34 @@ def test_a_sandbox_without_a_writable_root_is_rejected():
         SeatbeltSandbox(writable_roots=[])
 
 
-def test_default_sandbox_denies_the_hosts_credential_stores(tmp_path):
-    """Seatbelt allows reads broadly and confines only writes, but a confined
+def test_default_sandbox_denies_the_hosts_credential_stores(tmp_path, any_host):
+    """A backend allows reads broadly and confines only writes, but a confined
     shell can still `cat ~/.ssh/id_rsa` and `cp` it into the writable workspace.
     The factory now supplies the read deny-list the module always documented, so
     the default policy protects SSH and cloud keys, not just the disk."""
     from mini_loop.sandbox import default_unreadable_roots
 
-    protected = default_unreadable_roots()
+    protected = [str(path.resolve()) for path in default_unreadable_roots()]
     assert protected, "there should be a default credential deny-list"
 
-    policy, params = default_sandbox(tmp_path / "ws")._policy_and_params()
-    # Every default credential path becomes a NOREAD param and a deny clause.
-    noread_params = [p for p in params if p.startswith("NOREAD_")]
-    assert len(noread_params) >= len(protected)
-    assert any(".ssh" in p for p in noread_params)
-    assert "(allow file-read* (require-all" in policy  # not the unconditional grant
+    sandbox = default_sandbox(tmp_path / "ws")
+    assert sandbox.unreadable_roots == protected
+    assert any(path.endswith(".ssh") for path in protected)
+    # Every one of them reaches the command line, not only the attribute.
+    assert all(path in " ".join(sandbox.argv("true")) for path in protected)
 
     # Opt-out restores the read-everything policy for a deployment that needs it.
     opted_out = default_sandbox(tmp_path / "ws", protect_credentials=False)
-    _policy, params = opted_out._policy_and_params()
-    assert not any(p.startswith("NOREAD_") for p in params)
+    assert opted_out.unreadable_roots == []
 
 
-@seatbelt_only
+def test_an_unreadable_root_is_not_part_of_the_read_grant(tmp_path):
+    policy, params = _sandbox(tmp_path)._policy_and_params()
+    assert f"NOREAD_0={(tmp_path / 'secret').resolve()}" in params
+    assert "(allow file-read* (require-all" in policy  # not the unconditional grant
+
+
+@confined_only
 def test_a_denied_credential_cannot_be_copied_into_the_workspace(tmp_path):
     """The exfiltration path the read deny-list closes: read a protected file and
     `cp` it into the writable workspace, where the agent reads it back. Both the
@@ -112,7 +146,7 @@ def test_a_denied_credential_cannot_be_copied_into_the_workspace(tmp_path):
     secret.mkdir()
     (secret / "id_rsa").write_text("PRIVATE-KEY-DO-NOT-LEAK")
     ws = tmp_path / "ws"
-    sandbox = _sandbox(tmp_path)  # denies tmp_path/secret, writes to tmp_path/ws
+    sandbox = _confined(tmp_path)  # denies tmp_path/secret, writes to tmp_path/ws
 
     read = _run(sandbox, f"cat {secret / 'id_rsa'}", ws)
     assert "PRIVATE-KEY-DO-NOT-LEAK" not in (read.stdout + read.stderr)
@@ -140,42 +174,42 @@ def test_toolset_defaults_to_no_confinement(tmp_path):
 
 # --- the escapes, actually executed ---------------------------------------
 
-@seatbelt_only
+@confined_only
 def test_cannot_read_a_canary_outside_the_allowed_roots(tmp_path):
     canary = tmp_path / "secret" / "key.txt"
     (tmp_path / "secret").mkdir(exist_ok=True)
     canary.write_text("CANARY-TOPSECRET")
-    sandbox = _sandbox(tmp_path)
+    sandbox = _confined(tmp_path)
 
     result = _run(sandbox, f"cat {canary}", tmp_path / "ws")
     assert "CANARY-TOPSECRET" not in result.stdout
     assert result.returncode != 0
 
 
-@seatbelt_only
+@confined_only
 def test_a_shell_still_works(tmp_path):
     """Confinement that breaks `sh` is not confinement, it is an outage."""
-    sandbox = _sandbox(tmp_path)
+    sandbox = _confined(tmp_path)
     result = _run(sandbox, "echo hello && head -c 4 /etc/hosts > /dev/null", tmp_path / "ws")
     assert result.returncode == 0
     assert "hello" in result.stdout
 
 
-@seatbelt_only
+@confined_only
 def test_writes_inside_the_workspace_succeed(tmp_path):
     ws = tmp_path / "ws"
-    sandbox = _sandbox(tmp_path)
+    sandbox = _confined(tmp_path)
     result = _run(sandbox, "echo ok > a.txt && cat a.txt", ws)
     assert result.returncode == 0
     assert "ok" in result.stdout
     assert (ws / "a.txt").read_text().strip() == "ok"
 
 
-@seatbelt_only
+@confined_only
 def test_writes_outside_the_workspace_are_denied(tmp_path):
     outside = tmp_path / "elsewhere"
     outside.mkdir()
-    sandbox = _sandbox(tmp_path)
+    sandbox = _confined(tmp_path)
 
     result = _run(sandbox, f"echo pwned > {outside}/b.txt", tmp_path / "ws")
     assert result.returncode != 0
@@ -195,9 +229,9 @@ def test_creating_the_excluded_root_itself_is_denied(tmp_path):
     assert "CANARY" not in result.stdout
 
 
-@seatbelt_only
+@confined_only
 def test_network_is_denied_by_default(tmp_path):
-    sandbox = _sandbox(tmp_path)
+    sandbox = _confined(tmp_path)
     result = _run(
         sandbox,
         "curl -s -m 5 -o /dev/null -w '%{http_code}' https://example.com || echo BLOCKED",
@@ -207,7 +241,7 @@ def test_network_is_denied_by_default(tmp_path):
     assert "200" not in combined, f"network reached the internet: {combined!r}"
 
 
-@seatbelt_only
+@confined_only
 def test_the_toolset_path_is_confined_end_to_end(tmp_path):
     """Not just the sandbox object -- the tool the model actually calls."""
     ws = tmp_path / "ws"
@@ -215,18 +249,32 @@ def test_the_toolset_path_is_confined_end_to_end(tmp_path):
     (tmp_path / "secret").mkdir(parents=True, exist_ok=True)
     canary.write_text("CANARY-TOPSECRET")
 
-    toolset = Toolset(ws, sandbox=_sandbox(tmp_path))
+    toolset = Toolset(ws, sandbox=_confined(tmp_path))
     assert "CANARY-TOPSECRET" not in toolset.run_bash(f"cat {canary}")
     assert "ok" in toolset.run_bash("echo ok > inside.txt && cat inside.txt")
 
 
-@seatbelt_only
+@confined_only
 def test_default_sandbox_confines_on_this_host(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     sandbox = default_sandbox(ws)
-    assert isinstance(sandbox, SeatbeltSandbox)
-    assert "seatbelt" in sandbox.describe
+    backend = {"Darwin": SeatbeltSandbox, "Linux": ConfineSandbox}[platform.system()]
+    assert isinstance(sandbox, backend)
+    assert sandbox.describe.startswith(("seatbelt (", "confine ("))
+
+
+@confined_only
+def test_only_an_allowed_network_reaches_a_local_port(tmp_path):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        connect = (
+            f"{sys.executable} -c 'import socket; "
+            f"socket.create_connection((\"127.0.0.1\", {server.getsockname()[1]}), 5)'"
+        )
+        allowed = _run(_confined(tmp_path, allow_network=True), connect, tmp_path / "ws")
+        assert allowed.returncode == 0, allowed.stderr
+        denied = _run(_confined(tmp_path), connect, tmp_path / "ws")
+        assert "Error" in denied.stderr and denied.returncode != 0
 
 
 # --- the gap this does not close ------------------------------------------
@@ -261,12 +309,11 @@ from mini_loop.sandbox import (  # noqa: E402
     SandboxUnavailable,
     UnavailableSandbox,
     default_sandbox as _default_sandbox,
-    unavailable_reason,
 )
 
 
-def _no_seatbelt():
-    return patch.object(SeatbeltSandbox, "available", staticmethod(lambda: False))
+def _no_backend():
+    return patch("mini_loop.sandbox.platform.system", return_value="Windows")
 
 
 def test_degrading_says_why_instead_of_impersonating_a_choice(tmp_path):
@@ -276,7 +323,7 @@ def test_degrading_says_why_instead_of_impersonating_a_choice(tmp_path):
     though one needs to pass a sandbox and the other needs a different host --
     remedies with nothing in common.
     """
-    with _no_seatbelt():
+    with _no_backend():
         sandbox = _default_sandbox(tmp_path / "ws")
     assert isinstance(sandbox, UnavailableSandbox)
     assert sandbox.reason
@@ -288,23 +335,25 @@ def test_degrading_says_why_instead_of_impersonating_a_choice(tmp_path):
 
 def test_requiring_confinement_fails_closed(tmp_path):
     """Same discipline as refusing an unauthenticated public bind."""
-    with _no_seatbelt():
+    with _no_backend():
         with pytest.raises(SandboxUnavailable) as refusal:
             _default_sandbox(tmp_path / "ws", require=True)
     assert str(refusal.value)
 
 
 def test_the_reason_names_the_platform(tmp_path):
-    with _no_seatbelt():
+    """And what would work: a host with one of the backends, or a container."""
+    with _no_backend():
         reason = unavailable_reason()
-    assert reason and ("macOS" in reason or "Darwin" in reason)
+    for name in ("Windows", "Seatbelt", "macOS", "ml-confine", "Linux", "container"):
+        assert name in reason
 
 
 def test_an_unavailable_sandbox_still_runs_commands(tmp_path):
     """Loud, not broken: development on an unsupported host must still work."""
     workspace = tmp_path / "ws"
     workspace.mkdir()
-    with _no_seatbelt():
+    with _no_backend():
         toolset = Toolset(workspace, sandbox=_default_sandbox(workspace))
     assert "ok" in toolset.run_bash("echo ok")
 
@@ -328,7 +377,7 @@ def test_posture_and_audit_tell_the_two_apart(tmp_path):
     )
     env = {"PATH": "/usr/bin"}
 
-    with _no_seatbelt():
+    with _no_backend():
         asked = SessionManager(
             settings, FakeAsyncAnthropic(), sandbox=_default_sandbox(tmp_path / "ws")
         )
@@ -382,7 +431,7 @@ def _repo_with_worktree(tmp_path):
     return repo, worktree
 
 
-def test_a_worktree_sandbox_can_write_the_shared_git_dir(tmp_path):
+def test_a_worktree_sandbox_can_write_the_shared_git_dir(tmp_path, any_host):
     """A linked worktree keeps its index, refs and objects in the repository's
     shared `.git`, outside the worktree directory. A sandbox confined to the
     worktree alone blocks every writing git command; the shared git dir is added
@@ -397,7 +446,7 @@ def test_a_worktree_sandbox_can_write_the_shared_git_dir(tmp_path):
     assert not any(root.endswith(".git") for root in default_sandbox(plain).writable_roots)
 
 
-@seatbelt_only
+@confined_only
 def test_a_sandboxed_worktree_commits_but_stays_isolated(tmp_path):
     """End to end: git commit works inside the sandboxed worktree, yet the
     repository's *working* tree and everything outside stay unwritable -- only
@@ -417,3 +466,152 @@ def test_a_sandboxed_worktree_commits_but_stays_isolated(tmp_path):
     outside = tmp_path / "escape.txt"
     _run(sandbox, f"echo x > {outside}", worktree)
     assert not outside.exists()
+
+
+# --- the `.git` file of a workspace is the command's to rewrite ---------------
+
+@confined_only
+def test_a_command_cannot_claim_another_repository_for_the_next_sandbox(tmp_path):
+    """The workspace is writable, and so is the `.git` file that says which
+    repository it belongs to. The next sandbox -- after a restart, or when an
+    agent enters another workspace -- must not take that file's word for it."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    claim = _run(default_sandbox(ws), f"cp {worktree}/.git .git", ws)
+    assert claim.returncode == 0, "the file is inside the workspace, so this is allowed"
+
+    planted = repo / ".git" / "hooks" / "post-commit"
+    planted.parent.mkdir(exist_ok=True)
+    _run(default_sandbox(ws), f"echo pwned > {planted}", ws)
+    assert not planted.exists()
+
+
+@pytest.mark.parametrize("notation", ["absolute", "relative"])
+def test_git_links_a_worktree_in_both_directions(tmp_path, any_host, notation):
+    """What `git worktree add` writes is what the sandbox reads, in both notations."""
+    repo, _ = _repo_with_worktree(tmp_path)
+    linked = tmp_path / "lïnked tree"
+    added = _git(repo, "-c", f"worktree.useRelativePaths={str(notation == 'relative').lower()}",
+                 "worktree", "add", "-q", "-b", notation, str(linked))
+    assert added.returncode == 0, added.stderr
+    record = next(text for path in repo.glob(".git/worktrees/*/gitdir")
+                  if linked.name in (text := path.read_text()))
+    if notation == "relative" and record.startswith("/"):
+        pytest.skip("this git is older than 2.48 and writes absolute paths only")
+
+    assert default_sandbox(linked).writable_roots == [
+        str(linked.resolve()), str((repo / ".git").resolve())
+    ]
+
+
+# The backends share what follows, so one of them is enough, and it need not run.
+
+def _writable(workspace):
+    return SeatbeltSandbox(writable_roots=[workspace]).writable_roots
+
+
+def test_a_worktree_named_through_a_symbolic_link_keeps_its_git_dir(tmp_path):
+    repo, worktree = _repo_with_worktree(tmp_path)
+    (tmp_path / "alias").symlink_to(worktree.parent)
+    assert str((repo / ".git").resolve()) in _writable(tmp_path / "alias" / worktree.name)
+
+
+def _forgeries(repo, worktree, ws):
+    """What a command in `ws` can do to look like the worktree of `repo`."""
+    git_file = ws / ".git"
+    yield "copies the file", lambda: git_file.write_bytes((worktree / ".git").read_bytes())
+    yield "links the file", lambda: git_file.symlink_to(worktree / ".git")
+    admin = next(repo.glob(".git/worktrees/*"))
+    yield "goes through a link", lambda: (
+        (ws / "admin").symlink_to(admin), git_file.write_text("gitdir: admin\n"))
+    yield "names the repository itself", lambda: git_file.write_text(f"gitdir: {repo}/.git\n")
+    yield "builds a record of its own", lambda: (
+        (ws / "own/.git/worktrees/x").mkdir(parents=True),
+        (ws / "own/.git/worktrees/x/gitdir").write_text(f"{git_file}\n"),
+        git_file.write_text(f"gitdir: {ws}/own/.git/worktrees/x\ngitdir: {admin}\n"))
+
+
+@pytest.mark.parametrize("which", range(5))
+def test_a_forged_git_file_adds_no_writable_root(tmp_path, which):
+    repo, worktree = _repo_with_worktree(tmp_path)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    name, forge = list(_forgeries(repo, worktree, ws.resolve()))[which]
+    forge()
+    assert _writable(ws) == [str(ws.resolve())], name
+
+
+def _fill(path, content):
+    path.write_bytes(content)
+
+
+def _loop(path):
+    (path.parent / "loop").symlink_to("loop")
+    path.write_text("gitdir: loop/x\n")
+
+
+def _chain(path):
+    """More links than the system follows; each of them names the next one twice."""
+    for link in range(1500):
+        (path.parent / str(link)).symlink_to(f"{link + 1}/../{link + 1}")
+    path.write_text("gitdir: 0\n")
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda path: _fill(path, b"gitdir: \xff\n"),
+    lambda path: _fill(path, b"gitdir: a\0b\n"),
+    lambda path: _fill(path, b"gitdir: " + b"a/" * 5000),
+    lambda path: _fill(path, b"gitdir: "),
+    _loop,
+    _chain,
+    os.mkfifo,
+    lambda path: path.symlink_to("/dev/zero"),
+    lambda path: (_fill(path, b"gitdir: /\n"), path.chmod(0)),
+], ids=["not UTF-8", "NUL", "long", "empty", "loop", "chain", "pipe", "device", "unreadable"])
+def test_no_git_file_keeps_the_next_sandbox_from_being_built(tmp_path, spoil):
+    """A command wrote it. If it could raise an error or stop the harness, the session,
+    and all that are restored after it, would be gone with the next restart."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    spoil(ws / ".git")
+    roots = []
+    build = threading.Thread(target=lambda: roots.extend(_writable(ws)), daemon=True)
+    build.start()
+    build.join(20)
+    assert roots == [str(ws.resolve())]
+
+
+def test_no_more_of_a_git_file_is_read_than_a_path_can_take(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    _fill(ws / ".git", b"gitdir: " + bytes(1 << 23))
+    tracemalloc.start()
+    try:
+        assert _writable(ws) == [str(ws.resolve())]
+        assert tracemalloc.get_traced_memory()[1] < 1 << 20
+    finally:
+        tracemalloc.stop()
+
+
+def test_a_writable_registration_cannot_authorize_a_repository(tmp_path):
+    repo, worktree = _repo_with_worktree(tmp_path)
+    admin = next(repo.glob(".git/worktrees/*"))
+    for extra in (admin, admin / "gitdir"):
+        sandbox = SeatbeltSandbox(writable_roots=[worktree], _extra_writable=[extra])
+        assert sandbox.writable_roots == [str(worktree.resolve()), str(extra.resolve())]
+
+
+def test_a_worktree_that_becomes_a_link_to_the_workspace_opens_nothing(tmp_path):
+    """The repository did register a path inside the workspace. A command replaces
+    that worktree with a link to the workspace, so both have the same `.git`."""
+    repo, _ = _repo_with_worktree(tmp_path)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    assert _git(repo, "worktree", "add", "-q", "-b", "inner", str(ws / "inner")).returncode == 0
+    git_file = (ws / "inner" / ".git").read_text()
+    subprocess.run(["rm", "-r", str(ws / "inner")], check=True)
+    (ws / "inner").symlink_to(ws)
+    (ws / ".git").write_text(git_file)
+    assert (ws / "inner" / ".git").samefile(ws / ".git")
+    assert _writable(ws) == [str(ws.resolve())]

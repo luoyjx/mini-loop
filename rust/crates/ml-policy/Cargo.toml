@@ -1,0 +1,16 @@
+[package]
+name = "ml-policy"
+description = "What a tool call may do: risk, modes, rules, grants and action fingerprints. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ml-protocol.workspace = true
+
+[dev-dependencies]
+ml-contracts.workspace = true

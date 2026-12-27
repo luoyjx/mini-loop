@@ -617,10 +617,11 @@ def _context_contracts(scratch: Path) -> dict[str, object]:
 
 
 def _codex_parity_contracts(scratch: Path) -> dict[str, object]:
-    """Subagent terminal events, turn budgets and AGENTS.md, from real agents."""
+    """Subagent terminal events, turn budgets, summaries and AGENTS.md, from real agents."""
     import asyncio
     from types import SimpleNamespace
     from mini_loop.agent import Agent
+    from mini_loop.compaction import estimate_tokens
     from mini_loop.config import Settings
     from mini_loop.fake_llm import FakeMessage, text, tool
     from mini_loop.project_instructions import instructions_section, load_project_instructions
@@ -693,6 +694,30 @@ def _codex_parity_contracts(scratch: Path) -> dict[str, object]:
         dict(input_tokens=0, output_tokens=0, cache_read_input_tokens=9),
     ]]
 
+    # When a summary is worth a model call. `fixed` stands for the system prompt and the
+    # tools, which no summary shrinks. The provider counts them and what the estimate says
+    # about the messages; a round adds about 900 tokens.
+    async def summarized(threshold, fixed, rounds=16, spoken=3_300):
+        requests = []
+        async def create(**kwargs):
+            count = fixed + estimate_tokens(kwargs["messages"])
+            usage = SimpleNamespace(input_tokens=count, output_tokens=1)
+            if requests[-1] == "compaction":
+                return FakeMessage([text("so far")], "end_turn", usage)
+            number = len(requests)
+            step = tool("load_skill", f"t{number}", name=f"missing-{number}")
+            return FakeMessage([text("y" * spoken), step], "tool_use", usage)
+        async def emit(event):
+            if event["type"] == "model_start":
+                requests.append(event["purpose"])
+        agent = Agent(client=SimpleNamespace(messages=SimpleNamespace(create=create)),
+                      settings=settings(token_threshold=threshold),
+                      workspace=scratch, emit=emit, max_rounds=rounds)
+        await agent.run("go")
+        return {"threshold": threshold, "fixed": fixed, "rounds": rounds, "spoken": spoken,
+                "requests": requests}
+    summaries = [asyncio.run(summarized(4_000, fixed)) for fixed in (0, 1_000, 2_500, 6_000)]
+
     instructions = []
     for index, (files, workspace, roots, limit, *secret) in enumerate([
         ({"p/AGENTS.md": b"ROOT", "p/a/AGENTS.md": b"  INNER\n", "AGENTS.md": b"ABOVE", "p/.git/HEAD": b""}, "p/a", [""], 10_000),
@@ -725,7 +750,7 @@ def _codex_parity_contracts(scratch: Path) -> dict[str, object]:
             "section": instructions_section(SimpleNamespace(state={"project_instructions": loaded})),
         })
     return {"delegations": delegations, "budgets": budgets, "billing": billing,
-            "instructions": instructions}
+            "summaries": summaries, "instructions": instructions}
 
 
 def _subagent_contracts(scratch: Path) -> dict[str, object]:

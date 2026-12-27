@@ -89,7 +89,13 @@ from .run_context import (
     RunContext,
 )
 from .session import AgentSession
-from .sandbox import NullSandbox, Sandbox, SeatbeltSandbox, default_sandbox
+from .sandbox import (
+    ConfineSandbox,
+    NullSandbox,
+    Sandbox,
+    SeatbeltSandbox,
+    default_sandbox,
+)
 from .secrets import (
     DEFAULT_SECRET_PATTERNS,
     MASK,
@@ -217,6 +223,7 @@ __all__ = [
     "ToolStep",
     "Sandbox",
     "SeatbeltSandbox",
+    "ConfineSandbox",
     "NullSandbox",
     "default_sandbox",
     "SecretRegistry",

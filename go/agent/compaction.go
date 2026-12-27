@@ -285,7 +285,9 @@ func (compactor DefaultCompactor) MaybeCompact(ctx context.Context, value Compac
 			result.Events = append(result.Events, CompactionEvent{kind: CompactMicro, count: count})
 		}
 	}
-	if value.Meter.UsedFor(result.Messages, value.Envelope) > compactor.TokenThreshold {
+	// Over the threshold, and with something to gain: a summary cannot shrink
+	// the system prompt and the tool schemas.
+	if used := value.Meter.UsedFor(result.Messages, value.Envelope); used > compactor.TokenThreshold && value.Meter.Grown(used) > compactor.TokenThreshold/2 {
 		value.Messages = result.Messages
 		compressed, err := compactor.Compact(ctx, value)
 		if err != nil {

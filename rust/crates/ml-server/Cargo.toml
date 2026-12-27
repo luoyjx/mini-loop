@@ -1,0 +1,21 @@
+[package]
+name = "ml-server"
+description = "The HTTP and SSE surface and the Web UI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ml-policy.workspace = true
+ml-protocol.workspace = true
+ml-runtime.workspace = true
+ml-store.workspace = true
+
+[dev-dependencies]
+ml-contracts.workspace = true
+ml-exec.workspace = true
+ml-provider.workspace = true

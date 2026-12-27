@@ -231,9 +231,12 @@ func (s *Session) compact(ctx context.Context, envelope string, forced bool) err
 	}
 	s.messages = append([]protocol.Message(nil), result.Messages...)
 	s.publishLive()
+	summarized := false
 	for _, event := range result.Events {
+		summarized = summarized || event.kind == CompactAuto
 		s.events.append(SessionEvent{kind: EventCompact, compact: event})
 	}
+	s.meter.settle(s.meter.UsedFor(s.messages, envelope), summarized)
 	return err
 }
 

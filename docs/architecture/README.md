@@ -13,6 +13,7 @@ authority boundaries.
 | View | Scope | Interactive | PNG preview | Editable source |
 | --- | --- | --- | --- | --- |
 | Python core | Entry, authority, session, agent, context, tools and state | [HTML](python-core.html) | [PNG](python-core.png) | [JSON](python-core.architecture.json) |
+| Rust core | CLI, HTTP/SSE, session, approvals, model, store and Linux helper | [HTML](rust-core.html) | [PNG](rust-core.png) | [JSON](rust-core.architecture.json) |
 | Go runtime | Managed runtime, context, tool gate, child agents and evidence | [HTML](go-runtime.html) | [PNG](go-runtime.png) | [JSON](go-runtime.architecture.json) |
 | Deep Agents server | Authenticated API, queue, worker, graph and persistence | [HTML](deepagents-server.html) | [PNG](deepagents-server.png) | [JSON](deepagents-server.architecture.json) |
 | Temporal prototype | Default-off prototype workflow, activities and fixture | [HTML](temporal-prototype.html) | [PNG](temporal-prototype.png) | [JSON](temporal-prototype.architecture.json) |
@@ -24,7 +25,10 @@ Use the PNGs for quick previews in Markdown or review tools. Regenerate each
 HTML artifact from its adjacent `*.architecture.json`; do not hand-edit the
 generated HTML.
 
-All six specifications were validated with Archify's `showcase` profile against
+The Rust view was added on 2026-12-27 and passed all nine showcase checks.
+The standalone SVG and its matching section in the system map were inspected in Chrome.
+
+The original six specifications were validated with Archify's `showcase` profile against
 repository revision `16ee882d9761d9b2c81e17214821da97e6e443b8`. Each passed
 all nine layout checks with zero errors and zero warnings. Visual inspection used
 the committed 1800 px PNG renders.

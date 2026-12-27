@@ -78,9 +78,9 @@ func ComposeLive(configuration []Finding, observation LiveObservation, environme
 		shellSeverity = High
 	}
 	if observation.SandboxReason != nil {
-		add(shellSeverity, ShellUnavailable, "confinement was requested but is unavailable: "+*observation.SandboxReason+". Shell commands are running on the host with the agent's full rights.", "run this deployment in a container, or on a host where a backend exists; passing a different sandbox= will not help")
+		add(shellSeverity, ShellUnavailable, "confinement was requested but is unavailable: "+*observation.SandboxReason+". Shell commands are running on the host with the agent's full rights.", "on Linux, install ml-confine so that its --check succeeds; otherwise run this deployment in a container, or on a host where a backend exists; passing a different sandbox= will not help")
 	} else if observation.SandboxNull {
-		add(shellSeverity, ShellConfinement, "shell commands run on the host with the agent's full user rights; `cwd` is the workspace but nothing stops `cd /`. The DANGEROUS command list is a typo guard, not confinement -- it is substring matching, and `$(echo rm) -rf /` walks past it", "pass sandbox=SeatbeltSandbox(...) (or default_sandbox(workspace))")
+		add(shellSeverity, ShellConfinement, "shell commands run on the host with the agent's full user rights; `cwd` is the workspace but nothing stops `cd /`. The DANGEROUS command list is a typo guard, not confinement -- it is substring matching, and `$(echo rm) -rf /` walks past it", "pass sandbox=default_sandbox(workspace) (or SeatbeltSandbox(...) on macOS, ConfineSandbox(...) on Linux)")
 	}
 	if hasShell {
 		add(Medium, ResourceLimits, "nothing bounds how much a shell command consumes: memory, disk and CPU are unlimited, and a single command allocated 700 MB unopposed in testing. `bash_timeout` bounds wall time only. A sandbox does not help -- it confines where a command writes, not how much", "run this deployment in a container with memory, disk and CPU limits; shell `ulimit` was measured and does not enforce these on macOS")

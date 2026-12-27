@@ -59,6 +59,61 @@
     },
     {
       "after": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: none; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: none; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "extra": [],
+      "name": "plain",
+      "same_instance": true,
+      "target": "<ROOT>/workspace",
+      "unreadable": [],
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "after": {
         "allow_network": true,
         "argv": [
           "/usr/bin/sandbox-exec",
@@ -113,6 +168,71 @@
         "extra": [],
         "kind": "SeatbeltSandbox",
         "preview": "/usr/bin/sandbox-exec -p '(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed except the protected roots\n(allow file-read* (require-all (require-not (literal (param \"NOREAD_0\"))) (require-not (subpath (param \"NOREAD_0\"))) (require-not (literal (param \"NOREAD_1\"))) (require-not (subpath (param \"NOREAD_1\"))) ))\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))\n\n(allow network-outbound)\n(allow network-inbound)\n(allow system-socket)\n' -D NOREAD_0=<ROOT>/home/.ssh -D NOREAD_1=<ROOT>/home/.netrc -D WRITE_0=<ROOT>/workspace /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.netrc"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "extra": [],
+      "name": "protected-network",
+      "same_instance": false,
+      "target": "<ROOT>/alternate",
+      "unreadable": [
+        "<ROOT>/home/.ssh",
+        "<ROOT>/home/.netrc"
+      ],
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "after": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.netrc\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/alternate, <ROOT>/other/.git; no-read: <ROOT>/home/.ssh, <ROOT>/home/.netrc; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.netrc\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.netrc"
+        ],
+        "writable": [
+          "<ROOT>/alternate",
+          "<ROOT>/other/.git"
+        ]
+      },
+      "allow_network": true,
+      "before": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.netrc\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.netrc; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.netrc\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
         "reason": null,
         "unreadable": [
           "<ROOT>/home/.ssh",
@@ -241,6 +361,87 @@
       "after": {
         "allow_network": false,
         "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/extra\",\"<ROOT>/workspace\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.ssh\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/alternate, <ROOT>/extra, <ROOT>/workspace, <ROOT>/other/.git; no-read: <ROOT>/home/.ssh, <ROOT>/home/.ssh; network denied)",
+        "extra": [
+          "<ROOT>/extra",
+          "<ROOT>/workspace"
+        ],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/extra\",\"<ROOT>/workspace\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.ssh\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.ssh"
+        ],
+        "writable": [
+          "<ROOT>/alternate",
+          "<ROOT>/extra",
+          "<ROOT>/workspace",
+          "<ROOT>/other/.git"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\",\"<ROOT>/workspace\",\"<ROOT>/ordinary\",\"<ROOT>/extra\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.ssh\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace, <ROOT>/workspace, <ROOT>/ordinary, <ROOT>/extra; no-read: <ROOT>/home/.ssh, <ROOT>/home/.ssh; network denied)",
+        "extra": [
+          "<ROOT>/extra",
+          "<ROOT>/workspace"
+        ],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\",\"<ROOT>/workspace\",\"<ROOT>/ordinary\",\"<ROOT>/extra\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.ssh\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.ssh"
+        ],
+        "writable": [
+          "<ROOT>/workspace",
+          "<ROOT>/workspace",
+          "<ROOT>/ordinary",
+          "<ROOT>/extra"
+        ]
+      },
+      "extra": [
+        "<ROOT>/extra",
+        "<ROOT>/workspace"
+      ],
+      "name": "duplicates-extra",
+      "same_instance": false,
+      "target": "<ROOT>/alternate",
+      "unreadable": [
+        "<ROOT>/home/.ssh",
+        "<ROOT>/home/.ssh"
+      ],
+      "writable": [
+        "<ROOT>/workspace",
+        "<ROOT>/workspace",
+        "<ROOT>/ordinary"
+      ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
           "/usr/bin/sandbox-exec",
           "-p",
           "(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed\n(allow file-read*)\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")) (subpath (param \"WRITE_1\")))",
@@ -286,6 +487,66 @@
         ],
         "kind": "SeatbeltSandbox",
         "preview": "/usr/bin/sandbox-exec -p '(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed\n(allow file-read*)\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))' -D WRITE_0=<ROOT>/extra /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/extra"
+        ]
+      },
+      "extra": [
+        "<ROOT>/extra"
+      ],
+      "name": "extra-only",
+      "same_instance": false,
+      "target": "<ROOT>/workspace",
+      "unreadable": [],
+      "writable": []
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\",\"<ROOT>/extra\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace, <ROOT>/extra; no-read: none; network denied)",
+        "extra": [
+          "<ROOT>/extra"
+        ],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\",\"<ROOT>/extra\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/workspace",
+          "<ROOT>/extra"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/extra\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/extra; no-read: none; network denied)",
+        "extra": [
+          "<ROOT>/extra"
+        ],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/extra\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
         "reason": null,
         "unreadable": [],
         "writable": [
@@ -375,6 +636,196 @@
       "after": {
         "allow_network": false,
         "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[\"<ROOT>/protected\\nnewline\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/alternate, <ROOT>/other/.git; no-read: <ROOT>/protected\nnewline; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[\"<ROOT>/protected\\nnewline\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/protected\nnewline"
+        ],
+        "writable": [
+          "<ROOT>/alternate",
+          "<ROOT>/other/.git"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/quote\\\" (allow default) ; space\"],\"unreadable_roots\":[\"<ROOT>/protected\\nnewline\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/quote\" (allow default) ; space; no-read: <ROOT>/protected\nnewline; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/quote\\\" (allow default) ; space\"],\"unreadable_roots\":[\"<ROOT>/protected\\nnewline\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/protected\nnewline"
+        ],
+        "writable": [
+          "<ROOT>/quote\" (allow default) ; space"
+        ]
+      },
+      "extra": [],
+      "name": "policy-syntax-path",
+      "same_instance": false,
+      "target": "<ROOT>/alternate",
+      "unreadable": [
+        "<ROOT>/protected\nnewline"
+      ],
+      "writable": [
+        "<ROOT>/quote\" (allow default) ; space"
+      ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed except the protected roots\n(allow file-read* (require-all (require-not (literal (param \"NOREAD_0\"))) (require-not (subpath (param \"NOREAD_0\"))) ))\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))",
+          "-D",
+          "NOREAD_0=<ROOT>/tab\t",
+          "-D",
+          "WRITE_0=<ROOT>/workspace",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "seatbelt (write: <ROOT>/workspace; no-read: <ROOT>/tab\t; network denied)",
+        "extra": [],
+        "kind": "SeatbeltSandbox",
+        "preview": "/usr/bin/sandbox-exec -p '(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed except the protected roots\n(allow file-read* (require-all (require-not (literal (param \"NOREAD_0\"))) (require-not (subpath (param \"NOREAD_0\"))) ))\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))' -D 'NOREAD_0=<ROOT>/tab\t' -D WRITE_0=<ROOT>/workspace /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/tab\t"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "/usr/bin/sandbox-exec",
+          "-p",
+          "(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed except the protected roots\n(allow file-read* (require-all (require-not (literal (param \"NOREAD_0\"))) (require-not (subpath (param \"NOREAD_0\"))) ))\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))",
+          "-D",
+          "NOREAD_0=<ROOT>/tab\t",
+          "-D",
+          "WRITE_0=<ROOT>/wörk \\ \u001f <&>   日本",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "seatbelt (write: <ROOT>/wörk \\ \u001f <&>   日本; no-read: <ROOT>/tab\t; network denied)",
+        "extra": [],
+        "kind": "SeatbeltSandbox",
+        "preview": "/usr/bin/sandbox-exec -p '(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed except the protected roots\n(allow file-read* (require-all (require-not (literal (param \"NOREAD_0\"))) (require-not (subpath (param \"NOREAD_0\"))) ))\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))' -D 'NOREAD_0=<ROOT>/tab\t' -D 'WRITE_0=<ROOT>/wörk \\ \u001f <&>   日本' /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/tab\t"
+        ],
+        "writable": [
+          "<ROOT>/wörk \\ \u001f <&>   日本"
+        ]
+      },
+      "extra": [],
+      "name": "json-text-path",
+      "same_instance": false,
+      "target": "<ROOT>/workspace",
+      "unreadable": [
+        "<ROOT>/tab\t"
+      ],
+      "writable": [
+        "<ROOT>/wörk \\ \u001f <&>   日本"
+      ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/tab\\t\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/tab\t; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/tab\\t\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/tab\t"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/wörk \\\\ \\u001f <&>   日本\"],\"unreadable_roots\":[\"<ROOT>/tab\\t\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/wörk \\ \u001f <&>   日本; no-read: <ROOT>/tab\t; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/wörk \\\\ \\u001f <&>   日本\"],\"unreadable_roots\":[\"<ROOT>/tab\\t\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/tab\t"
+        ],
+        "writable": [
+          "<ROOT>/wörk \\ \u001f <&>   日本"
+        ]
+      },
+      "extra": [],
+      "name": "json-text-path",
+      "same_instance": false,
+      "target": "<ROOT>/workspace",
+      "unreadable": [
+        "<ROOT>/tab\t"
+      ],
+      "writable": [
+        "<ROOT>/wörk \\ \u001f <&>   日本"
+      ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
           "/usr/bin/sandbox-exec",
           "-p",
           "(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed\n(allow file-read*)\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")) (subpath (param \"WRITE_1\")))",
@@ -438,6 +889,63 @@
       "after": {
         "allow_network": false,
         "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/alternate, <ROOT>/other/.git; no-read: none; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/alternate\",\"<ROOT>/other/.git\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/alternate",
+          "<ROOT>/other/.git"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/linked\",\"<ROOT>/repo/.git\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/linked, <ROOT>/repo/.git; no-read: none; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/linked\",\"<ROOT>/repo/.git\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/linked",
+          "<ROOT>/repo/.git"
+        ]
+      },
+      "extra": [],
+      "name": "linked-worktree",
+      "same_instance": false,
+      "target": "<ROOT>/alternate",
+      "unreadable": [],
+      "writable": [
+        "<ROOT>/linked"
+      ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
           "/usr/bin/sandbox-exec",
           "-p",
           "(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed\n(allow file-read*)\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))",
@@ -476,6 +984,61 @@
         "extra": [],
         "kind": "SeatbeltSandbox",
         "preview": "/usr/bin/sandbox-exec -p '(version 1)\n(deny default)\n\n; child processes inherit this policy\n(allow process-exec)\n(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n\n; a process that cannot write /dev/null cannot redirect output\n(allow file-write-data\n  (require-all\n    (path \"/dev/null\")\n    (vnode-type CHARACTER-DEVICE)))\n\n; machine facts: without these, tooling that probes the CPU or hostname fails\n(allow sysctl-read)\n(allow mach-lookup)\n(allow ipc-posix-sem)\n(allow user-preference-read)\n\n; interactive tools expect a tty\n(allow pseudo-tty)\n(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\"))\n\n; reads allowed\n(allow file-read*)\n; writes confined to the declared roots\n(allow file-write* (subpath (param \"WRITE_0\")))' -D WRITE_0=<ROOT>/workspace /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "extra": [],
+      "name": "symlink-and-missing",
+      "same_instance": true,
+      "target": "<ROOT>/alias",
+      "unreadable": [],
+      "writable": [
+        "<ROOT>/alias/missing/.."
+      ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: none; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: none; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
         "reason": null,
         "unreadable": [],
         "writable": [
@@ -557,9 +1120,74 @@
       "writable": [
         "~/project"
       ]
+    },
+    {
+      "after": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.aws\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.aws; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.aws\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.aws"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "allow_network": false,
+      "before": {
+        "allow_network": false,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/home/project\"],\"unreadable_roots\":[\"<ROOT>/home/.aws\"],\"allow_network\":false}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/home/project; no-read: <ROOT>/home/.aws; network denied)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/home/project\"],\"unreadable_roots\":[\"<ROOT>/home/.aws\"],\"allow_network\":false}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.aws"
+        ],
+        "writable": [
+          "<ROOT>/home/project"
+        ]
+      },
+      "extra": [],
+      "name": "home-expansion",
+      "same_instance": false,
+      "target": "<ROOT>/workspace",
+      "unreadable": [
+        "~/.aws"
+      ],
+      "writable": [
+        "~/project"
+      ]
     }
   ],
   "command": "printf '%s\\n' 'hello; $(false)'",
+  "confine_programs": [
+    "/usr/local/bin/ml-confine",
+    "/usr/bin/ml-confine"
+  ],
   "credential_roots": [
     "<ROOT>/home/.ssh",
     "<ROOT>/home/.aws",
@@ -577,9 +1205,14 @@
       "name": "empty-writable"
     },
     {
-      "kind": "UnicodeDecodeError",
-      "message": "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
-      "name": "invalid-marker-encoding"
+      "kind": "ValueError",
+      "message": "ml-confine must be named by an absolute path, not ml-confine",
+      "name": "relative-program"
+    },
+    {
+      "kind": "SandboxUnavailable",
+      "message": "<ROOT>/workspace/bin/ml-confine is inside a writable root, where the commands it confines could replace it",
+      "name": "program-in-writable-root"
     }
   ],
   "factory_defaults": {
@@ -630,9 +1263,22 @@
       "<ROOT>/workspace"
     ]
   },
+  "files": {
+    "<ROOT>/alternate/.git": "gitdir: ../other/.git/worktrees/alternate\n",
+    "<ROOT>/linked/.git": "gitdir: ../repo/.git/worktrees/linked\n",
+    "<ROOT>/other/.git/worktrees/alternate/gitdir": "../../../../alternate/.git\n",
+    "<ROOT>/repo/.git/worktrees/linked/gitdir": "<ROOT>/linked/.git\n"
+  },
+  "links": {
+    "<ROOT>/alias": "<ROOT>/workspace"
+  },
   "markers": [
     {
-      "content": "gitdir: ../repo/.git/worktrees/unit\n",
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
       "name": "relative",
       "writable": [
         "<ROOT>/workspace",
@@ -640,7 +1286,11 @@
       ]
     },
     {
-      "content": "gitdir: <ROOT>/repo/.git/worktrees/unit\n",
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: <ROOT>/repo/.git/worktrees/unit\n"
+      },
+      "links": {},
       "name": "absolute",
       "writable": [
         "<ROOT>/workspace",
@@ -648,45 +1298,219 @@
       ]
     },
     {
-      "content": " gitdir: ../repo/.git/worktrees/unit\n",
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "../../../../workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
+      "name": "registered-relative",
+      "writable": [
+        "<ROOT>/workspace",
+        "<ROOT>/repo/.git"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": " gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
       "name": "leading-space",
       "writable": [
         "<ROOT>/workspace"
       ]
     },
     {
-      "content": "gitdir: ../repo/metadata/worktrees/unit\n",
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir:../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
+      "name": "missing-space",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit \n"
+      },
+      "links": {},
+      "name": "trailing-space",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\r\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\r\n"
+      },
+      "links": {},
+      "name": "crlf",
+      "writable": [
+        "<ROOT>/workspace",
+        "<ROOT>/repo/.git"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/metadata/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/metadata/worktrees/unit\n"
+      },
+      "links": {},
       "name": "wrong-parent",
       "writable": [
         "<ROOT>/workspace"
       ]
     },
     {
-      "content": "gitdir: ../wrong/unit\ngitdir: ../repo/.git/worktrees/unit\n",
+      "files": {
+        "<ROOT>/repo/.git/modules/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/modules/unit\n"
+      },
+      "links": {},
+      "name": "submodule",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../wrong/unit\ngitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
       "name": "later-valid-line",
       "writable": [
-        "<ROOT>/workspace",
-        "<ROOT>/repo/.git"
+        "<ROOT>/workspace"
       ]
     },
     {
-      "content": "ignored gitdir: ../repo/.git/worktrees/unit\n",
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": "ignored gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
       "name": "unicode-line-break",
       "writable": [
-        "<ROOT>/workspace",
-        "<ROOT>/repo/.git"
+        "<ROOT>/workspace"
       ]
     },
     {
-      "content": "",
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n",
+        "<ROOT>/workspace/.git": ""
+      },
+      "links": {},
       "name": "empty",
       "writable": [
         "<ROOT>/workspace"
       ]
     },
     {
-      "content": null,
+      "files": {
+        "<ROOT>/workspace/.git/HEAD": "ref: refs/heads/main\n"
+      },
+      "links": {},
       "name": "directory",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/HEAD": "",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
+      "name": "unregistered",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/another/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
+      "name": "registered-elsewhere",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {},
+      "name": "registered-directory",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/nested/.git\n",
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n"
+      },
+      "links": {
+        "<ROOT>/workspace/nested": "<ROOT>/workspace"
+      },
+      "name": "registered-below-through-link",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/another/.git": "gitdir: ../repo/.git/worktrees/unit\n",
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/another/.git\n"
+      },
+      "links": {
+        "<ROOT>/workspace/.git": "<ROOT>/another/.git"
+      },
+      "name": "marker-is-link",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/another/.git": "gitdir: ../repo/.git/worktrees/unit\n",
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n"
+      },
+      "links": {
+        "<ROOT>/workspace/.git": "<ROOT>/another/.git"
+      },
+      "name": "marker-is-link-to-registered",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/workspace/.git": "gitdir: ../repo/.git/worktrees/unit\n",
+        "<ROOT>/workspace/registration": "<ROOT>/workspace/.git\n"
+      },
+      "links": {
+        "<ROOT>/repo/.git/worktrees/unit/gitdir": "<ROOT>/workspace/registration"
+      },
+      "name": "registration-is-link",
+      "writable": [
+        "<ROOT>/workspace"
+      ]
+    },
+    {
+      "files": {
+        "<ROOT>/workspace/.git": "gitdir: nested/.git/worktrees/unit\n",
+        "<ROOT>/workspace/nested/.git/worktrees/unit/gitdir": "<ROOT>/workspace/.git\n"
+      },
+      "links": {},
+      "name": "repository-inside",
       "writable": [
         "<ROOT>/workspace"
       ]
@@ -704,11 +1528,15 @@
     "reason": null
   },
   "null_rebind_same": true,
+  "program": "<ROOT>/opt/ml-confine",
   "selections": [
     {
       "available": true,
       "binary_exists": true,
       "error": null,
+      "links": {},
+      "name": "seatbelt",
+      "programs": {},
       "protect_credentials": true,
       "require": false,
       "result": {
@@ -763,12 +1591,16 @@
         ]
       },
       "system": "Darwin",
-      "unavailable_reason": null
+      "unavailable_reason": null,
+      "variable": null
     },
     {
       "available": true,
       "binary_exists": true,
       "error": null,
+      "links": {},
+      "name": "seatbelt",
+      "programs": {},
       "protect_credentials": true,
       "require": true,
       "result": {
@@ -823,12 +1655,16 @@
         ]
       },
       "system": "Darwin",
-      "unavailable_reason": null
+      "unavailable_reason": null,
+      "variable": null
     },
     {
       "available": true,
       "binary_exists": true,
       "error": null,
+      "links": {},
+      "name": "seatbelt",
+      "programs": {},
       "protect_credentials": false,
       "require": false,
       "result": {
@@ -859,12 +1695,16 @@
         ]
       },
       "system": "Darwin",
-      "unavailable_reason": null
+      "unavailable_reason": null,
+      "variable": null
     },
     {
       "available": true,
       "binary_exists": true,
       "error": null,
+      "links": {},
+      "name": "seatbelt",
+      "programs": {},
       "protect_credentials": false,
       "require": true,
       "result": {
@@ -895,12 +1735,16 @@
         ]
       },
       "system": "Darwin",
-      "unavailable_reason": null
+      "unavailable_reason": null,
+      "variable": null
     },
     {
       "available": false,
       "binary_exists": false,
       "error": null,
+      "links": {},
+      "name": "seatbelt-missing",
+      "programs": {},
       "protect_credentials": true,
       "require": false,
       "result": {
@@ -915,7 +1759,8 @@
         "reason": "/usr/bin/sandbox-exec is missing on this macOS host"
       },
       "system": "Darwin",
-      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host"
+      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host",
+      "variable": null
     },
     {
       "available": false,
@@ -924,16 +1769,23 @@
         "kind": "SandboxUnavailable",
         "message": "/usr/bin/sandbox-exec is missing on this macOS host"
       },
+      "links": {},
+      "name": "seatbelt-missing",
+      "programs": {},
       "protect_credentials": true,
       "require": true,
       "result": null,
       "system": "Darwin",
-      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host"
+      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host",
+      "variable": null
     },
     {
       "available": false,
       "binary_exists": false,
       "error": null,
+      "links": {},
+      "name": "seatbelt-missing",
+      "programs": {},
       "protect_credentials": false,
       "require": false,
       "result": {
@@ -948,7 +1800,8 @@
         "reason": "/usr/bin/sandbox-exec is missing on this macOS host"
       },
       "system": "Darwin",
-      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host"
+      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host",
+      "variable": null
     },
     {
       "available": false,
@@ -957,16 +1810,23 @@
         "kind": "SandboxUnavailable",
         "message": "/usr/bin/sandbox-exec is missing on this macOS host"
       },
+      "links": {},
+      "name": "seatbelt-missing",
+      "programs": {},
       "protect_credentials": false,
       "require": true,
       "result": null,
       "system": "Darwin",
-      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host"
+      "unavailable_reason": "/usr/bin/sandbox-exec is missing on this macOS host",
+      "variable": null
     },
     {
       "available": false,
-      "binary_exists": true,
+      "binary_exists": false,
       "error": null,
+      "links": {},
+      "name": "no-backend",
+      "programs": {},
       "protect_credentials": true,
       "require": false,
       "result": {
@@ -976,63 +1836,38 @@
           "printf '%s\\n' 'hello; $(false)'"
         ],
         "confined": false,
-        "describe": "unavailable: Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container",
+        "describe": "unavailable: there is no backend for Windows: Seatbelt needs macOS and ml-confine needs Linux, so confinement needs a container",
         "kind": "UnavailableSandbox",
-        "reason": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
+        "reason": "there is no backend for Windows: Seatbelt needs macOS and ml-confine needs Linux, so confinement needs a container"
       },
-      "system": "Linux",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
-    },
-    {
-      "available": false,
-      "binary_exists": true,
-      "error": {
-        "kind": "SandboxUnavailable",
-        "message": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
-      },
-      "protect_credentials": true,
-      "require": true,
-      "result": null,
-      "system": "Linux",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
-    },
-    {
-      "available": false,
-      "binary_exists": true,
-      "error": null,
-      "protect_credentials": false,
-      "require": false,
-      "result": {
-        "argv": [
-          "/bin/sh",
-          "-c",
-          "printf '%s\\n' 'hello; $(false)'"
-        ],
-        "confined": false,
-        "describe": "unavailable: Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container",
-        "kind": "UnavailableSandbox",
-        "reason": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
-      },
-      "system": "Linux",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
-    },
-    {
-      "available": false,
-      "binary_exists": true,
-      "error": {
-        "kind": "SandboxUnavailable",
-        "message": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
-      },
-      "protect_credentials": false,
-      "require": true,
-      "result": null,
-      "system": "Linux",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Linux; there is no Linux or Windows backend yet, so confinement needs a container"
+      "system": "Windows",
+      "unavailable_reason": "there is no backend for Windows: Seatbelt needs macOS and ml-confine needs Linux, so confinement needs a container",
+      "variable": null
     },
     {
       "available": false,
       "binary_exists": false,
+      "error": {
+        "kind": "SandboxUnavailable",
+        "message": "there is no backend for Windows: Seatbelt needs macOS and ml-confine needs Linux, so confinement needs a container"
+      },
+      "links": {},
+      "name": "no-backend",
+      "programs": {},
+      "protect_credentials": true,
+      "require": true,
+      "result": null,
+      "system": "Windows",
+      "unavailable_reason": "there is no backend for Windows: Seatbelt needs macOS and ml-confine needs Linux, so confinement needs a container",
+      "variable": null
+    },
+    {
+      "available": false,
+      "binary_exists": true,
       "error": null,
+      "links": {},
+      "name": "not-installed",
+      "programs": {},
       "protect_credentials": true,
       "require": false,
       "result": {
@@ -1042,31 +1877,502 @@
           "printf '%s\\n' 'hello; $(false)'"
         ],
         "confined": false,
-        "describe": "unavailable: Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container",
+        "describe": "unavailable: ml-confine, which confines commands on Linux, is not at <ROOT>/usr/local/bin/ml-confine or <ROOT>/usr/bin/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container",
         "kind": "UnavailableSandbox",
-        "reason": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+        "reason": "ml-confine, which confines commands on Linux, is not at <ROOT>/usr/local/bin/ml-confine or <ROOT>/usr/bin/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container"
       },
-      "system": "Windows",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+      "system": "Linux",
+      "unavailable_reason": "ml-confine, which confines commands on Linux, is not at <ROOT>/usr/local/bin/ml-confine or <ROOT>/usr/bin/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container",
+      "variable": null
     },
     {
       "available": false,
-      "binary_exists": false,
+      "binary_exists": true,
       "error": {
         "kind": "SandboxUnavailable",
-        "message": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+        "message": "ml-confine, which confines commands on Linux, is not at <ROOT>/usr/local/bin/ml-confine or <ROOT>/usr/bin/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container"
       },
+      "links": {},
+      "name": "not-installed",
+      "programs": {},
       "protect_credentials": true,
       "require": true,
       "result": null,
-      "system": "Windows",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+      "system": "Linux",
+      "unavailable_reason": "ml-confine, which confines commands on Linux, is not at <ROOT>/usr/local/bin/ml-confine or <ROOT>/usr/bin/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container",
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-locally",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-locally",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-locally",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": false,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-locally",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": false,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-by-the-system",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-by-the-system",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-twice",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 3\n",
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "installed-twice",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 3\n",
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {
+        "<ROOT>/usr/local/bin/ml-confine": "<ROOT>/opt/ml-confine"
+      },
+      "name": "installed-as-a-link",
+      "programs": {
+        "<ROOT>/opt/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {
+        "<ROOT>/usr/local/bin/ml-confine": "<ROOT>/opt/ml-confine"
+      },
+      "name": "installed-as-a-link",
+      "programs": {
+        "<ROOT>/opt/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": null
     },
     {
       "available": false,
       "binary_exists": false,
       "error": null,
-      "protect_credentials": false,
+      "links": {},
+      "name": "explains",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 0\n",
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\necho 'ml-confine: bwrap is not installed' >&2\nexit 3\n"
+      },
+      "protect_credentials": true,
       "require": false,
       "result": {
         "argv": [
@@ -1075,25 +2381,452 @@
           "printf '%s\\n' 'hello; $(false)'"
         ],
         "confined": false,
-        "describe": "unavailable: Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container",
+        "describe": "unavailable: <ROOT>/usr/local/bin/ml-confine cannot confine commands on this host: bwrap is not installed",
         "kind": "UnavailableSandbox",
-        "reason": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+        "reason": "<ROOT>/usr/local/bin/ml-confine cannot confine commands on this host: bwrap is not installed"
       },
-      "system": "Windows",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+      "system": "Linux",
+      "unavailable_reason": "<ROOT>/usr/local/bin/ml-confine cannot confine commands on this host: bwrap is not installed",
+      "variable": null
     },
     {
       "available": false,
       "binary_exists": false,
       "error": {
         "kind": "SandboxUnavailable",
-        "message": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+        "message": "<ROOT>/usr/local/bin/ml-confine cannot confine commands on this host: bwrap is not installed"
       },
-      "protect_credentials": false,
+      "links": {},
+      "name": "explains",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 0\n",
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\necho 'ml-confine: bwrap is not installed' >&2\nexit 3\n"
+      },
+      "protect_credentials": true,
       "require": true,
       "result": null,
-      "system": "Windows",
-      "unavailable_reason": "Seatbelt is macOS-only and this host is Windows; there is no Linux or Windows backend yet, so confinement needs a container"
+      "system": "Linux",
+      "unavailable_reason": "<ROOT>/usr/local/bin/ml-confine cannot confine commands on this host: bwrap is not installed",
+      "variable": null
+    },
+    {
+      "available": false,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "silent",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 3\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "argv": [
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": false,
+        "describe": "unavailable: <ROOT>/usr/bin/ml-confine cannot confine commands on this host: exit status 3",
+        "kind": "UnavailableSandbox",
+        "reason": "<ROOT>/usr/bin/ml-confine cannot confine commands on this host: exit status 3"
+      },
+      "system": "Linux",
+      "unavailable_reason": "<ROOT>/usr/bin/ml-confine cannot confine commands on this host: exit status 3",
+      "variable": null
+    },
+    {
+      "available": false,
+      "binary_exists": false,
+      "error": {
+        "kind": "SandboxUnavailable",
+        "message": "<ROOT>/usr/bin/ml-confine cannot confine commands on this host: exit status 3"
+      },
+      "links": {},
+      "name": "silent",
+      "programs": {
+        "<ROOT>/usr/bin/ml-confine": "#!/bin/sh\nexit 3\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": null,
+      "system": "Linux",
+      "unavailable_reason": "<ROOT>/usr/bin/ml-confine cannot confine commands on this host: exit status 3",
+      "variable": null
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named",
+      "programs": {
+        "<ROOT>/opt/ml-confine": "#!/bin/sh\nexit 0\n",
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 3\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": "<ROOT>/opt/ml-confine"
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named",
+      "programs": {
+        "<ROOT>/opt/ml-confine": "#!/bin/sh\nexit 0\n",
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 3\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/opt/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/opt/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": "<ROOT>/opt/ml-confine"
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named-empty",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": ""
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named-empty",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": {
+        "allow_network": true,
+        "argv": [
+          "<ROOT>/usr/local/bin/ml-confine",
+          "--policy",
+          "{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}",
+          "--",
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": true,
+        "describe": "confine (write: <ROOT>/workspace; no-read: <ROOT>/home/.ssh, <ROOT>/home/.aws, <ROOT>/home/.gnupg, <ROOT>/home/.kube, <ROOT>/home/.config/gcloud, <ROOT>/home/.netrc, <ROOT>/home/.docker/config.json, <ROOT>/home/.config/gh, <ROOT>/operator; network allowed)",
+        "extra": [],
+        "kind": "ConfineSandbox",
+        "preview": "<ROOT>/usr/local/bin/ml-confine --policy '{\"version\":1,\"writable_roots\":[\"<ROOT>/workspace\"],\"unreadable_roots\":[\"<ROOT>/home/.ssh\",\"<ROOT>/home/.aws\",\"<ROOT>/home/.gnupg\",\"<ROOT>/home/.kube\",\"<ROOT>/home/.config/gcloud\",\"<ROOT>/home/.netrc\",\"<ROOT>/home/.docker/config.json\",\"<ROOT>/home/.config/gh\",\"<ROOT>/operator\"],\"allow_network\":true}' -- /bin/sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'hello; $(false)'\"'\"''",
+        "reason": null,
+        "unreadable": [
+          "<ROOT>/home/.ssh",
+          "<ROOT>/home/.aws",
+          "<ROOT>/home/.gnupg",
+          "<ROOT>/home/.kube",
+          "<ROOT>/home/.config/gcloud",
+          "<ROOT>/home/.netrc",
+          "<ROOT>/home/.docker/config.json",
+          "<ROOT>/home/.config/gh",
+          "<ROOT>/operator"
+        ],
+        "writable": [
+          "<ROOT>/workspace"
+        ]
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": ""
+    },
+    {
+      "available": false,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named-but-missing",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "argv": [
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": false,
+        "describe": "unavailable: ml-confine, which confines commands on Linux, is not at <ROOT>/opt/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container",
+        "kind": "UnavailableSandbox",
+        "reason": "ml-confine, which confines commands on Linux, is not at <ROOT>/opt/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container"
+      },
+      "system": "Linux",
+      "unavailable_reason": "ml-confine, which confines commands on Linux, is not at <ROOT>/opt/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container",
+      "variable": "<ROOT>/opt/ml-confine"
+    },
+    {
+      "available": false,
+      "binary_exists": false,
+      "error": {
+        "kind": "SandboxUnavailable",
+        "message": "ml-confine, which confines commands on Linux, is not at <ROOT>/opt/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container"
+      },
+      "links": {},
+      "name": "named-but-missing",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": null,
+      "system": "Linux",
+      "unavailable_reason": "ml-confine, which confines commands on Linux, is not at <ROOT>/opt/ml-confine; install it, name its absolute path in MINILOOP_CONFINE, or use a container",
+      "variable": "<ROOT>/opt/ml-confine"
+    },
+    {
+      "available": false,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named-relative",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "argv": [
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": false,
+        "describe": "unavailable: MINILOOP_CONFINE must be an absolute path, not ml-confine",
+        "kind": "UnavailableSandbox",
+        "reason": "MINILOOP_CONFINE must be an absolute path, not ml-confine"
+      },
+      "system": "Linux",
+      "unavailable_reason": "MINILOOP_CONFINE must be an absolute path, not ml-confine",
+      "variable": "ml-confine"
+    },
+    {
+      "available": false,
+      "binary_exists": false,
+      "error": {
+        "kind": "SandboxUnavailable",
+        "message": "MINILOOP_CONFINE must be an absolute path, not ml-confine"
+      },
+      "links": {},
+      "name": "named-relative",
+      "programs": {
+        "<ROOT>/usr/local/bin/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": null,
+      "system": "Linux",
+      "unavailable_reason": "MINILOOP_CONFINE must be an absolute path, not ml-confine",
+      "variable": "ml-confine"
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {},
+      "name": "named-in-the-workspace",
+      "programs": {
+        "<ROOT>/workspace/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "argv": [
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": false,
+        "describe": "unavailable: <ROOT>/workspace/ml-confine is inside a writable root, where the commands it confines could replace it",
+        "kind": "UnavailableSandbox",
+        "reason": "<ROOT>/workspace/ml-confine is inside a writable root, where the commands it confines could replace it"
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": "<ROOT>/workspace/ml-confine"
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": {
+        "kind": "SandboxUnavailable",
+        "message": "<ROOT>/workspace/ml-confine is inside a writable root, where the commands it confines could replace it"
+      },
+      "links": {},
+      "name": "named-in-the-workspace",
+      "programs": {
+        "<ROOT>/workspace/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": null,
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": "<ROOT>/workspace/ml-confine"
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": null,
+      "links": {
+        "<ROOT>/workspace/ml-confine": "<ROOT>/opt/ml-confine"
+      },
+      "name": "named-by-a-link-in-the-workspace",
+      "programs": {
+        "<ROOT>/opt/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": false,
+      "result": {
+        "argv": [
+          "/bin/sh",
+          "-c",
+          "printf '%s\\n' 'hello; $(false)'"
+        ],
+        "confined": false,
+        "describe": "unavailable: <ROOT>/workspace/ml-confine is inside a writable root, where the commands it confines could replace it",
+        "kind": "UnavailableSandbox",
+        "reason": "<ROOT>/workspace/ml-confine is inside a writable root, where the commands it confines could replace it"
+      },
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": "<ROOT>/workspace/ml-confine"
+    },
+    {
+      "available": true,
+      "binary_exists": false,
+      "error": {
+        "kind": "SandboxUnavailable",
+        "message": "<ROOT>/workspace/ml-confine is inside a writable root, where the commands it confines could replace it"
+      },
+      "links": {
+        "<ROOT>/workspace/ml-confine": "<ROOT>/opt/ml-confine"
+      },
+      "name": "named-by-a-link-in-the-workspace",
+      "programs": {
+        "<ROOT>/opt/ml-confine": "#!/bin/sh\nexit 0\n"
+      },
+      "protect_credentials": true,
+      "require": true,
+      "result": null,
+      "system": "Linux",
+      "unavailable_reason": null,
+      "variable": "<ROOT>/workspace/ml-confine"
     }
   ],
   "unavailable": {

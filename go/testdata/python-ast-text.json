@@ -8,37 +8,37 @@
           {
             "file": "agent.py",
             "function": "run",
-            "line": 1230
+            "line": 1235
           },
           {
             "file": "agent.py",
             "function": "_run_one_turn",
-            "line": 1332
+            "line": 1337
           },
           {
             "file": "agent.py",
             "function": "_loop",
-            "line": 1574
+            "line": 1579
           },
           {
             "file": "agent.py",
             "function": "_exec_tool_batch",
-            "line": 1783
+            "line": 1788
           },
           {
             "file": "agent.py",
             "function": "flush_parallel_group",
-            "line": 1761
+            "line": 1766
           },
           {
             "file": "agent.py",
             "function": "result_for",
-            "line": 1736
+            "line": 1741
           },
           {
             "file": "agent.py",
             "function": "_exec_tool",
-            "line": 2129
+            "line": 2134
           },
           {
             "file": "stuck.py",
@@ -96,37 +96,37 @@
           {
             "file": "agent.py",
             "function": "run",
-            "line": 1230
+            "line": 1235
           },
           {
             "file": "agent.py",
             "function": "_run_one_turn",
-            "line": 1332
+            "line": 1337
           },
           {
             "file": "agent.py",
             "function": "_loop",
-            "line": 1574
+            "line": 1579
           },
           {
             "file": "agent.py",
             "function": "_exec_tool_batch",
-            "line": 1783
+            "line": 1788
           },
           {
             "file": "agent.py",
             "function": "flush_parallel_group",
-            "line": 1761
+            "line": 1766
           },
           {
             "file": "agent.py",
             "function": "result_for",
-            "line": 1736
+            "line": 1741
           },
           {
             "file": "agent.py",
             "function": "_exec_tool",
-            "line": 2129
+            "line": 2134
           },
           {
             "file": "stuck.py",
@@ -184,37 +184,37 @@
           {
             "file": "agent.py",
             "function": "run",
-            "line": 1230
+            "line": 1235
           },
           {
             "file": "agent.py",
             "function": "_run_one_turn",
-            "line": 1332
+            "line": 1337
           },
           {
             "file": "agent.py",
             "function": "_loop",
-            "line": 1574
+            "line": 1579
           },
           {
             "file": "agent.py",
             "function": "_exec_tool_batch",
-            "line": 1783
+            "line": 1788
           },
           {
             "file": "agent.py",
             "function": "flush_parallel_group",
-            "line": 1761
+            "line": 1766
           },
           {
             "file": "agent.py",
             "function": "result_for",
-            "line": 1736
+            "line": 1741
           },
           {
             "file": "agent.py",
             "function": "_exec_tool",
-            "line": 2129
+            "line": 2134
           },
           {
             "file": "stuck.py",
@@ -272,37 +272,37 @@
           {
             "file": "agent.py",
             "function": "run",
-            "line": 1230
+            "line": 1235
           },
           {
             "file": "agent.py",
             "function": "_run_one_turn",
-            "line": 1332
+            "line": 1337
           },
           {
             "file": "agent.py",
             "function": "_loop",
-            "line": 1574
+            "line": 1579
           },
           {
             "file": "agent.py",
             "function": "_exec_tool_batch",
-            "line": 1783
+            "line": 1788
           },
           {
             "file": "agent.py",
             "function": "flush_parallel_group",
-            "line": 1761
+            "line": 1766
           },
           {
             "file": "agent.py",
             "function": "result_for",
-            "line": 1736
+            "line": 1741
           },
           {
             "file": "agent.py",
             "function": "_exec_tool",
-            "line": 2129
+            "line": 2134
           },
           {
             "file": "stuck.py",
@@ -360,37 +360,37 @@
           {
             "file": "agent.py",
             "function": "run",
-            "line": 1230
+            "line": 1235
           },
           {
             "file": "agent.py",
             "function": "_run_one_turn",
-            "line": 1332
+            "line": 1337
           },
           {
             "file": "agent.py",
             "function": "_loop",
-            "line": 1574
+            "line": 1579
           },
           {
             "file": "agent.py",
             "function": "_exec_tool_batch",
-            "line": 1783
+            "line": 1788
           },
           {
             "file": "agent.py",
             "function": "flush_parallel_group",
-            "line": 1761
+            "line": 1766
           },
           {
             "file": "agent.py",
             "function": "result_for",
-            "line": 1736
+            "line": 1741
           },
           {
             "file": "agent.py",
             "function": "_exec_tool",
-            "line": 2129
+            "line": 2134
           },
           {
             "file": "stuck.py",

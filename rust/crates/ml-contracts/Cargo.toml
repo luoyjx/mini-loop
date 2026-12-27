@@ -1,0 +1,13 @@
+[package]
+name = "ml-contracts"
+description = "Test support: the contracts that the Python runtime has recorded."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ml-protocol.workspace = true

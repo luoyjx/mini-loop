@@ -5,12 +5,14 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/luoyjx/mini-loop/go/internal/pytext"
 	"github.com/luoyjx/mini-loop/go/shell"
@@ -28,7 +30,7 @@ type Config struct {
 	AllowNetwork    bool
 }
 
-type SeatbeltSandbox struct{ config Config }
+type SeatbeltSandbox struct{ rooted }
 type NullSandbox struct{}
 type UnavailableSandbox struct{ reason string }
 type SandboxUnavailable struct{ Reason string }
@@ -54,18 +56,43 @@ func (sandbox *UnavailableSandbox) Confined() bool         { return false }
 func (sandbox *UnavailableSandbox) SandboxReason() *string { reason := sandbox.reason; return &reason }
 
 func NewSeatbelt(config Config) (*SeatbeltSandbox, error) {
+	roots, err := newRooted(config)
+	if err != nil {
+		return nil, err
+	}
+	return &SeatbeltSandbox{roots}, nil
+}
+func (sandbox *SeatbeltSandbox) ForWorkspace(path string) (shell.Sandbox, error) {
+	config, bound, err := sandbox.rebind(path)
+	if err != nil {
+		return nil, err
+	}
+	if bound {
+		return sandbox, nil
+	}
+	return NewSeatbelt(config)
+}
+func (sandbox *SeatbeltSandbox) Describe() string { return sandbox.describe("seatbelt") }
+func (sandbox *SeatbeltSandbox) Preview(command string) string {
+	return preview(sandbox, command)
+}
+
+// rooted is what the confining backends share: how roots are resolved, bound and shown.
+type rooted struct{ config Config }
+
+func newRooted(config Config) (rooted, error) {
 	var err error
 	config.WritableRoots, err = resolveRoots(config.WritableRoots)
 	if err != nil {
-		return nil, err
+		return rooted{}, err
 	}
 	config.UnreadableRoots, err = resolveRoots(config.UnreadableRoots)
 	if err != nil {
-		return nil, err
+		return rooted{}, err
 	}
 	config.ExtraWritable, err = resolveRoots(config.ExtraWritable)
 	if err != nil {
-		return nil, err
+		return rooted{}, err
 	}
 	for _, extra := range config.ExtraWritable {
 		if !slices.Contains(config.WritableRoots, extra) {
@@ -73,53 +100,64 @@ func NewSeatbelt(config Config) (*SeatbeltSandbox, error) {
 		}
 	}
 	for _, root := range slices.Clone(config.WritableRoots) {
-		common, err := worktreeCommonDir(root)
-		if err != nil {
-			return nil, err
-		}
-		if common != "" && !slices.Contains(config.WritableRoots, common) {
-			config.WritableRoots = append(config.WritableRoots, common)
+		// A registration inside any writable root can be forged by a
+		// command and cannot justify granting access to the whole repository.
+		gitdir := worktreeGitDir(root)
+		if gitdir != "" && !(rooted{config}).canWrite(filepath.Join(gitdir, "gitdir")) {
+			config.WritableRoots = append(config.WritableRoots, filepath.Dir(filepath.Dir(gitdir)))
 		}
 	}
 	if len(config.WritableRoots) == 0 {
-		return nil, ErrNoWritableRoots
+		return rooted{}, ErrNoWritableRoots
 	}
-	return &SeatbeltSandbox{config: config}, nil
+	return rooted{config}, nil
 }
 
 // Configuration returns detached slices; concurrent command construction is read-only.
-func (sandbox *SeatbeltSandbox) Configuration() Config {
-	config := sandbox.config
+func (roots rooted) Configuration() Config {
+	config := roots.config
 	config.WritableRoots = slices.Clone(config.WritableRoots)
 	config.UnreadableRoots = slices.Clone(config.UnreadableRoots)
 	config.ExtraWritable = slices.Clone(config.ExtraWritable)
 	return config
 }
-func (sandbox *SeatbeltSandbox) Confined() bool { return true }
-func (sandbox *SeatbeltSandbox) ForWorkspace(path string) (shell.Sandbox, error) {
+func (rooted) Confined() bool { return true }
+
+// canWrite expects an absolute path without "." and "..", like the roots.
+func (roots rooted) canWrite(path string) bool {
+	return slices.ContainsFunc(roots.config.WritableRoots, func(root string) bool {
+		return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/")
+	})
+}
+
+// rebind returns the configuration for another workspace, or reports that these
+// roots are bound to it already.
+func (roots rooted) rebind(path string) (config Config, bound bool, err error) {
 	target, err := resolve(path)
 	if err != nil {
-		return nil, err
+		return Config{}, false, err
 	}
-	if len(sandbox.config.WritableRoots) == 1 && sandbox.config.WritableRoots[0] == target {
-		return sandbox, nil
+	if len(roots.config.WritableRoots) == 1 && roots.config.WritableRoots[0] == target {
+		return roots.config, true, nil
 	}
-	config := sandbox.Configuration()
+	config = roots.Configuration()
 	config.WritableRoots = []string{target}
-	return NewSeatbelt(config)
+	return config, false, nil
 }
-func (sandbox *SeatbeltSandbox) Describe() string {
-	reads := strings.Join(sandbox.config.UnreadableRoots, ", ")
+func (roots rooted) describe(backend string) string {
+	reads := strings.Join(roots.config.UnreadableRoots, ", ")
 	if reads == "" {
 		reads = "none"
 	}
 	network := "network denied"
-	if sandbox.config.AllowNetwork {
+	if roots.config.AllowNetwork {
 		network = "network allowed"
 	}
-	return fmt.Sprintf("seatbelt (write: %s; no-read: %s; %s)", strings.Join(sandbox.config.WritableRoots, ", "), reads, network)
+	return fmt.Sprintf("%s (write: %s; no-read: %s; %s)", backend, strings.Join(roots.config.WritableRoots, ", "), reads, network)
 }
-func (sandbox *SeatbeltSandbox) Preview(command string) string {
+
+// preview renders the exact command line, for auditing a configuration.
+func preview(sandbox shell.Sandbox, command string) string {
 	argv, _ := sandbox.Argv(command)
 	for index, part := range argv {
 		argv[index] = quote(part)
@@ -176,46 +214,63 @@ func homeDirectory() (string, error) {
 	return account.HomeDir, nil
 }
 
-func worktreeCommonDir(root string) (string, error) {
+// worktreeGitDir returns the registered directory of a linked worktree, or "".
+//
+// The .git file that names it is part of the workspace, so a confined command can
+// rewrite it and claim any repository. Git also keeps the opposite link, outside
+// the workspace: <repo>/.git/worktrees/<name>/gitdir holds the path of the
+// worktree's .git. Only a repository that names this workspace there is shared.
+func worktreeGitDir(root string) string {
 	marker := filepath.Join(root, ".git")
-	info, err := os.Stat(marker)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", nil
+	named, ok := strings.CutPrefix(readGitLink(marker), "gitdir: ")
+	if !ok || named == "" {
+		return ""
 	}
-	data, err := os.ReadFile(marker)
-	if err != nil {
-		return "", nil
+	if !filepath.IsAbs(named) {
+		// Leave ".." in place until symlinks have been resolved.
+		named = root + string(filepath.Separator) + named
 	}
-	for offset := 0; offset < len(data); {
-		_, width, issue := pytext.DecodeRune(data[offset:])
-		if issue != pytext.ValidUTF8 {
-			return "", &MarkerEncodingError{Offset: offset, End: offset + width - 1, Byte: data[offset], Issue: issue}
-		}
-		offset += width
+	// Let the kernel enforce its link traversal limit before walking the path.
+	if info, err := os.Stat(named); err != nil || !info.IsDir() {
+		return ""
 	}
-	for _, line := range strings.FieldsFunc(string(data), lineBreak) {
-		if !strings.HasPrefix(line, "gitdir:") {
-			continue
-		}
-		gitdir := pytext.Strip(strings.TrimPrefix(line, "gitdir:"))
-		if !filepath.IsAbs(gitdir) {
-			gitdir = root + string(filepath.Separator) + gitdir
-		}
-		resolved, err := workspace.ResolvePath(gitdir)
-		if err != nil {
-			return "", err
-		}
-		common := filepath.Dir(filepath.Dir(resolved))
-		if filepath.Base(common) == ".git" {
-			return common, nil
-		}
+	gitdir, err := filepath.EvalSymlinks(named)
+	if err != nil || !utf8.ValidString(gitdir) || filepath.Base(filepath.Dir(gitdir)) != "worktrees" ||
+		filepath.Base(filepath.Dir(filepath.Dir(gitdir))) != ".git" {
+		return ""
 	}
-	return "", nil
-}
-func lineBreak(value rune) bool {
-	return value == '\n' || value == '\r' || value == '\v' || value == '\f' || value == '\x1c' || value == '\x1d' || value == '\x1e' || value == '\x85' || value == '\u2028' || value == '\u2029'
+	// Never follow links in the reverse direction. A command could replace
+	// an old worktree inside the workspace with a link to the workspace.
+	registered := readGitLink(filepath.Join(gitdir, "gitdir"))
+	if !filepath.IsAbs(registered) {
+		registered = filepath.Join(gitdir, registered)
+	}
+	if registered != marker {
+		return ""
+	}
+	return gitdir
 }
 
+// A malformed marker must neither grant a root nor block sandbox construction.
+func readGitLink(name string) string {
+	const limit = 8192
+	file, err := openGitLink(name)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || len(data) > limit || !utf8.Valid(data) {
+		return ""
+	}
+	return strings.TrimRight(string(data), "\r\n")
+}
+
+// MarkerEncodingError is retained for callers checking older constructor errors.
+// Deprecated: malformed worktree markers are ignored.
 type MarkerEncodingError struct {
 	Offset, End int
 	Byte        byte
@@ -251,6 +306,10 @@ type DefaultOptions struct {
 type hostFacts struct {
 	system       string
 	binaryExists bool
+	// confine is the value of MINILOOP_CONFINE. If it is empty, ml-confine is
+	// looked for in confinePrograms.
+	confine         string
+	confinePrograms []string
 }
 
 func currentHost() hostFacts {
@@ -276,19 +335,43 @@ func currentHost() hostFacts {
 		system = "AIX"
 	}
 	_, err := os.Stat(Binary)
-	return hostFacts{system: system, binaryExists: err == nil}
+	return hostFacts{system: system, binaryExists: err == nil, confine: os.Getenv("MINILOOP_CONFINE"), confinePrograms: confinePrograms}
+}
+
+// backend returns what turns a configuration into a sandbox on this host, or
+// SandboxUnavailable.
+func (host hostFacts) backend() (func(Config) (shell.Sandbox, error), error) {
+	switch host.system {
+	case "Darwin":
+		if !host.binaryExists {
+			return nil, &SandboxUnavailable{Reason: Binary + " is missing on this macOS host"}
+		}
+		return func(config Config) (shell.Sandbox, error) { return NewSeatbelt(config) }, nil
+	case "Linux":
+		program, err := host.findConfine()
+		if err != nil {
+			return nil, err
+		}
+		return func(config Config) (shell.Sandbox, error) { return workingConfine(program, config) }, nil
+	}
+	return nil, &SandboxUnavailable{Reason: fmt.Sprintf("there is no backend for %s: Seatbelt needs macOS and ml-confine needs Linux, so confinement needs a container", host.system)}
 }
 func (host hostFacts) reason() *string {
-	if host.system == "Darwin" && host.binaryExists {
+	build, err := host.backend()
+	if err == nil {
+		// The question does not depend on the root, so any that holds nothing will do.
+		_, err = build(Config{WritableRoots: []string{os.DevNull}})
+	}
+	if err == nil {
 		return nil
 	}
-	reason := Binary + " is missing on this macOS host"
-	if host.system != "Darwin" {
-		reason = fmt.Sprintf("Seatbelt is macOS-only and this host is %s; there is no Linux or Windows backend yet, so confinement needs a container", host.system)
-	}
+	reason := err.Error()
 	return &reason
 }
-func Available() bool            { return currentHost().reason() == nil }
+
+// Available reports whether NewDefault can confine commands on this host. On Linux
+// it has ml-confine try.
+func Available() bool            { return UnavailableReason() == nil }
 func UnavailableReason() *string { return currentHost().reason() }
 func DefaultUnreadableRoots() ([]string, error) {
 	home, err := homeDirectory()
@@ -308,11 +391,20 @@ func NewDefault(path string, options DefaultOptions) (shell.Sandbox, error) {
 	return defaultForHost(path, options, currentHost())
 }
 func defaultForHost(path string, options DefaultOptions, host hostFacts) (shell.Sandbox, error) {
-	if reason := host.reason(); reason != nil {
-		if options.Require {
-			return nil, &SandboxUnavailable{Reason: *reason}
-		}
-		return NewUnavailable(*reason), nil
+	sandbox, err := confinedForHost(path, options, host)
+	if err == nil {
+		return sandbox, nil
+	}
+	var unavailable *SandboxUnavailable
+	if !options.Require && errors.As(err, &unavailable) {
+		return NewUnavailable(unavailable.Reason), nil
+	}
+	return nil, err
+}
+func confinedForHost(path string, options DefaultOptions, host hostFacts) (shell.Sandbox, error) {
+	build, err := host.backend()
+	if err != nil {
+		return nil, err
 	}
 	roots := slices.Clone(options.UnreadableRoots)
 	if options.ProtectCredentials == nil || *options.ProtectCredentials {
@@ -322,5 +414,5 @@ func defaultForHost(path string, options DefaultOptions, host hostFacts) (shell.
 		}
 		roots = append(credentials, roots...)
 	}
-	return NewSeatbelt(Config{WritableRoots: []string{path}, UnreadableRoots: roots, AllowNetwork: options.AllowNetwork})
+	return build(Config{WritableRoots: []string{path}, UnreadableRoots: roots, AllowNetwork: options.AllowNetwork})
 }

@@ -2,12 +2,14 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,11 +19,23 @@ import (
 	"github.com/luoyjx/mini-loop/go/shell"
 )
 
-func requireSeatbelt(t *testing.T) {
+// native confines commands with the backend of this host. Where none works, it
+// skips the test.
+func native(t *testing.T, config Config) shell.Sandbox {
 	t.Helper()
-	if !Available() {
-		t.Skip(*UnavailableReason())
+	build, err := currentHost().backend()
+	var sandbox shell.Sandbox
+	if err == nil {
+		sandbox, err = build(config)
 	}
+	var unavailable *SandboxUnavailable
+	if errors.As(err, &unavailable) {
+		t.Skip(unavailable.Reason)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sandbox
 }
 func execute(t *testing.T, executor *shell.Executor, command string) shell.Result {
 	t.Helper()
@@ -56,8 +70,10 @@ func newExecutor(t *testing.T, root string, sandbox shell.Sandbox) *shell.Execut
 	}
 	return executor
 }
-func TestActualDefaultSeatbeltReadWriteAndRebind(t *testing.T) {
-	requireSeatbelt(t)
+func TestActualDefaultReadWriteAndRebind(t *testing.T) {
+	if !Available() {
+		t.Skip(*UnavailableReason())
+	}
 	root := testRoot(t)
 	t.Setenv("HOME", root)
 	ws := filepath.Join(root, "ws")
@@ -76,8 +92,9 @@ func TestActualDefaultSeatbeltReadWriteAndRebind(t *testing.T) {
 		t.Fatal(err)
 	}
 	executor := newExecutor(t, ws, backend)
-	if executor.SandboxPosture().Name != "SeatbeltSandbox" {
-		t.Fatal("native backend not observable")
+	expected := map[string]string{"darwin": "SeatbeltSandbox", "linux": "ConfineSandbox"}[runtime.GOOS]
+	if name := executor.SandboxPosture().Name; name != expected {
+		t.Fatal("native backend not observable", name)
 	}
 	result := execute(t, executor, "printf shell-works; printf content > inside")
 	succeeded(t, result)
@@ -108,11 +125,10 @@ func TestActualDefaultSeatbeltReadWriteAndRebind(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ws, "stale")); !os.IsNotExist(err) {
 		t.Fatal("stale scope remained writable", err)
 	}
-	// Seatbelt permits children but defines no CPU, memory or PID resource caps.
+	// The backends permit children but define no CPU, memory or PID resource caps.
 	succeeded(t, execute(t, rebound, "for i in 1 2 3; do (true &); done; printf spawned"))
 }
-func TestActualSeatbeltNetworkDeniedAndExplicitlyAllowed(t *testing.T) {
-	requireSeatbelt(t)
+func TestActualNetworkDeniedAndExplicitlyAllowed(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/curl"); err != nil {
 		t.Skip("system curl unavailable")
 	}
@@ -122,27 +138,18 @@ func TestActualSeatbeltNetworkDeniedAndExplicitlyAllowed(t *testing.T) {
 	defer server.Close()
 	root := testRoot(t)
 	command := "/usr/bin/curl --noproxy '*' --max-time 3 --silent --show-error " + quote(server.URL)
-	allowed, err := NewSeatbelt(Config{WritableRoots: []string{root}, AllowNetwork: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	positive := execute(t, newExecutor(t, root, allowed), command)
+	positive := execute(t, newExecutor(t, root, native(t, Config{WritableRoots: []string{root}, AllowNetwork: true})), command)
 	succeeded(t, positive)
 	if positive.Stdout != "reachable-canary" {
 		t.Fatal("positive network control failed", positive)
 	}
-	closed, err := NewSeatbelt(Config{WritableRoots: []string{root}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	negative := execute(t, newExecutor(t, root, closed), command)
+	negative := execute(t, newExecutor(t, root, native(t, Config{WritableRoots: []string{root}})), command)
 	denied(t, negative)
 	if strings.Contains(negative.Stdout, "reachable-canary") {
 		t.Fatal("denied network returned response")
 	}
 }
-func TestActualSeatbeltWorktreeCanCommitWithoutWritingSiblingFiles(t *testing.T) {
-	requireSeatbelt(t)
+func TestActualWorktreeCanCommitWithoutWritingSiblingFiles(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git unavailable")
@@ -163,11 +170,7 @@ func TestActualSeatbeltWorktreeCanCommitWithoutWritingSiblingFiles(t *testing.T)
 	gitRun("-C", repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "initial")
 	gitRun("-C", repo, "worktree", "add", "-q", "-b", "fixture-linked", linked)
 	gitRun("-C", repo, "worktree", "add", "-q", "-b", "fixture-sibling", sibling)
-	backend, err := NewSeatbelt(Config{WritableRoots: []string{linked}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	executor := newExecutor(t, linked, backend)
+	executor := newExecutor(t, linked, native(t, Config{WritableRoots: []string{linked}}))
 	succeeded(t, execute(t, executor, "printf committed > proof && "+quote(git)+" add proof && "+quote(git)+" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm confined"))
 	gitRun("-C", linked, "diff", "--exit-code", "HEAD")
 	for _, other := range []string{repo, sibling} {
@@ -176,6 +179,39 @@ func TestActualSeatbeltWorktreeCanCommitWithoutWritingSiblingFiles(t *testing.T)
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatal("sibling file exists", err)
 		}
+	}
+}
+
+// The workspace is writable, and so is the .git file that says which repository
+// it belongs to. The next sandbox, after a restart or for another workspace,
+// must not take the word of that file.
+func TestActualCommandCannotClaimAnotherRepositoryForTheNextSandbox(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	root := testRoot(t)
+	repo, linked, ws := filepath.Join(root, "repo"), filepath.Join(root, "linked"), filepath.Join(root, "ws")
+	for _, arguments := range [][]string{
+		{"init", "-q", repo},
+		{"-C", repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "initial"},
+		{"-C", repo, "worktree", "add", "-q", linked},
+	} {
+		if output, err := exec.Command(git, arguments...).CombinedOutput(); err != nil {
+			t.Fatalf("git failed: %v %s", err, output)
+		}
+	}
+	if err := os.Mkdir(ws, 0700); err != nil {
+		t.Fatal(err)
+	}
+	confined := func() *shell.Executor {
+		return newExecutor(t, ws, native(t, Config{WritableRoots: []string{ws}}))
+	}
+	succeeded(t, execute(t, confined(), "cp "+quote(filepath.Join(linked, ".git"))+" .git"))
+	planted := filepath.Join(repo, ".git", "planted")
+	denied(t, execute(t, confined(), "printf planted > "+quote(planted)))
+	if _, err := os.Stat(planted); !os.IsNotExist(err) {
+		t.Fatal("the metadata of another repository was writable", err)
 	}
 }
 func TestConfigurationCopiesAndConcurrentRebinding(t *testing.T) {
@@ -231,13 +267,13 @@ func TestConfigurationCopiesAndConcurrentRebinding(t *testing.T) {
 
 func TestUnavailableExecutorRunsHostAndReportsDetachedReason(t *testing.T) {
 	root := testRoot(t)
-	backend, err := defaultForHost(root, DefaultOptions{}, hostFacts{system: "Linux", binaryExists: true})
+	backend, err := defaultForHost(root, DefaultOptions{}, hostFacts{system: "Windows"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	executor := newExecutor(t, root, backend)
 	posture := executor.SandboxPosture()
-	if posture.Name != "UnavailableSandbox" || posture.Reason == nil || !strings.Contains(*posture.Reason, "this host is Linux") {
+	if posture.Name != "UnavailableSandbox" || posture.Reason == nil || !strings.Contains(*posture.Reason, "no backend for Windows") {
 		t.Fatal(posture)
 	}
 	*posture.Reason = "changed"

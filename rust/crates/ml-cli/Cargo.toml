@@ -1,0 +1,27 @@
+[package]
+name = "ml-cli"
+description = "The mini-loop command line."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libc.workspace = true
+ml-exec.workspace = true
+ml-policy.workspace = true
+ml-protocol.workspace = true
+ml-provider.workspace = true
+ml-runtime.workspace = true
+ml-server.workspace = true
+ml-store.workspace = true
+
+[build-dependencies]
+ml-protocol.workspace = true
+
+[[bin]]
+name = "mini-loop"
+path = "src/main.rs"

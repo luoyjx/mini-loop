@@ -910,10 +910,15 @@ class Agent:
         rebuilt system prompt all change the envelope mid-session.
         """
 
+        # Between requests there is no catalog in flight, and that is when
+        # compaction asks. The answer then is the catalog the next request
+        # would carry; an empty fingerprint matches no anchor, so every
+        # decision fell back to the estimate the meter exists to replace.
         catalog = getattr(self, "_request_tool_catalog", None)
-        fingerprint = getattr(catalog, "fingerprint", "") if catalog else ""
+        if catalog is None:
+            catalog = self.tools.snapshot()
         system = self._system or ""
-        return f"{fingerprint}:{hashlib.sha256(system.encode('utf-8')).hexdigest()[:16]}"
+        return f"{catalog.fingerprint}:{hashlib.sha256(system.encode('utf-8')).hexdigest()[:16]}"
 
     async def _create(
         self,

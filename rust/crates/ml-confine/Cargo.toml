@@ -1,0 +1,17 @@
+[package]
+name = "ml-confine"
+description = "Runs one shell command confined on Linux. Usable without the other crates."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+seccompiler.workspace = true

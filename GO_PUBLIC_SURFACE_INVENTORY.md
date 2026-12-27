@@ -1,5 +1,12 @@
 # Go public surface inventory
 
+## 2026-12-27 addition
+
+Python now exports `ConfineSandbox` alongside `SeatbeltSandbox`.
+`sandbox.NewConfine` constructs the Go backend. The platform factories
+select it only after a successful probe. The counts below describe the
+dated baseline and exclude this addition.
+
 ## Current inventory acceptance — 2026-10-13
 
 Review baseline: accepted main `82b14bf`. **Original P0 inventory acceptance is
@@ -381,6 +388,7 @@ backend is the known default CLI gap.
 | `StuckThresholds` | `stuck` | `agent.StuckThresholds` | Name candidate; semantic review required |
 | `ToolStep` | `stuck` | `agent.ToolStep` | Name candidate; semantic review required |
 | `Sandbox` | `sandbox` | `shell.Sandbox` | Name candidate; semantic review required |
+| `ConfineSandbox` | `sandbox` | `sandbox.ConfineSandbox` | Explicit Linux backend, shared helper |
 | `SeatbeltSandbox` | `sandbox` | `sandbox.SeatbeltSandbox` | Rename/composition candidate; semantic review required |
 | `NullSandbox` | `sandbox` | `sandbox.NullSandbox` | Rename/composition candidate; semantic review required |
 | `default_sandbox` | `sandbox` | `sandbox.NewDefault` | Rename/composition candidate; semantic review required |

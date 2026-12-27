@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,32 +43,41 @@ type contractError struct {
 	Name    string `json:"name"`
 }
 type selection struct {
-	System             string         `json:"system"`
-	BinaryExists       bool           `json:"binary_exists"`
-	ProtectCredentials bool           `json:"protect_credentials"`
-	Require            bool           `json:"require"`
-	Available          bool           `json:"available"`
-	UnavailableReason  *string        `json:"unavailable_reason"`
-	Result             *snapshot      `json:"result"`
-	Error              *contractError `json:"error"`
+	Name               string            `json:"name"`
+	System             string            `json:"system"`
+	BinaryExists       bool              `json:"binary_exists"`
+	Programs           map[string]string `json:"programs"`
+	Links              map[string]string `json:"links"`
+	Variable           *string           `json:"variable"`
+	ProtectCredentials bool              `json:"protect_credentials"`
+	Require            bool              `json:"require"`
+	Available          bool              `json:"available"`
+	UnavailableReason  *string           `json:"unavailable_reason"`
+	Result             *snapshot         `json:"result"`
+	Error              *contractError    `json:"error"`
 }
 type markerRecipe struct {
-	Name     string   `json:"name"`
-	Content  *string  `json:"content"`
-	Writable []string `json:"writable"`
+	Name     string            `json:"name"`
+	Files    map[string]string `json:"files"`
+	Links    map[string]string `json:"links"`
+	Writable []string          `json:"writable"`
 }
 type contracts struct {
-	Command               string          `json:"command"`
-	Cases                 []recipe        `json:"cases"`
-	Selections            []selection     `json:"selections"`
-	Markers               []markerRecipe  `json:"markers"`
-	CredentialRoots       []string        `json:"credential_roots"`
-	FactoryDefaults       snapshot        `json:"factory_defaults"`
-	Errors                []contractError `json:"errors"`
-	Null                  snapshot        `json:"null"`
-	Unavailable           snapshot        `json:"unavailable"`
-	NullRebindSame        bool            `json:"null_rebind_same"`
-	UnavailableRebindSame bool            `json:"unavailable_rebind_same"`
+	Command               string            `json:"command"`
+	Program               string            `json:"program"`
+	ConfinePrograms       []string          `json:"confine_programs"`
+	Files                 map[string]string `json:"files"`
+	Links                 map[string]string `json:"links"`
+	Cases                 []recipe          `json:"cases"`
+	Selections            []selection       `json:"selections"`
+	Markers               []markerRecipe    `json:"markers"`
+	CredentialRoots       []string          `json:"credential_roots"`
+	FactoryDefaults       snapshot          `json:"factory_defaults"`
+	Errors                []contractError   `json:"errors"`
+	Null                  snapshot          `json:"null"`
+	Unavailable           snapshot          `json:"unavailable"`
+	NullRebindSame        bool              `json:"null_rebind_same"`
+	UnavailableRebindSame bool              `json:"unavailable_rebind_same"`
 }
 
 func fixture(t *testing.T) contracts {
@@ -102,37 +112,63 @@ func replacePaths(values []string, from, to string) []string {
 	}
 	return result
 }
+
+// place writes recorded files, and symbolic links, with the directories that they need.
+func place(t *testing.T, root string, files, links map[string]string, mode os.FileMode) {
+	t.Helper()
+	at := func(path string) string {
+		path = strings.ReplaceAll(path, "<ROOT>", root)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for path, content := range files {
+		if err := os.WriteFile(at(path), []byte(strings.ReplaceAll(content, "<ROOT>", root)), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, target := range links {
+		if err := os.Symlink(strings.ReplaceAll(target, "<ROOT>", root), at(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// build makes the backend that a recorded row names.
+func build(kind, program string, config Config) (shell.Sandbox, error) {
+	if kind == "ConfineSandbox" {
+		return NewConfine(program, config)
+	}
+	return NewSeatbelt(config)
+}
 func observe(t *testing.T, sandbox shell.Sandbox, command, root string) snapshot {
 	t.Helper()
 	argv, err := sandbox.Argv(command)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := snapshot{Argv: replacePaths(argv, root, "<ROOT>")}
-	switch sandbox := sandbox.(type) {
-	case *SeatbeltSandbox:
+	posture := shell.InspectSandbox(sandbox)
+	shown := sandbox.(interface {
+		Describe() string
+		Confined() bool
+	})
+	result := snapshot{Kind: posture.Name, Confined: shown.Confined(), Describe: strings.ReplaceAll(shown.Describe(), root, "<ROOT>"), Argv: replacePaths(argv, root, "<ROOT>")}
+	if posture.Reason != nil {
+		reason := strings.ReplaceAll(*posture.Reason, root, "<ROOT>")
+		result.Reason = &reason
+	}
+	if sandbox, ok := sandbox.(interface {
+		Configuration() Config
+		Preview(string) string
+	}); ok {
 		config := sandbox.Configuration()
-		result.Kind = "SeatbeltSandbox"
-		result.Confined = sandbox.Confined()
-		result.Describe = sandbox.Describe()
 		result.Writable = replacePaths(config.WritableRoots, root, "<ROOT>")
 		result.Unreadable = replacePaths(config.UnreadableRoots, root, "<ROOT>")
 		result.Extra = replacePaths(config.ExtraWritable, root, "<ROOT>")
 		result.AllowNetwork = config.AllowNetwork
 		result.Preview = strings.ReplaceAll(sandbox.Preview(command), root, "<ROOT>")
-	case *NullSandbox:
-		result.Kind = "NullSandbox"
-		result.Describe = sandbox.Describe()
-		result.Confined = sandbox.Confined()
-	case *UnavailableSandbox:
-		result.Kind = "UnavailableSandbox"
-		result.Describe = sandbox.Describe()
-		result.Confined = sandbox.Confined()
-		result.Reason = sandbox.SandboxReason()
-	default:
-		t.Fatalf("unsupported sandbox %T", sandbox)
 	}
-	result.Describe = strings.ReplaceAll(result.Describe, root, "<ROOT>")
 	return result
 }
 func equalSnapshot(t *testing.T, actual, expected snapshot) {
@@ -145,22 +181,16 @@ func TestSourceConstructionAndRebinding(t *testing.T) {
 	contract := fixture(t)
 	root := testRoot(t)
 	t.Setenv("HOME", filepath.Join(root, "home"))
-	for _, name := range []string{"home", "workspace", "linked", "alternate"} {
-		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, marker := range map[string]string{"linked": "gitdir: ../repo/.git/worktrees/linked\n", "alternate": "gitdir: ../other/.git/worktrees/alternate\n"} {
-		if err := os.WriteFile(filepath.Join(root, name, ".git"), []byte(marker), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(filepath.Join(root, "workspace"), filepath.Join(root, "alias")); err != nil {
+	place(t, root, contract.Files, contract.Links, 0600)
+	if err := os.Mkdir(filepath.Join(root, "workspace"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	program := strings.ReplaceAll(contract.Program, "<ROOT>", root)
+	kinds := make(map[string]int)
 	for _, row := range contract.Cases {
-		t.Run(row.Name, func(t *testing.T) {
-			sandbox, err := NewSeatbelt(Config{WritableRoots: replacePaths(row.Writable, "<ROOT>", root), UnreadableRoots: replacePaths(row.Unreadable, "<ROOT>", root), ExtraWritable: replacePaths(row.Extra, "<ROOT>", root), AllowNetwork: row.AllowNetwork})
+		kinds[row.Before.Kind]++
+		t.Run(row.Before.Kind+"-"+row.Name, func(t *testing.T) {
+			sandbox, err := build(row.Before.Kind, program, Config{WritableRoots: replacePaths(row.Writable, "<ROOT>", root), UnreadableRoots: replacePaths(row.Unreadable, "<ROOT>", root), ExtraWritable: replacePaths(row.Extra, "<ROOT>", root), AllowNetwork: row.AllowNetwork})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -175,66 +205,91 @@ func TestSourceConstructionAndRebinding(t *testing.T) {
 			equalSnapshot(t, observe(t, rebound, contract.Command, root), row.After)
 		})
 	}
-	for _, row := range contract.Markers {
-		t.Run("marker-"+row.Name, func(t *testing.T) {
-			path := filepath.Join(root, "workspace", ".git")
-			if row.Content == nil {
-				if err := os.Mkdir(path, 0700); err != nil {
-					t.Fatal(err)
-				}
-			} else if err := os.WriteFile(path, []byte(strings.ReplaceAll(*row.Content, "<ROOT>", root)), 0600); err != nil {
-				t.Fatal(err)
-			}
-			sandbox, err := NewSeatbelt(Config{WritableRoots: []string{filepath.Join(root, "workspace")}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(replacePaths(sandbox.Configuration().WritableRoots, root, "<ROOT>"), row.Writable) {
-				t.Fatal("git writable roots differ")
-			}
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
-		})
+	if kinds["SeatbeltSandbox"] == 0 || kinds["ConfineSandbox"] != kinds["SeatbeltSandbox"] {
+		t.Fatal("recorded backends differ", kinds)
 	}
+	workspace := Config{WritableRoots: []string{filepath.Join(root, "workspace")}}
 	for _, row := range contract.Errors {
 		var err error
-		if row.Name == "empty-writable" {
+		switch row.Name {
+		case "empty-writable":
 			_, err = NewSeatbelt(Config{})
-		} else {
-			path := filepath.Join(root, "workspace", ".git")
-			if err := os.WriteFile(path, []byte{0xff}, 0600); err != nil {
-				t.Fatal(err)
-			}
-			_, err = NewSeatbelt(Config{WritableRoots: []string{filepath.Join(root, "workspace")}})
+		case "relative-program":
+			_, err = NewConfine("ml-confine", workspace)
+		case "program-in-writable-root":
+			_, err = NewConfine(filepath.Join(root, "workspace", "bin", "ml-confine"), workspace)
+		default:
+			t.Fatalf("unknown error row %s", row.Name)
 		}
-		if err == nil || err.Error() != row.Message {
+		if err == nil || strings.ReplaceAll(err.Error(), root, "<ROOT>") != row.Message {
 			t.Fatalf("%s error: %v", row.Name, err)
+		}
+		if _, unavailable := err.(*SandboxUnavailable); unavailable != (row.Kind == "SandboxUnavailable") {
+			t.Fatalf("%s error type: %T", row.Name, err)
+		}
+	}
+}
+func TestSourceSharedGitDirectories(t *testing.T) {
+	contract := fixture(t)
+	for _, row := range contract.Markers {
+		for _, kind := range []string{"SeatbeltSandbox", "ConfineSandbox"} {
+			t.Run(row.Name+"-"+kind, func(t *testing.T) {
+				root := testRoot(t)
+				place(t, root, row.Files, row.Links, 0600)
+				sandbox, err := build(kind, filepath.Join(root, "ml-confine"), Config{WritableRoots: []string{filepath.Join(root, "workspace")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if writable := observe(t, sandbox, "true", root).Writable; !reflect.DeepEqual(writable, row.Writable) {
+					t.Fatalf("writable roots %v, want %v", writable, row.Writable)
+				}
+			})
 		}
 	}
 }
 func TestSourceDefaultPlatformSelections(t *testing.T) {
 	contract := fixture(t)
+	if !reflect.DeepEqual(confinePrograms, contract.ConfinePrograms) {
+		t.Fatal("standard places of ml-confine differ", confinePrograms)
+	}
+	for _, row := range contract.Selections {
+		t.Run(fmt.Sprintf("%s-protect-%t-require-%t", row.Name, row.ProtectCredentials, row.Require), func(t *testing.T) {
+			root := testRoot(t)
+			t.Setenv("HOME", filepath.Join(root, "home"))
+			place(t, root, row.Programs, row.Links, 0700)
+			host := hostFacts{system: row.System, binaryExists: row.BinaryExists}
+			for _, place := range contract.ConfinePrograms {
+				host.confinePrograms = append(host.confinePrograms, root+place)
+			}
+			if row.Variable != nil {
+				host.confine = strings.ReplaceAll(*row.Variable, "<ROOT>", root)
+			}
+			reason := host.reason()
+			if reason != nil {
+				*reason = strings.ReplaceAll(*reason, root, "<ROOT>")
+			}
+			if !reflect.DeepEqual(reason, row.UnavailableReason) || (reason == nil) != row.Available {
+				t.Fatalf("availability differs: %v", reason)
+			}
+			value, err := defaultForHost(filepath.Join(root, "workspace"), DefaultOptions{UnreadableRoots: []string{filepath.Join(root, "operator")}, AllowNetwork: true, Require: row.Require, ProtectCredentials: &row.ProtectCredentials}, host)
+			if row.Error != nil {
+				failure, ok := err.(*SandboxUnavailable)
+				if !ok || strings.ReplaceAll(failure.Error(), root, "<ROOT>") != row.Error.Message || value != nil {
+					t.Fatalf("expected unavailable: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			equalSnapshot(t, observe(t, value, contract.Command, root), *row.Result)
+		})
+	}
+}
+func TestSourceFactoryDefaultsAndInertWrappers(t *testing.T) {
+	contract := fixture(t)
 	root := testRoot(t)
 	t.Setenv("HOME", filepath.Join(root, "home"))
-	for _, row := range contract.Selections {
-		host := hostFacts{system: row.System, binaryExists: row.BinaryExists}
-		if !reflect.DeepEqual(host.reason(), row.UnavailableReason) || (host.reason() == nil) != row.Available {
-			t.Fatal("availability differs")
-		}
-		value, err := defaultForHost(filepath.Join(root, "workspace"), DefaultOptions{UnreadableRoots: []string{filepath.Join(root, "operator")}, AllowNetwork: true, Require: row.Require, ProtectCredentials: &row.ProtectCredentials}, host)
-		if row.Error != nil {
-			failure, ok := err.(*SandboxUnavailable)
-			if !ok || failure.Error() != row.Error.Message || value != nil {
-				t.Fatalf("expected unavailable: %v", err)
-			}
-			continue
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		equalSnapshot(t, observe(t, value, contract.Command, root), *row.Result)
-	}
 	value, err := defaultForHost(filepath.Join(root, "workspace"), DefaultOptions{}, hostFacts{system: "Darwin", binaryExists: true})
 	if err != nil {
 		t.Fatal(err)

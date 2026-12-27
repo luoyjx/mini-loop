@@ -33,6 +33,9 @@ type TokenMeter struct {
 	envelope     string
 	calibration  float64
 	observations int
+	// What the last summary left in the context, or less; see Grown.
+	left       int
+	summarized bool
 }
 
 func (meter TokenMeter) scale() float64 {
@@ -76,6 +79,27 @@ func (meter TokenMeter) UsedFor(messages []protocol.Message, envelope string) in
 		return estimate
 	}
 	return max(0, int(float64(meter.anchor)+float64(estimate-meter.estimate)*meter.scale()))
+}
+
+// Grown is how much of used was added since the last summary, or all of it. A
+// summary shrinks neither the system prompt nor the tool schemas. Where those
+// alone reach the threshold, the context is still over it afterwards, and a
+// decision that only looks at the size summarizes again before every request.
+func (meter TokenMeter) Grown(used int) int {
+	if !meter.summarized {
+		return used
+	}
+	return max(0, used-meter.left)
+}
+
+// settle records the size after a compaction step. Right after a summary it is
+// an estimate, which can be too high; a smaller size later is closer to what
+// was left.
+func (meter *TokenMeter) settle(used int, summarized bool) {
+	if summarized || used < meter.left {
+		meter.left = used
+	}
+	meter.summarized = meter.summarized || summarized
 }
 func (meter TokenMeter) Snapshot() TokenMeterSnapshot {
 	snapshot := TokenMeterSnapshot{Calibrated: meter.observations != 0, Calibration: math.RoundToEven(meter.scale()*1000) / 1000, Observations: meter.observations}

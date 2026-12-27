@@ -1,0 +1,17 @@
+[package]
+name = "ml-store"
+description = "SQLite state, leases, the action journal, trajectories and spilled output."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libc.workspace = true
+ml-protocol.workspace = true
+
+[dev-dependencies]
+ml-contracts.workspace = true

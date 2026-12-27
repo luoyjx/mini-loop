@@ -1,5 +1,19 @@
 # Go port plan
 
+## 2026-12-27 Linux confinement and summary growth
+
+Baseline `3d70c3c`. Python remains the source for both profiles.
+
+| Python behaviour | Go implementation | Evidence |
+|---|---|---|
+| Optional Linux `ConfineSandbox`, required-backend failure, credential exclusions, Git worktree registration | `sandbox.NewDefault`, `NewConfine`, checked argv and rebind via `shell.Sandbox` | `python-sandbox.json`, sandbox execution and probe tests, manager and launcher tests |
+| Audit guidance for missing confinement | `audit/live.go`, `audit/remote.go` | live, local CLI, posture and remote CLI fixtures |
+| Reuse matching provider counts between requests and avoid repeated summaries of fixed overhead | `agent.TokenMeter`, default compactor and session | four summary schedules in `python-codex-parity.json` |
+
+Python and Go still require explicit sandbox injection. The independent
+[Rust helper and runtime](rust/README.md) have a separate release and test
+boundary. [Gate results](docs/audits/rust-port-2026-12-27.md).
+
 ## 2026-12-25 Codex harness behaviours R8–R12
 
 Review baseline `531106a`. Python gained five behaviours from the

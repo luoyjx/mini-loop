@@ -271,7 +271,7 @@
     "This is the shell effect boundary, not proof of full Agent ledger/next-request handling or arbitrary native byte strings, environment codecs and other filesystem encodings."
   ],
   "source_sha256": {
-    "mini_loop/sandbox.py": "d1b71fff2d04bfdeed5be600d8913fcc205a6f83de37fc98fce4eee299c0ecbe",
+    "mini_loop/sandbox.py": "71d078821097796709e82b5b572308e4488cfd16f17d036f9ea5ee651d113fa4",
     "mini_loop/secrets.py": "f87f520bbb5f03527bdaaa37107e0faa4aa438722c4f8f57ae204deb3e4c23f6",
     "mini_loop/tools.py": "8d357c320fddeb93238622be0d6f5fdeb6e7804867ac507c82b2622dcdb22af7"
   }

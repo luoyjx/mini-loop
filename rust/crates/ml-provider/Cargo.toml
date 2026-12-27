@@ -1,0 +1,17 @@
+[package]
+name = "ml-provider"
+description = "Talking to a model: wire format, streaming, budget and recovery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libc.workspace = true
+ml-protocol.workspace = true
+
+[dev-dependencies]
+ml-contracts.workspace = true

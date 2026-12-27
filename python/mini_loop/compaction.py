@@ -723,7 +723,12 @@ class DefaultCompactor:
             cleared = microcompact(agent.messages)
         if cleared:
             await agent._send("compact", kind="micro", cleared=cleared)
-        if context_used(agent) > threshold:
+        used = context_used(agent)
+        meter = getattr(agent, "token_meter", None)
+        grown = used if meter is None else meter.grown(used)
+        # Over the threshold, and with something to gain: a summary cannot
+        # shrink the system prompt and the tool schemas.
+        if used > threshold and grown > threshold // 2:
             # The summary stage is itself a model call and can fail like one
             # (rate limits, overload, a provider error). It used to propagate:
             # the turn died on its *context-management* step, before the
@@ -826,6 +831,9 @@ class DefaultCompactor:
                 f"{HANDOFF_PREFIX} Full transcript: {path}]\n"
                 f"{note}{SUMMARY_PREFIX}\n{summary}"},
         ]
+        meter = getattr(agent, "token_meter", None)
+        if meter is not None:
+            meter.summarized(context_used(agent))
         await agent._send(
             "compact", kind="auto", transcript=str(path),
             replaced_messages=replaced_count,

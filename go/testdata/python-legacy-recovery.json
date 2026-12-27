@@ -972,8 +972,8 @@
     "Actual SessionManager.create constructs two real Agents in distinct environment phases. Default policies capture legacy per Agent, modern Settings remain fixed, and explicitly injected Recovery instances remain shared. Only object identity is reduced to boolean observations; no manager or Agent construction is replaced."
   ],
   "source_sha256": {
-    "mini_loop/__init__.py": "4bfc9f14a44217fe741fdd55f44b0a3d1fd6ea7cce274c8f29d7fd4f30ec07d9",
-    "mini_loop/agent.py": "da6da1cbad3ce5a8694d53fb21c8ff377ad52c1c903b6317214df07611ab2637",
+    "mini_loop/__init__.py": "1c89711d28586425043b9e8d8d681b04c984ad0db10afc9a15e2f40ee19412f1",
+    "mini_loop/agent.py": "64cee2432b61338bb83a88f7164896bb94b275d058203f9a407aab65af960dee",
     "mini_loop/caching.py": "9c747002da289b0137ebffa2fae8093756ab646b45cbde9aa2aca00d551103e9",
     "mini_loop/config.py": "7088d9abcc1f6cac33cfc7accf9b474c9d8772d37e1102de44ece03b290b268a",
     "mini_loop/fake_llm.py": "69bc93ea2d875c668681b3b219705129f4d4bba5d44ce713820fcc9e597414a9",

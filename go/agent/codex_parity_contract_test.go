@@ -41,6 +41,10 @@ type codexParityContract struct {
 		Usage  protocol.TokenUsage
 		Tokens int
 	}
+	Summaries []struct {
+		Threshold, Fixed, Rounds, Spoken int
+		Requests                         []protocol.RequestPurpose
+	}
 	Instructions []struct {
 		Files []struct {
 			Path, Hex string
@@ -253,6 +257,63 @@ func TestTurnBudgetMatchesPython(t *testing.T) {
 		// The limit belongs to the turn: the next one starts fresh.
 		if _, err := session.Run(context.Background(), "again"); err != nil || row.Limit > 0 && provider.calls != 2*row.Calls {
 			t.Fatal(err, provider.calls)
+		}
+	}
+}
+
+type countingProvider func(protocol.ModelRequest) protocol.ModelReply
+
+func (p countingProvider) Complete(_ context.Context, request protocol.ModelRequest) (protocol.ModelReply, error) {
+	return p(request), nil
+}
+
+// The provider counts a fixed part, which no summary shrinks, and the messages.
+func TestSummariesComeWhenTheyHelpAsInPython(t *testing.T) {
+	rows := readCodexParity(t).Summaries
+	if len(rows) != 4 {
+		t.Fatalf("got %d compaction scenarios, want 4", len(rows))
+	}
+	for _, row := range rows {
+		var requests []protocol.RequestPurpose
+		session := paritySession(t, countingProvider(func(request protocol.ModelRequest) protocol.ModelReply {
+			requests = append(requests, request.Purpose)
+			reply := fakeReply([]protocol.Block{protocol.NewTextBlock("so far")}, protocol.StopEndTurn)
+			if request.Purpose != protocol.PurposeCompaction {
+				spoken := protocol.NewTextBlock(strings.Repeat("y", row.Spoken))
+				reply = fakeReply([]protocol.Block{spoken, bashStep(len(requests))}, protocol.StopToolUse)
+			}
+			reply.Usage = protocol.TokenUsage{InputTokens: protocol.IntegerUsageCount(row.Fixed + EstimateTokens(request.Messages)), OutputTokens: protocol.IntegerUsageCount(1)}
+			return reply
+		}), row.Rounds)
+		files, err := workspace.NewFiles(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		compactor := NewDefaultCompactor()
+		compactor.TokenThreshold = row.Threshold
+		session.files, session.compactor, session.mode = files, compactor, ModeAuto
+		if _, err := session.Run(context.Background(), "go"); err != nil {
+			t.Log(err)
+		}
+		if !reflect.DeepEqual(requests, row.Requests) {
+			t.Errorf("fixed part %d:\n got %v\nwant %v", row.Fixed, requests, row.Requests)
+		}
+	}
+}
+
+func TestGrowthCountsFromTheSmallestSizeSinceTheSummary(t *testing.T) {
+	var meter TokenMeter
+	meter.settle(300, false)
+	if got := meter.Grown(700); got != 700 {
+		t.Fatal("without a summary everything is new", got)
+	}
+	for _, step := range []struct {
+		size, grown int
+		summarized  bool
+	}{{5_000, 0, true}, {5_600, 600, false}, {4_000, 0, false}, {5_600, 1_600, false}, {9_000, 0, true}, {9_100, 100, false}} {
+		meter.settle(step.size, step.summarized)
+		if got := meter.Grown(step.size); got != step.grown {
+			t.Fatal(step, got)
 		}
 	}
 }

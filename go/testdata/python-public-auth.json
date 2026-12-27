@@ -1679,7 +1679,7 @@
     "The Go compatibility bool API projects acceptance; its named AuthenticationResult is required to preserve the Source fault distinction. Native duplicate sequence conflict refusal remains a declared typed adapter rule."
   ],
   "source_sha256": {
-    "mini_loop/__init__.py": "4bfc9f14a44217fe741fdd55f44b0a3d1fd6ea7cce274c8f29d7fd4f30ec07d9",
+    "mini_loop/__init__.py": "1c89711d28586425043b9e8d8d681b04c984ad0db10afc9a15e2f40ee19412f1",
     "mini_loop/auth.py": "ef9551161abe07f65c1dab98e9a91d990c24e23ce8b6e2d61eeb811953998b01",
     "stdlib/hmac.py": "a4790b3cfd1b58875879621dbe8f4c0a30fb50a8582045b0d5c1a712afc8c36b"
   }

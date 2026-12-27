@@ -156,7 +156,7 @@ func Remote(report Report, source string) []Finding {
 		add(High, Authentication, source+" accepts unauthenticated callers; every session and transcript on it is readable by anyone who can reach it", "set MINILOOP_API_TOKEN on the server")
 	}
 	if nonempty(p.SandboxReason) {
-		add(High, ShellUnavailable, source+" asked for confinement and could not get it: "+*p.SandboxReason, "run it in a container, or on a host with a backend")
+		add(High, ShellUnavailable, source+" asked for confinement and could not get it: "+*p.SandboxReason, "on Linux, install ml-confine there; otherwise run it in a container, or on a host with a backend")
 	} else if nullName(p.Sandbox, "NullSandbox", "UnavailableSandbox") {
 		add(High, ShellConfinement, source+" runs shell commands unconfined on its host", "start it with a sandbox")
 	}

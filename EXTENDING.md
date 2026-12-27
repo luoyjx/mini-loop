@@ -550,6 +550,12 @@ facts in the message stream and the stable system prompt.
 
 ## 4. Context compaction — `Compactor`
 
+Between model calls the default compactor uses the current tool snapshot and
+system text to match the last provider count. After a successful summary,
+another automatic summary needs both an over-threshold context and growth
+of more than half the threshold above the lowest reading since that summary.
+Explicit requests and overflow recovery retain their own triggers.
+
 Implement two async methods; swap in your strategy (rolling summary, S3
 transcripts, never auto-compact, semantic dedup, …).
 
@@ -631,10 +637,17 @@ sandbox = SeatbeltSandbox(
     allow_network=False,
 )
 SessionManager(settings, client, sandbox=sandbox)
-# or: default_sandbox(workspace)  -> Seatbelt on macOS, NullSandbox elsewhere
+# Require a working backend on macOS or Linux.
+sandbox = default_sandbox(workspace, require=True)
 ```
 
-Modelled on the OpenAI Codex CLI sandbox (`codex-rs/sandboxing/`), whose policy
+On Linux the factory probes `ml-confine --check`. Install the helper
+outside the writable roots or name it with an absolute `MINILOOP_CONFINE`
+path. The launcher passes a versioned JSON policy, then `--` and a separate
+command vector. Each linked Git worktree needs a reciprocal, non-writable
+registration file. See [Linux acceptance](rust/README.md#tests).
+
+The macOS backend is modelled on the OpenAI Codex CLI sandbox (`codex-rs/sandboxing/`), whose policy
 shape encodes decisions worth copying verbatim:
 
 * **Deny by default**, then re-grant what a shell needs to start.
@@ -660,13 +673,12 @@ one — silently, and only in sandboxed deployments. `Sandbox.for_workspace()` i
 part of the protocol for that reason; extra writable roots and the read/network
 policy survive the rebind.
 
-**Two real limits.**
+**Deployment limits**
 
-*It is macOS-only.* `default_sandbox` elsewhere returns an `UnavailableSandbox`:
-commands still run, but the posture carries `sandbox_reason` and the audit
-raises a distinct `shell-confinement-unavailable` finding whose remedy is a
-container, not a configuration change. Pass `require=True` to refuse at
-construction instead.
+If the platform has no working backend, the factory returns an
+`UnavailableSandbox` unless `require=True`. This wrapper runs on the host
+and reports `sandbox_reason`. The audit flags `shell-confinement-unavailable`.
+A backend that was selected and then fails at launch never retries on the host.
 
 *It is not a container.* No CPU, memory, PID or wall-clock caps, so it does not
 stop a fork bomb — the roadmap's resource-exhaustion criterion needs

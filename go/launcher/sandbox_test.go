@@ -74,10 +74,7 @@ func TestLauncherSandboxHTTPExecutionAndConfiguredDeadline(t *testing.T) {
 			settings := settingsFor(t, map[string]string{"MINILOOP_FAKE_LLM": "0", "ANTHROPIC_API_KEY": "fixture-key", "ANTHROPIC_BASE_URL": upstream.URL, "MODEL_ID": "configured", "MINILOOP_BASH_TIMEOUT": "1", "MINILOOP_WORKSPACE_ROOT": filepath.Join(root, "workspaces")})
 			options := Options{Sandbox: backend}
 			report := InspectWithOptions(settings, config.ServerSettings{Host: "127.0.0.1"}, nil, options)
-			expected := "UnavailableSandbox"
-			if confined {
-				expected = "SeatbeltSandbox"
-			}
+			expected := shell.InspectSandbox(backend).Name
 			if report.Sandbox != expected || (report.SandboxReason != nil) == confined {
 				t.Fatal(report)
 			}

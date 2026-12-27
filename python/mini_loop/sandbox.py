@@ -3,10 +3,10 @@
 `run_bash` sets `cwd` to the session workspace, but `shell=True` means the model
 can `cd /` and read or write anything the host user can. The README has always
 said as much -- "still require normal OS-level isolation if untrusted users can
-submit prompts" -- and this module is that isolation for the platform we can
-actually verify on.
+submit prompts" -- and this module is that isolation: `SeatbeltSandbox` on
+macOS, `ConfineSandbox` on Linux.
 
-The policy is modelled on the OpenAI Codex CLI sandbox
+The Seatbelt policy is modelled on the OpenAI Codex CLI sandbox
 (``codex-rs/sandboxing/src/seatbelt_base_policy.sbpl`` and ``seatbelt.rs``),
 whose shape encodes several non-obvious decisions:
 
@@ -27,21 +27,33 @@ whose shape encodes several non-obvious decisions:
 * **The binary path is hardcoded.** ``/usr/bin/sandbox-exec``, never resolved
   through ``PATH``.
 
-**What this does not do.** Seatbelt is not a container: there are no CPU,
-memory, PID or wall-clock limits, so it does not stop a fork bomb -- the
-roadmap's resource-exhaustion criterion needs `DockerWorkspace`, not this. It
-confines one process tree on one machine, and only on macOS. `NullSandbox`
-remains the default and is trusted-callers-only.
+On Linux the program ``ml-confine`` of this repository enforces the same roots.
+It receives them as JSON, and this module only writes its command line and finds
+out whether it works on this host.
+
+**What this does not do.** Neither backend is a container: there are no CPU,
+memory, PID or wall-clock limits, so they do not stop a fork bomb -- the
+roadmap's resource-exhaustion criterion needs `DockerWorkspace`, not this. They
+confine one process tree on one machine. `NullSandbox` remains the default and
+is trusted-callers-only.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import selectors
 import shlex
-from collections.abc import Iterable, Sequence
+import signal
+import stat
+import subprocess
+import time
+from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 __all__ = [
     "SANDBOX_EXEC",
@@ -50,13 +62,21 @@ __all__ = [
     "UnavailableSandbox",
     "SandboxUnavailable",
     "SeatbeltSandbox",
+    "ConfineSandbox",
     "default_sandbox",
     "default_unreadable_roots",
 ]
 
 # Hardcoded, never resolved through PATH.
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+#: Where `ml-confine` is looked for, in this order, unless `MINILOOP_CONFINE`
+#: names it. Not resolved through PATH either.
+CONFINE_PROGRAMS = ("/usr/local/bin/ml-confine", "/usr/bin/ml-confine")
+_CONFINE_CHECK_SECONDS = 10
+_CONFINE_CHECK_BYTES = 10_000
 _SHELL = "/bin/sh"
+#: More than the longest path that a system opens.
+_GIT_LINK_BYTES = 8192
 
 # Re-granted after `(deny default)` so a shell can still start, read system
 # libraries, and report a sane machine. Trimmed from the upstream base policy to
@@ -136,7 +156,7 @@ class NullSandbox:
 
 
 class SandboxUnavailable(RuntimeError):
-    """Confinement was required and this platform cannot provide it."""
+    """Confinement was asked for and cannot be provided; the text says why."""
 
 
 class UnavailableSandbox(NullSandbox):
@@ -145,8 +165,8 @@ class UnavailableSandbox(NullSandbox):
     An operator who wrote `sandbox=default_sandbox(ws)` and one who configured
     nothing were previously indistinguishable: both showed `NullSandbox` in the
     posture and drew the same audit finding, though their remedies have nothing
-    in common. One needs to pass a sandbox; the other needs a different host or
-    a container, and no amount of configuration will help.
+    in common. One needs to pass a sandbox; the other needs what the reason
+    names, a different host or a container, and passing a sandbox will not help.
     """
 
     def __init__(self, reason: str) -> None:
@@ -164,43 +184,76 @@ def _resolve(path: Path | str) -> str:
     return str(Path(path).expanduser().resolve())
 
 
-def _worktree_git_common_dir(workspace: str) -> str | None:
-    """The shared ``.git`` a linked git worktree writes, or ``None``.
+def _worktree_git_dir(workspace: str) -> Path | None:
+    """Where a repository keeps the state of the linked worktree in `workspace`.
 
     A linked worktree's ``.git`` is a file ``gitdir: <repo>/.git/worktrees/<name>``,
     and git writes the index, refs and objects under ``<repo>/.git`` -- outside
     the worktree directory. The main worktree's ``.git`` is a directory inside the
     workspace and needs nothing added.
+
+    The file is part of the workspace, so a confined command can make it claim any
+    repository. Git also keeps the opposite link, outside the workspace:
+    ``<repo>/.git/worktrees/<name>/gitdir`` holds the path of the worktree's
+    ``.git``. Only a repository that names this workspace there is believed.
+    Everything else that the file may say means ``None``. It is never an error, or a
+    command could keep the next session in its workspace from starting.
     """
 
-    marker = Path(workspace) / ".git"
+    marker = os.path.join(workspace, ".git")
     try:
-        if not marker.is_file():
+        link = _read_git_link(marker)
+        if not link.startswith("gitdir: ") or link == "gitdir: ":
             return None
-        text = marker.read_text()
-    except OSError:
+        named = os.path.join(workspace, link.removeprefix("gitdir: "))
+        # `realpath` would follow any number of links; the system soon gives up.
+        os.stat(named)
+        gitdir = Path(os.path.realpath(named, strict=True))
+        if gitdir.parts[-3:-1] != (".git", "worktrees"):
+            return None
+        # No backend can be given a path that is not text.
+        str(gitdir).encode()
+        worktree = _read_git_link(gitdir / "gitdir")
+    except (OSError, ValueError):
         return None
-    for line in text.splitlines():
-        if line.startswith("gitdir:"):
-            gitdir = Path(line.split(":", 1)[1].strip())
-            if not gitdir.is_absolute():
-                gitdir = Path(workspace) / gitdir
-            common = gitdir.resolve().parent.parent
-            if common.name == ".git":
-                return str(common)
+    # Git writes the real path, or one relative to `gitdir`. Links in it are not
+    # followed: a command could put one where a worktree of some other repository
+    # used to be inside this workspace, and lead that path to its own `.git`.
+    if not os.path.isabs(worktree):
+        worktree = os.path.normpath(gitdir / worktree)
+    if worktree == marker:
+        return gitdir
     return None
 
 
-class SeatbeltSandbox:
-    """macOS Seatbelt confinement via ``sandbox-exec``.
+def _read_git_link(path: Path | str) -> str:
+    """The text of a file by which git links a worktree and its repository.
 
-    Writes are confined to ``writable_roots``; reads are allowed everywhere
-    except ``unreadable_roots``; network egress is denied unless
-    ``allow_network`` is set.
+    A command may have put anything there: a pipe that keeps the reader waiting, a
+    link to a device, a file of any size.
     """
 
+    def open_quickly(path, flags):
+        if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_NONBLOCK"):
+            raise OSError("cannot safely open git links on this platform")
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
-    confined = True
+    with open(path, "rb", opener=open_quickly) as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise OSError(f"{path} is not a file")
+        data = file.read(_GIT_LINK_BYTES + 1)
+        if len(data) > _GIT_LINK_BYTES:
+            raise OSError("git link too long")
+        return data.decode().rstrip("\r\n")
+
+
+class _RootedSandbox:
+    """What the confining backends share: how roots are resolved, bound and shown.
+
+    A backend adds `confined`, `argv`, the `_label` that `describe` begins with,
+    and `_with_roots`, which makes the same backend for other roots.
+    """
+
     def __init__(
         self,
         *,
@@ -229,30 +282,62 @@ class SeatbeltSandbox:
         # added, never its working files, so worktrees stay isolated from each
         # other. Re-detected here rather than carried, so `for_workspace` -- which
         # rebuilds the sandbox on a worktree switch -- picks up the new one.
+        #
+        # What git keeps inside a writable root needs no root of its own, and it
+        # proves nothing: the commands that are to be confined can write it.
         for root in list(self.writable_roots):
-            common = _worktree_git_common_dir(root)
-            if common is not None and common not in self.writable_roots:
-                self.writable_roots.append(common)
+            gitdir = _worktree_git_dir(root)
+            if gitdir is not None and not self._can_write(gitdir / "gitdir"):
+                self.writable_roots.append(str(gitdir.parent.parent))
         if not self.writable_roots:
             raise ValueError(
                 "a sandbox with no writable root cannot run a shell; pass the "
                 "session workspace"
             )
 
-    def for_workspace(self, workspace: Path | str) -> "SeatbeltSandbox":
+    def _can_write(self, path: Path | str) -> bool:
+        return any(Path(path).is_relative_to(root) for root in self.writable_roots)
+
+    def for_workspace(self, workspace: Path | str) -> Sandbox:
         """Rebind the workspace root, keeping policy and any extra roots."""
 
         target = _resolve(workspace)
-        if self.writable_roots == [target] or (
-            target in self.writable_roots and len(self.writable_roots) == 1
-        ):
+        if self.writable_roots == [target]:
             return self
-        return SeatbeltSandbox(
+        return self._with_roots(
             writable_roots=[target],
             unreadable_roots=self.unreadable_roots,
             allow_network=self.allow_network,
             _extra_writable=self._extra_writable,
         )
+
+    @property
+    def describe(self) -> str:
+        net = "network allowed" if self.allow_network else "network denied"
+        return (
+            f"{self._label} (write: {', '.join(self.writable_roots)}; "
+            f"no-read: {', '.join(self.unreadable_roots) or 'none'}; {net})"
+        )
+
+    def preview(self, command: str = "true") -> str:
+        """Render the exact command line, for auditing a configuration."""
+
+        return " ".join(shlex.quote(part) for part in self.argv(command))
+
+
+class SeatbeltSandbox(_RootedSandbox):
+    """macOS Seatbelt confinement via ``sandbox-exec``.
+
+    Writes are confined to ``writable_roots``; reads are allowed everywhere
+    except ``unreadable_roots``; network egress is denied unless
+    ``allow_network`` is set.
+    """
+
+    confined = True
+    _label = "seatbelt"
+
+    def _with_roots(self, **roots: Any) -> Sandbox:
+        return SeatbeltSandbox(**roots)
 
     # -- availability ------------------------------------------------------
     @staticmethod
@@ -306,36 +391,175 @@ class SeatbeltSandbox:
         argv += [_SHELL, "-c", command]
         return argv
 
-    @property
-    def describe(self) -> str:
-        net = "network allowed" if self.allow_network else "network denied"
-        return (
-            f"seatbelt (write: {', '.join(self.writable_roots)}; "
-            f"no-read: {', '.join(self.unreadable_roots) or 'none'}; {net})"
+
+class ConfineSandbox(_RootedSandbox):
+    """Linux confinement via ``ml-confine``, whose absolute path is ``program``.
+
+    The other parameters are those of `SeatbeltSandbox`.
+    """
+
+    confined = True
+    _label = "confine"
+
+    def __init__(self, *, program: Path | str, **roots: Any) -> None:
+        super().__init__(**roots)
+        if not os.path.isabs(program):
+            raise ValueError(
+                f"ml-confine must be named by an absolute path, not {program}"
+            )
+        # What a command can replace, the program or a link that names it, decides
+        # whether the next command is confined. Links are followed once, here.
+        named = os.path.join(_resolve(os.path.dirname(program)), os.path.basename(program))
+        self.program = _resolve(named)
+        for path in (named, self.program):
+            if self._can_write(path):
+                raise SandboxUnavailable(
+                    f"{path} is inside a writable root, where the commands it "
+                    "confines could replace it"
+                )
+        try:
+            self._policy().encode()
+        except UnicodeEncodeError as exc:
+            raise ValueError(
+                "ml-confine cannot be given a root whose path is not UTF-8"
+            ) from exc
+
+    def _with_roots(self, **roots: Any) -> Sandbox:
+        return ConfineSandbox(program=self.program, **roots)
+
+    def _policy(self) -> str:
+        return json.dumps(
+            {
+                "version": 1,
+                "writable_roots": self.writable_roots,
+                "unreadable_roots": self.unreadable_roots,
+                "allow_network": self.allow_network,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
         )
 
-    def preview(self, command: str = "true") -> str:
-        """Render the exact command line, for auditing a configuration."""
+    def argv(self, command: str) -> list[str]:
+        return [self.program, "--policy", self._policy(), "--", _SHELL, "-c", command]
 
-        return " ".join(shlex.quote(part) for part in self.argv(command))
+
+def _find_confine() -> str:
+    """Where ``ml-confine`` is on this host, or `SandboxUnavailable`."""
+
+    named = os.environ.get("MINILOOP_CONFINE")
+    if named and not os.path.isabs(named):
+        raise SandboxUnavailable(f"MINILOOP_CONFINE must be an absolute path, not {named}")
+    places = (named,) if named else CONFINE_PROGRAMS
+    for place in places:
+        if os.path.isfile(place):
+            return place
+    raise SandboxUnavailable(
+        f"ml-confine, which confines commands on Linux, is not at {' or '.join(places)}; "
+        "install it, name its absolute path in MINILOOP_CONFINE, or use a container"
+    )
+
+
+def _check_diagnostics(process: subprocess.Popen, timeout: float) -> str:
+    """Drain a bounded diagnostic before reaping the process group leader.
+
+    A child holding stderr open after the leader exits is still subject to the
+    same deadline. Until we reap the leader its group can safely be stopped.
+    """
+
+    deadline = time.monotonic() + timeout
+    data = bytearray()
+    with selectors.DefaultSelector() as ready:
+        ready.register(process.stderr, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not ready.select(remaining):
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            chunk = os.read(process.stderr.fileno(), _CONFINE_CHECK_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data.extend(chunk)
+            if len(data) > _CONFINE_CHECK_BYTES:
+                raise SandboxUnavailable(
+                    f"{process.args[0]} --check exceeded {_CONFINE_CHECK_BYTES} bytes of diagnostics"
+                )
+    process.wait(timeout=max(0, deadline - time.monotonic()))
+    return data.decode("utf-8", errors="replace")
+
+
+def _working_confine(program: str, **roots: Any) -> ConfineSandbox:
+    """A sandbox whose program has just confined a command on this host."""
+
+    # The constructor refuses a program that a command in these roots could have
+    # replaced. Such a one must not be run at all, so the check comes second.
+    sandbox = ConfineSandbox(program=program, **roots)
+    program = sandbox.program
+    try:
+        process = subprocess.Popen(
+            [program, "--check"],
+            # It has no use for the credentials in this environment.
+            env={"PATH": os.environ.get("PATH", "")},
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise SandboxUnavailable(f"{program} cannot be started: {exc.strerror}") from exc
+    with process:
+        try:
+            said = _check_diagnostics(process, _CONFINE_CHECK_SECONDS)
+        except BaseException as exc:
+            # start_new_session makes the child's PID its group ID. On macOS
+            # getpgid can no longer find an exited leader, even while a child
+            # still holds stderr. The unreaped leader reserves the group ID.
+            if process.returncode is None:
+                with suppress(OSError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                with suppress(OSError):
+                    process.kill()
+            # The context manager closes the pipe and reaps the leader.
+            if not isinstance(exc, subprocess.TimeoutExpired):
+                raise
+            raise SandboxUnavailable(
+                f"{program} --check did not finish within {_CONFINE_CHECK_SECONDS} seconds"
+            ) from None
+    if process.returncode != 0:
+        said = " ".join(said.split()).removeprefix("ml-confine: ")
+        raise SandboxUnavailable(
+            f"{program} cannot confine commands on this host: "
+            + (said or f"exit status {process.returncode}")
+        )
+    return sandbox
+
+
+def _host_backend() -> Callable[..., Sandbox]:
+    """What turns roots into a sandbox on this system, or `SandboxUnavailable`."""
+
+    system = platform.system()
+    if system == "Darwin":
+        if not SeatbeltSandbox.available():
+            raise SandboxUnavailable(f"{SANDBOX_EXEC} is missing on this macOS host")
+        return SeatbeltSandbox
+    if system == "Linux":
+        return partial(_working_confine, _find_confine())
+    raise SandboxUnavailable(
+        f"there is no backend for {system}: Seatbelt needs macOS and ml-confine needs "
+        "Linux, so confinement needs a container"
+    )
 
 
 def unavailable_reason() -> str | None:
     """Why confinement cannot be provided here, or `None` when it can."""
 
-    if SeatbeltSandbox.available():
-        return None
-    if platform.system() != "Darwin":
-        return (
-            f"Seatbelt is macOS-only and this host is {platform.system()}; "
-            "there is no Linux or Windows backend yet, so confinement needs a "
-            "container"
-        )
-    return f"{SANDBOX_EXEC} is missing on this macOS host"
+    try:
+        # The question does not depend on the root, so any that holds nothing will do.
+        _host_backend()(writable_roots=[os.devnull])
+    except SandboxUnavailable as exc:
+        return str(exc)
+    return None
 
 
-#: Credential stores a workspace shell has no business reading. Seatbelt allows
-#: reads broadly -- a shell that cannot read `/bin/sh` or the dynamic linker is
+#: Credential stores a workspace shell has no business reading. Reads are allowed
+#: broadly -- a shell that cannot read `/bin/sh` or the dynamic linker is
 #: not a shell -- and confines only writes. But a confined shell can still
 #: `cat ~/.ssh/id_rsa` and `cp` it into the writable workspace, where the agent
 #: reads it back and hands it to the model: write-confinement without a read
@@ -343,9 +567,8 @@ def unavailable_reason() -> str | None:
 #: "a read deny-list for the paths that actually matter" -- and then the factory
 #: supplied none, so out-of-box confinement had exactly this gap. These are
 #: denied by default; an operator who genuinely needs one in the sandbox (SSH
-#: git, say) passes `protect_credentials=False` or builds `SeatbeltSandbox`
-#: directly. Non-existent paths are harmless -- the deny clause simply never
-#: matches.
+#: git, say) passes `protect_credentials=False` or builds the sandbox directly.
+#: Most hosts lack some of these paths, and a backend has to accept that.
 _HOME_CREDENTIAL_PATHS = (
     ".ssh", ".aws", ".gnupg", ".kube", ".config/gcloud", ".netrc",
     ".docker/config.json", ".config/gh",
@@ -367,7 +590,7 @@ def default_sandbox(
     require: bool = False,
     protect_credentials: bool = True,
 ) -> Sandbox:
-    """Best confinement available here.
+    """Best confinement available here; on Linux, `ml-confine` is tried out first.
 
     With `require=True` this raises rather than degrading -- the same discipline
     the server applies to an unauthenticated public bind: a deployment that
@@ -381,19 +604,20 @@ def default_sandbox(
     cloud keys a read-broad sandbox would otherwise expose, not just the disk.
     """
 
-    reason = unavailable_reason()
-    if reason is None:
+    try:
+        backend = _host_backend()
         roots = list(unreadable_roots)
         if protect_credentials:
             roots = [*default_unreadable_roots(), *roots]
-        return SeatbeltSandbox(
+        return backend(
             writable_roots=[workspace],
             unreadable_roots=roots,
             allow_network=allow_network,
         )
-    if require:
-        raise SandboxUnavailable(reason)
-    return UnavailableSandbox(reason)
+    except SandboxUnavailable as exc:
+        if require:
+            raise
+        return UnavailableSandbox(str(exc))
 
 #: The module's runtime-invariant posture (tools/verify_invariants.py).
 NO_RUNTIME_INVARIANT = (

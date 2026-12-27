@@ -238,8 +238,8 @@
     "This is one sixteen-field finite composition contract, not proof of every tool/backend, workflow worker, Launcher default or future field inheritance."
   ],
   "source_sha256": {
-    "mini_loop/__init__.py": "4bfc9f14a44217fe741fdd55f44b0a3d1fd6ea7cce274c8f29d7fd4f30ec07d9",
-    "mini_loop/agent.py": "da6da1cbad3ce5a8694d53fb21c8ff377ad52c1c903b6317214df07611ab2637",
+    "mini_loop/__init__.py": "1c89711d28586425043b9e8d8d681b04c984ad0db10afc9a15e2f40ee19412f1",
+    "mini_loop/agent.py": "64cee2432b61338bb83a88f7164896bb94b275d058203f9a407aab65af960dee",
     "mini_loop/harness.py": "66cb03878cb7b5a4cdd28417afed8873550af21bebbb45f353e99abbe12b4490",
     "mini_loop/subagents.py": "2eb3782481d7eb158c4459557ea3946daf8e991e11869465e397f3328061d905"
   },

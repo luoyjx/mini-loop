@@ -314,3 +314,87 @@ def test_calibration_is_not_learned_across_an_envelope_change():
     meter.observe({"input_tokens": 40_000}, _messages(6), envelope="env-b")
     assert meter.calibration == before  # re-anchored, not re-calibrated
     assert meter.anchor == 40_000
+
+
+def test_compaction_between_requests_sees_what_the_provider_counted(tmp_path):
+    """The envelope of an anchor has to be recognised when nobody is asking.
+
+    Compaction decides before a request, and `_request_envelope` read the
+    catalog of the request in flight. There was none, so the envelope never
+    matched, `used_for` set every anchor aside, and a live agent compacted on
+    the estimate -- which is what `test_the_threshold_now_fires_on_real_tokens`
+    could not see, because it anchors without an envelope.
+    """
+    agent = _agent(tmp_path)
+    counted = []
+
+    class Watch(DefaultCompactor):
+        async def maybe_compact(self, agent):
+            counted.append((context_used(agent), agent.token_meter.anchor))
+
+    agent.compactor = Watch(token_threshold=10**9)
+    asyncio.run(agent.run("hello"))
+    assert len(counted) > 1, "the turn made one request and proves nothing"
+    before, *later = counted
+    assert before[1] is None
+    for used, anchor in later:
+        # The anchor plus what was added since: the reply and the results.
+        assert anchor is not None
+        assert used >= anchor
+    assert any(used != estimate_tokens(agent.messages) for used, _ in later)
+
+
+def test_a_new_tool_still_sets_the_anchor_aside_between_requests(tmp_path):
+    agent = _agent(tmp_path)
+    asyncio.run(agent.run("hello"))
+    anchored = context_used(agent)
+    assert anchored != estimate_tokens(agent.messages)
+    agent.tools.unregister("ask_user")
+    assert context_used(agent) == estimate_tokens(agent.messages)
+
+
+# --- a summary that cannot help ---------------------------------------------
+
+def test_growth_counts_from_the_smallest_size_since_the_summary():
+    meter = TokenMeter()
+    assert meter.grown(700) == 700, "without a summary everything is new"
+    meter.summarized(5_000)
+    assert meter.grown(5_600) == 600
+    # The size right after a summary is an estimate; a smaller reading corrects it.
+    assert meter.grown(4_000) == 0
+    assert meter.grown(5_600) == 1_600
+    meter.summarized(9_000)
+    assert meter.grown(9_100) == 100
+
+
+@pytest.mark.parametrize("threshold, most", [(2_000, 12), (8_000, 0)])
+def test_a_context_that_no_summary_can_shrink_is_not_summarized_every_time(
+    tmp_path, threshold, most
+):
+    """The system prompt and the tools alone are more than 2,000 tokens here.
+
+    Every request was then preceded by a summary, which cost a second model
+    call and threw away the results the request was about: 238 summaries for
+    239 requests, where a larger threshold needed 90 requests.
+    """
+    agent = _agent(tmp_path)
+    agent.compactor.token_threshold = threshold
+    purposes = []
+    send = agent._send
+
+    async def watch(event_type, *args, **fields):
+        if event_type == "model_start":
+            purposes.append(fields["purpose"])
+        return await send(event_type, *args, **fields)
+
+    agent._send = watch
+
+    async def talk():
+        for number in range(30):
+            await agent.run(f"question {number} " + "x" * 200)
+
+    asyncio.run(talk())
+    summaries = purposes.count("compaction")
+    assert summaries <= most, f"{summaries} summaries for {len(purposes)} requests"
+    assert bool(summaries) == bool(most), "the transcript still has to be held"
+    assert estimate_tokens(agent.messages) < threshold

@@ -1,5 +1,38 @@
 # Hardening notes
 
+## 2026-12-27 Worktree authority, helper probes and compaction
+
+A workspace can write its own `.git` marker. Before granting access to shared
+Git metadata the sandbox now checks the reverse registration in the repository.
+Its `gitdir` file must name this exact marker and be outside writable roots.
+Both links must be regular files with bounded UTF-8 text. A broken registration
+leaves ordinary workspace access intact. Rebinding repeats the check.
+
+Linux helper selection rejects writable helper paths. The probe runs with a
+bounded diagnostic stream and a deadline. Its own process group stays
+identifiable while the parent exits and children still hold the pipe. These
+checks do not limit CPU or RAM use by a model command.
+
+The Rust HTTP server rejects binding to a parent or child of managed workspaces
+or private storage. It resolves the saved binding again on restore. Local
+`run --workspace` trusts the caller to choose a directory, which can contain
+their own state. Keep service files and user checkouts in separate trees.
+
+The Rust shell always removes both server authentication variables, including
+when a command names them or an embedder supplies a custom secret registry.
+Streaming and stored output use the same list of redactions, including the
+individual tokens from `MINILOOP_API_TOKENS`. Values shorter than eight
+characters produce a warning and are excluded from redaction. Use separate
+OS accounts for users who cannot share filesystem read access.
+
+The Python token meter used to compare the recorded tool fingerprint with an
+empty one between requests. The current catalog now supplies that fingerprint.
+Changing the catalog still invalidates the count. After a summary, fixed
+overhead can exceed the threshold by itself. The next automatic summary
+requires growth greater than half the threshold since the lowest post-summary
+reading. See `test_metering.py` and the shared summary schedules.
+
+
 ## 2026-11-10 Task submission uncertainty and bounded provider retries
 
 The Task API already returned an explicit unknown outcome when a Start RPC did not

@@ -2369,7 +2369,7 @@
     }
   ],
   "source_sha256": {
-    "agent.py": "da6da1cbad3ce5a8694d53fb21c8ff377ad52c1c903b6317214df07611ab2637",
+    "agent.py": "64cee2432b61338bb83a88f7164896bb94b275d058203f9a407aab65af960dee",
     "goals.py": "ec06c3180059364887e6afd8219a66a37536890003638bc871cb58118be07c42",
     "permissions.py": "c3d04838c50fb100b7f9f1c6d0042d28b36ef3be60e469a10b82d455ba854a6f",
     "server.py": "0410378409a62ff30ce1ffe746ad59b6e74dbcfddccc4232b7daebcd278ff477",

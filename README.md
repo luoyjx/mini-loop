@@ -274,7 +274,16 @@ separate:
 
 ## Architecture
 
-Architecture review: **2026-12-25**, baseline `531106a`, merged with `ca79a2f`.
+Architecture review **2026-12-27**, baseline `3d70c3c`. The [Rust core](rust/README.md)
+adds a standalone CLI and HTTP/SSE server. Python and Go can also use its Linux
+shell helper. The three runtimes account for growth after a summary. A linked
+worktree must have a matching Git registration to gain shared metadata access.
+The Rust server checks workspace bindings against its private data on creation
+and restore. Its shell removes both server token variables before launch.
+See the [validation record](docs/audits/rust-port-2026-12-27.md) and
+[highlighted architecture](docs/audits/rust-port-2026-12-27.png).
+
+The review of **2026-12-25**, baseline `531106a`, merged with `ca79a2f`.
 This iteration ports five behaviours from a source review of the Codex harness to
 Python and Go: compaction keeps the user's own messages, every subagent start gets
 one terminal event while its process lives, a resumed event stream reports its holes,
@@ -284,8 +293,8 @@ its `AGENTS.md`. The last two are **off by default**. No component, authority or
 store was added; the [Codex parity plan](docs/CODEX_PARITY_PLAN.md) records the
 evidence, the [delivery record](docs/audits/codex-harness-r8-r12-2026-12-25.md) the
 gates that were run, and the [iteration illustration](docs/audits/codex-harness-r8-r12-2026-12-25.png)
-marks where the changes sit. The [Rust port design](docs/RUST_PORT_DESIGN.md) is a
-proposal; the repository contains no Rust code.
+marks where the changes sit. The original [Rust proposal](docs/RUST_PORT_DESIGN.md)
+now includes the implementation decisions.
 
 The previous architecture review: **2026-11-21**, baseline `1d55b3c` plus D16 of the opt-in Go
 personal assistant: with an archive store, a tenant's file of `-large-file-kb`
@@ -435,7 +444,7 @@ faults and credential coverage counts without creating a session. Native compone
 labels may differ from Python; the null-store marker remains `NullStateStore`
 for Source remote audit. Shell metadata reports an injected sandbox or explicit
 `None`; unobservable custom executors/factories fail observation. The opt-in Go
-`sandbox` package implements Seatbelt policies, credential-protecting platform
+`sandbox` package implements Seatbelt and Linux ml-confine policies, platform
 selection and workspace rebinding through `shell.Config.Sandbox`. Actual macOS
 tests verify protected reads/copies, confined writes, denied/allowed local
 network access and linked-worktree commits without sibling working-file access.
@@ -1653,7 +1662,7 @@ flowchart LR
         GoSecrets["Optional Secret Registry<br/>named lookup · cached values · masked copies<br/>typed environment selection API"]
         GoApprovals["Optional approval broker<br/>park · resolve · timeout · cancel<br/>session grants · MINILOOP_GUARDIAN readonly review · typed store seam"]
         GoGate["ToolGate<br/>Source-ordered built-ins · caller catalogue order<br/>literal capability subset · duplicates collapse · blank names refused<br/>optional pinned catalogue subset<br/>before → guard → permission → execute<br/>after → observer<br/>finite journal fingerprints; begin failure skips after<br/>text refusals · fault flags<br/>explicit typed extension codec / handler<br/>Session-stamped informational label / depth<br/>callback panic diagnostics: type only"]
-        GoBash["Workspace shell.Executor<br/>selected sandbox argv → filesystem codec → process launch<br/>process groups · deadline · shared capture<br/>serialized foreground start / Interrupt tracking<br/>opt-in Seatbelt · parameter paths · workspace rebind<br/>selected environment · masked typed result<br/>spill.Store: string preservation only"]
+        GoBash["Workspace shell.Executor<br/>selected sandbox argv → filesystem codec → process launch<br/>process groups · deadline · shared capture<br/>serialized foreground start / Interrupt tracking<br/>opt-in Seatbelt or Linux ml-confine · parameter paths · workspace rebind<br/>selected environment · masked typed result<br/>spill.Store: string preservation only"]
         GoFiles["Filesystem libraries<br/>workspace read · write · edit · glob<br/>bound path · anchored create / prepared catalogues<br/>skill publication · snapshots · memory lifecycle lock<br/>configured diagnostics scan · CPython 3.11.3 ast.parse<br/>AST probe / bounded process · private source snapshots<br/>ignore frames · bounded copy · cleanup<br/>canonical selectors · basename globs<br/>typed semantic reads · explicit ASTConfig tools"]
         GoPythonParser["External CPython 3.11.3<br/>isolated ast.parse child · source stdin only<br/>no source execution · bounded process lifetime"]
         GoBackground["Explicit background service / runtime tools<br/>typed tasks · independent contexts / groups<br/>merged byte capture · named wait policies · orphan ledger"]
@@ -1731,6 +1740,25 @@ flowchart LR
         GoChildren -->|selected tools| GoGate
         GoChildren -. scoped events .-> GoSession
     end
+
+    subgraph RustCore["Rust core · separate executable · optional state database"]
+        RustEntry["mini-loop · ml-cli / ml-server<br/>owner scope · HTTP / SSE · Web UI"]
+        RustRuntime["ml-runtime · session / turn<br/>lease · cancellation · approvals · subagents"]
+        RustContext["ml-context<br/>compaction · meter · prompt"]
+        RustProvider["ml-provider<br/>scripted or Anthropic-compatible · budget"]
+        RustPolicy["ml-policy<br/>gate · role · permission · approval"]
+        RustExec["ml-exec<br/>files · shell · process group"]
+        RustStore["ml-store<br/>optional SQLite v7 · leases · transcript · journal"]
+        RustEntry --> RustRuntime
+        RustRuntime --> RustContext --> RustProvider
+        RustRuntime --> RustPolicy -->|admitted call| RustExec
+        RustRuntime -. optional durable state .-> RustStore
+    end
+    Confine["ml-confine · standalone Linux helper<br/>per-command isolation · no resource caps"]
+    Caller --> RustEntry
+    RustExec -. Linux · required by default .-> Confine
+    Backends -. Linux · opt-in .-> Confine
+    GoBash -. Linux · opt-in .-> Confine
 
     subgraph DeepAgentsServer["deepagents-server/ · independent opt-in runtime"]
         DAAuth["Bearer authentication + owner scope<br/>private Threads · Runs · store namespaces"]
@@ -1931,6 +1959,23 @@ flowchart LR
     GoContractInputs --> GoCI --> GoContractEvidence
 ```
 <!-- architecture-map:end -->
+
+**Rust boundary.** `mini-loop` runs independently. Its server and CLI use
+the same runtime, with shared message types in `ml-protocol`. The model
+supplies proposals. Only calls admitted by the policy gate reach the file
+and shell tools. The runtime can use an operator-selected schema 7 SQLite
+file, including a Python-created session. A lease guards recovery and a
+previously started action requires reconciliation. Live cancellation signals
+remain local to the running process. The Rust runtime does not run the
+optional services shown below.
+
+**Shell boundary.** Rust requires confinement by default and refuses to
+start if it cannot be established. The operator can explicitly choose
+`MINILOOP_SANDBOX=off` for trusted inputs. Python and Go retain host execution
+unless a sandbox is injected. Their default sandbox *factories* can now select
+`ml-confine` on Linux. Pass `require=True` in Python or set `Require` in Go
+to reject an unavailable backend. The helper runs for one command and
+does not own sessions, credentials or a database.
 
 The Go assistant lane is a demo of the six personal-agent parts, not a product
 surface. It is meant to run on the owner's own Mac.
@@ -2577,10 +2622,10 @@ and detached exit/timeout/overflow/duration metadata for observers; replays
 retain stored text without inventing fresh process metadata. Legacy injected
 string executors remain supported. Host execution is the default: workspace
 cwd and the typo blocklist do not provide shell confinement. A typed rebinding
-Sandbox argv seam binds the opt-in `go/sandbox` Seatbelt backend. `NewDefault`
+Sandbox argv seam binds Seatbelt on macOS or ml-confine on Linux. `NewDefault`
 protects the host credential paths, adds operator exclusions, and returns an
 explicit unavailable wrapper outside supported hosts; `Require` instead refuses
-construction. Paths use separate `-D` parameters. Workspace entry replaces
+construction. Seatbelt uses separate `-D` parameters and Linux takes one JSON policy. Workspace entry replaces
 ordinary writable roots, retains explicit extra roots and rediscovers shared git
 metadata. Actual macOS tests cover command execution through this shell executor,
 including read/copy/write denial, network opt-in and worktree commits. This is a
@@ -4333,6 +4378,7 @@ separate acceptance.
 
 | Path | Responsibility |
 |---|---|
+| [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |
 | `python/mini_loop/manager.py` | Python composition root, ownership, shared services, session lifecycle |
@@ -4482,7 +4528,7 @@ Check the Python contract snapshot before extending the Go port:
 | What informed the token-efficiency design? | [Token-efficiency components](docs/TOKEN_EFFICIENCY_COMPONENTS.md) |
 | What is the Python-to-Go migration sequence and current parity? | [Go port plan](GO_PORT_PLAN.md), [parity matrix](GO_PARITY_MATRIX.md), [public scope inventory](GO_PUBLIC_SURFACE_INVENTORY.md), and [provider scope audit](GO_PROVIDER_SCOPE_AUDIT.md) |
 | What has been taken from the Codex harness, and what is left? | [Codex parity plan](docs/CODEX_PARITY_PLAN.md) |
-| What would a Rust port look like, and should there be one? | [Rust port design](docs/RUST_PORT_DESIGN.md) (proposal, not implemented) |
+| How do I run the Rust core and Linux sandbox? | [Build and usage](rust/README.md) · [Design and scope](docs/RUST_PORT_DESIGN.md) |
 | Where are the source-level external studies? | [Research Atlas](research-site/README.md) |
 
 ### Go efficiency startup selection
