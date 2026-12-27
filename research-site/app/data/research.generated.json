@@ -14,7 +14,7 @@
         "Security"
       ],
       "updatedAt": "2026-12-27",
-      "sourceCommit": "e5d15f0",
+      "sourceCommit": "48c0ce7",
       "sourcePath": "docs/HARDENING_NOTES.md",
       "readingMinutes": 401,
       "sections": [
@@ -151,7 +151,7 @@
         "Security"
       ],
       "updatedAt": "2026-12-27",
-      "sourceCommit": "e5d15f0",
+      "sourceCommit": "48c0ce7",
       "sourcePath": "docs/RUST_PORT_DESIGN.md",
       "readingMinutes": 12,
       "sections": [
