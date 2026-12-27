@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Proactive · Mac 与 iPhone 交互原型</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="icons.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="studio">
+    <div class="brand"><img src="mark.svg" width="38" height="38" alt="">Proactive</div>
+    <nav class="modes" aria-label="预览设备">
+      <button data-mode="both"><i data-icon="devices"></i>双端</button>
+      <button data-mode="mac"><i data-icon="mac"></i>macOS</button>
+      <button data-mode="phone"><i data-icon="phone"></i>iOS</button>
+    </nav>
+    <div class="tools">
+      <button id="reset" title="重置演示" aria-label="重置演示"><i data-icon="reset"></i></button>
+      <button id="theme" title="切换深浅色" aria-label="切换深浅色"><i data-icon="moon"></i></button>
+      <button id="about" aria-label="设计说明"><i data-icon="book"></i><span>设计说明</span></button>
+    </div>
+  </header>
+  <main id="stage" aria-label="Proactive 客户端交互原型">
+    <div id="pair">
+      <section class="device mac" aria-label="macOS 原型" id="mac"></section>
+      <section class="device phone" aria-label="iOS 原型" id="phone"></section>
+    </div>
+  </main>
+  <footer><i data-icon="link"></i>双端联动<span>·</span>仅使用本地演示数据</footer>
+  <dialog id="info" aria-labelledby="info-title">
+    <button class="round close" aria-label="关闭" autofocus><i data-icon="close"></i></button>
+    <div id="info-body"></div>
+  </dialog>
+  <template id="guide">
+    <div class="guide">
+      <img src="mark.svg" alt="" width="50" height="50">
+      <h1 id="info-title">Proactive 设计说明</h1>
+      <p>只有需要你做决定时，助理才把事情放到「今日」。点开一条建议，就能看到提醒原因、证据和可选的下一步。</p>
+      <h2>试试跨端审阅</h2>
+      <ol>
+        <li>在 iPhone 点开客户延期的建议，核对回复后转为草稿。</li>
+        <li>在 Mac 打开「草稿箱」，审阅并决定是否批准。批准后只在本地发件箱可见。</li>
+        <li>把备份提醒推迟一小时，在另一端的「稍后提醒」查看。</li>
+      </ol>
+      <h2>Mac 上整理，iPhone 上快看</h2>
+      <p>Mac 侧栏常驻，按 ⌘ K 搜索，按 Esc 返回。iPhone 通过底栏切换，点「我的」可进入本地发件箱、活动记录和设置。两端都可以管理观察项、调整静默时间。</p>
+      <h2>演示范围</h2>
+      <p>基于 mini-loop 的 Rust 主动观察流程。两块屏幕共用本页内存，刷新或重置即可还原。日期、研判结果和活动均为样例。页面不会连接服务器、调用模型、发送通知或投递消息。</p>
+    </div>
+  </template>
+  <noscript>请开启 JavaScript 以体验交互原型。</noscript>
+</body>
+</html>

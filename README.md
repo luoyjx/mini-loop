@@ -274,7 +274,14 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-27**, baseline `a4370a5`. The Rust assistant now
+Architecture review **2026-12-27**, baseline `337123a`. The
+[Proactive client design](docs/proactive/README.md) includes an
+[offline web prototype](docs/proactive/index.html) for iOS and macOS.
+The previews share sample data in one page and illustrate the Rust assistant's
+human review steps. They add no runtime connections or changes to the map.
+See the [review notes](docs/audits/proactive-apple-2026-12-27.md).
+
+Previous review **2026-12-27**, baseline `a4370a5`. The Rust assistant now
 supports owner-defined [proactive watches](docs/RUST_PROACTIVE_AGENT.md).
 The session scheduler coalesces evidence, reserves a rolling budget and
 runs a tool-free review. Suggestions stay local and require a person to
