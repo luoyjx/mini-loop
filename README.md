@@ -274,7 +274,15 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-27**, baseline `337123a`. The
+Architecture review **2026-12-28**, baseline `c4d045d`. The
+[Proactive Apple client prototype](docs/proactive/index.html) now illustrates
+ongoing tasks, scheduled checks, follow-up questions and reusable results in
+a single conversation. It saves simulated progress in browser storage.
+The [design notes](docs/proactive/README.md) distinguish the Go assistant's
+task lifecycle from Rust's optional watch and review flow. Both runtimes
+remain independent of this page. See the [review record](docs/audits/proactive-continuity-2026-12-28.md).
+
+Previous review **2026-12-27**, baseline `337123a`. The
 [Proactive client design](docs/proactive/README.md) includes an
 [offline web prototype](docs/proactive/index.html) for iOS and macOS.
 The previews share sample data in one page and illustrate the Rust assistant's
