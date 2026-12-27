@@ -253,11 +253,19 @@ fn open_at(
     Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
 }
 
-#[allow(unsafe_code)]
 fn make_directory_at(directory: BorrowedFd<'_>, name: &OsStr) -> io::Result<()> {
+    make_directory_mode(directory, name, 0o777)
+}
+
+#[allow(unsafe_code)]
+fn make_directory_mode(
+    directory: BorrowedFd<'_>,
+    name: &OsStr,
+    mode: libc::mode_t,
+) -> io::Result<()> {
     let name = CString::new(name.as_bytes())?;
     // SAFETY: `name` ends with a zero byte and lives until the call returns.
-    check(unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o777) }).map(drop)
+    check(unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), mode) }).map(drop)
 }
 
 /// Renames `from` to `to` within `directory`.
@@ -282,4 +290,120 @@ fn check(result: c_int) -> io::Result<c_int> {
     } else {
         Ok(result)
     }
+}
+
+/// An open directory for one principal's resources. Every operation below it uses
+/// a single component relative to this descriptor and refuses symbolic links.
+#[derive(Debug)]
+pub struct ResourceDir(File);
+
+impl ResourceDir {
+    /// Open a resolved absolute directory. Missing directories, if requested,
+    /// are created private to this user. Never follow a symlink on the way.
+    pub fn open(path: &Path, create: bool) -> io::Result<Self> {
+        let mut parts = path.components();
+        if parts.next() != Some(Component::RootDir) {
+            return Err(io::Error::other("expected an absolute resource directory"));
+        }
+        let mut current = Self(File::open("/")?);
+        for part in parts {
+            let Component::Normal(name) = part else {
+                return Err(io::Error::other("invalid resource directory"));
+            };
+            current = current.child(name, create)?;
+        }
+        Ok(current)
+    }
+
+    fn check_name(name: &OsStr) -> io::Result<()> {
+        if Path::new(name).file_name() != Some(name) {
+            return Err(io::Error::other("expected one resource name"));
+        }
+        Ok(())
+    }
+
+    /// Open one subdirectory, creating it if requested.
+    pub fn child(&self, name: &OsStr, create: bool) -> io::Result<Self> {
+        Self::check_name(name)?;
+        let fd = self.0.as_fd();
+        let open_child = || {
+            open_at(
+                fd,
+                name,
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
+                0,
+            )
+        };
+        let file = match open_child() {
+            Err(error) if create && error.kind() == ErrorKind::NotFound => {
+                match make_directory_mode(fd, name, 0o700) {
+                    Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+                    _ => open_child()?,
+                }
+            }
+            other => other?,
+        };
+        Ok(Self(File::from(file)))
+    }
+
+    /// Open a regular file for reading without waiting on pipes or accepting
+    /// hard links across directories.
+    pub fn reader(&self, name: &OsStr) -> io::Result<File> {
+        use std::os::unix::fs::MetadataExt;
+        Self::check_name(name)?;
+        let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+        let file = File::from(open_at(self.0.as_fd(), name, flags, 0)?);
+        let info = file.metadata()?;
+        if !info.is_file() || info.nlink() != 1 {
+            return Err(io::Error::other("expected a private regular file"));
+        }
+        Ok(file)
+    }
+
+    /// Atomically install fully written private data. With create_only, an
+    /// existing destination (even a dangling link) is never replaced.
+    pub fn write(&self, name: &OsStr, content: &[u8], create_only: bool) -> io::Result<()> {
+        Self::check_name(name)?;
+        let fd = self.0.as_fd();
+        let temporary = OsString::from(format!(".{}.tmp", random_hex(16)));
+        let flags = libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CREAT | libc::O_EXCL;
+        let mut file = File::from(open_at(fd, &temporary, flags, 0o600)?);
+        let result = file
+            .write_all(content)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                if create_only {
+                    link_at(fd, &temporary, name)
+                } else {
+                    rename_at(fd, &temporary, name)
+                }
+            });
+        if create_only || result.is_err() {
+            let _ = unlink_at(fd, &temporary);
+        }
+        result?;
+        // Some Unix filesystems do not support directory fsync. The rename
+        // or unlink has already committed even if this sync is unsupported.
+        let _ = self.0.sync_all();
+        Ok(())
+    }
+
+    /// Remove the entry without following it.
+    pub fn remove(&self, name: &OsStr) -> io::Result<()> {
+        Self::check_name(name)?;
+        unlink_at(self.0.as_fd(), name)?;
+        // Some Unix filesystems do not support directory fsync. The rename
+        // or unlink has already committed even if this sync is unsupported.
+        let _ = self.0.sync_all();
+        Ok(())
+    }
+}
+
+#[allow(unsafe_code)]
+fn link_at(directory: BorrowedFd<'_>, from: &OsStr, to: &OsStr) -> io::Result<()> {
+    let (from, to) = (CString::new(from.as_bytes())?, CString::new(to.as_bytes())?);
+    let fd = directory.as_raw_fd();
+    // SAFETY: the borrowed descriptor remains open and the NUL-terminated
+    // strings live through this call. Neither argument is a multi-part path.
+    check(unsafe { libc::linkat(fd, from.as_ptr(), fd, to.as_ptr(), 0) }).map(drop)
 }

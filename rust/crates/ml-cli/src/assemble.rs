@@ -77,6 +77,13 @@ fn own_files(settings: &Settings) -> Vec<PathBuf> {
         }
     }
     files.extend(settings.recordings());
+    let features = &settings.features;
+    files.extend(features.user_resources_root.clone());
+    files.extend(features.memory_root.clone());
+    files.extend(features.skills_dir.clone());
+    if features.all {
+        files.push(settings.workspace_root.join(".memory"));
+    }
     files
 }
 
@@ -120,6 +127,7 @@ pub fn describe(mut settings: Settings, auth: &Auth) -> Result<Object, String> {
     let shown = settings.to_json();
     let is_stored = settings.state_db.take().is_some();
     settings.trajectories = false;
+    settings.features.inspect = true;
     let sandbox = detect(&settings);
     let runtime = assemble(settings, Arc::new(Scripted::demo()), sandbox)?;
     let mut tools: Vec<&str> = runtime.tools().names().collect();
@@ -133,6 +141,12 @@ pub fn describe(mut settings: Settings, auth: &Auth) -> Result<Object, String> {
     Ok(object! {
         "build" => runtime.build(),
         "settings" => shown,
+        "extensions"=>object!{
+            "assistant"=>runtime.settings().features.assistant,
+            "verify"=>runtime.settings().features.verify,
+            "improve"=>runtime.settings().features.improve,
+            "mcp_configured"=>runtime.settings().features.mcp.is_some(),
+        },
         "tools" => tools.into_iter().collect::<ml_protocol::Json>(),
         "posture" => posture,
         "problems" => runtime.problems().iter().map(String::as_str).collect::<ml_protocol::Json>(),

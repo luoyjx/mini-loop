@@ -31,6 +31,7 @@ const STOP_GRACE: Duration = Duration::from_millis(250);
 
 /// What all sessions of a process have in common.
 pub(crate) struct Shared {
+    pub harness: crate::extensions::Harness,
     pub settings: Settings,
     pub caller: Caller,
     pub tool_slots: Slots,
@@ -119,7 +120,7 @@ pub struct NewSession {
 
 /// The sessions of this process, and everything that they share.
 pub struct Runtime {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     sessions: RwLock<HashMap<SessionId, Arc<Session>>>,
     state: Mutex<State>,
     // Session registrations and their durable side effects must appear together.
@@ -139,7 +140,18 @@ struct State {
 impl Runtime {
     /// Puts a runtime together. Nothing runs yet.
     pub fn new(parts: Parts) -> io::Result<Runtime> {
+        Self::with_harness(parts, crate::extensions::Harness::default())
+    }
+
+    /// Build the runtime with additional trusted lifecycle and policy hooks.
+    pub fn with_harness(
+        mut parts: Parts,
+        mut harness: crate::extensions::Harness,
+    ) -> io::Result<Runtime> {
         let settings = parts.settings;
+        harness
+            .install(&settings, &mut parts.tools)
+            .map_err(io::Error::other)?;
         let problems = Arc::new(Problems::default());
         let tools = Toolbox::new(parts.tools);
         if let Some(problem) = tools.catalog().problem() {
@@ -164,6 +176,7 @@ impl Runtime {
         );
         Ok(Runtime {
             shared: Arc::new(Shared {
+                harness,
                 caller: parts.caller,
                 tool_slots: Slots::new(settings.max_concurrent_tools),
                 tools: Arc::new(tools),
@@ -209,6 +222,9 @@ impl Runtime {
     }
 
     fn add(&self, session: &Arc<Session>) {
+        for module in &self.shared.harness.modules {
+            module.opened(session)
+        }
         let mut sessions = self
             .sessions
             .write()
@@ -275,8 +291,8 @@ impl Runtime {
             "sandbox_reason" => is_missing.then_some(reason),
             "cache_policy" => "DefaultCachePolicy",
             "stuck_detector" => "DefaultStuckDetector",
-            "user_resources" => false,
-            "workflows" => false,
+            "user_resources" => shared.settings.features.user_resources_root.is_some(),
+            "workflows" => shared.settings.features.workflows,
             "trajectories" => shared.trajectories.is_some(),
         }
     }
@@ -397,6 +413,9 @@ impl Runtime {
             settings.state_db.clone(),
             settings.recordings(),
             settings.spill_dir.clone(),
+            settings.features.skills_dir.clone(),
+            settings.features.memory_root.clone(),
+            settings.features.user_resources_root.clone(),
         ];
         if path.starts_with(&managed)
             || (!settings.local_terminal
@@ -591,6 +610,9 @@ impl Runtime {
             session.close("session deleted");
             record.detach();
         }
+        for module in &self.shared.harness.modules {
+            module.close(&session)
+        }
         self.sessions
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -667,7 +689,13 @@ impl Runtime {
             }
         });
         for session in &sessions {
+            for module in &self.shared.harness.modules {
+                module.close(session)
+            }
             session.record().release(session);
+        }
+        for module in &self.shared.harness.modules {
+            module.stop()
         }
         let cleaning = std::mem::take(&mut self.state().cleaning);
         for thread in cleaning {

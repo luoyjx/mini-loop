@@ -129,27 +129,38 @@ impl Lab {
     }
 
     fn assemble(&self, provider: Arc<dyn Provider>, settings: Settings) -> Runtime {
+        self.with_harness(provider, settings, Default::default())
+    }
+    pub fn with_harness(
+        &self,
+        provider: Arc<dyn Provider>,
+        settings: Settings,
+        harness: ml_runtime::extensions::Harness,
+    ) -> Runtime {
         let store = settings
             .state_db
             .as_deref()
             .map(|path| Store::open(path).unwrap());
-        Runtime::new(Parts {
-            caller: Caller {
-                provider,
-                slots: Slots::new(settings.max_concurrent_llm),
-                fallback_model: settings.fallback_model.clone(),
-                show_progress: true,
+        Runtime::with_harness(
+            Parts {
+                caller: Caller {
+                    provider,
+                    slots: Slots::new(settings.max_concurrent_llm),
+                    fallback_model: settings.fallback_model.clone(),
+                    show_progress: true,
+                    secrets: self.secrets.clone(),
+                },
+                tools: self.tools.clone(),
+                gate: self.gate.clone(),
+                limits: self.limits,
                 secrets: self.secrets.clone(),
+                sandbox: Arc::new(Unconfined),
+                store,
+                build: "test".to_owned(),
+                settings,
             },
-            tools: self.tools.clone(),
-            gate: self.gate.clone(),
-            limits: self.limits,
-            secrets: self.secrets.clone(),
-            sandbox: Arc::new(Unconfined),
-            store,
-            build: "test".to_owned(),
-            settings,
-        })
+            harness,
+        )
         .unwrap()
     }
 }

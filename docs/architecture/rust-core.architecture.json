@@ -2,15 +2,15 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "mini-loop · Rust core",
-    "subtitle": "会话、工具审批、命令隔离与可选持久化",
+    "title": "mini-loop · Rust runtime",
+    "subtitle": "会话、可选扩展、审批、命令隔离与存储",
     "output": "docs/architecture/rust-core.html",
     "animation": "none",
     "visual_preset": "blueprint",
     "quality_profile": "showcase",
     "viewBox": [
       2440,
-      680
+      970
     ]
   },
   "components": [
@@ -18,7 +18,7 @@
       "id": "rustEntry",
       "type": "frontend",
       "label": "Rust entry",
-      "sublabel": "CLI / HTTP / SSE / Web UI",
+      "sublabel": "CLI · HTTP · SSE · scheduler",
       "pos": [
         80,
         170
@@ -88,9 +88,9 @@
       "id": "rustStore",
       "type": "database",
       "label": "ml-store",
-      "sublabel": "SQLite v7 · replay · journal",
+      "sublabel": "v7 · journal · ml_features",
       "pos": [
-        550,
+        80,
         470
       ],
       "size": [
@@ -125,6 +125,76 @@
         310,
         82
       ]
+    },
+    {
+      "id": "rustHarness",
+      "type": "backend",
+      "label": "Harness",
+      "sublabel": "Tools · hooks · owner routes",
+      "pos": [
+        550,
+        470
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustKnowledge",
+      "type": "backend",
+      "label": "Knowledge",
+      "sublabel": "Skills · memory · MCP stdio",
+      "pos": [
+        80,
+        765
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustCoord",
+      "type": "backend",
+      "label": "Coordination",
+      "sublabel": "Tasks · cron · team · Git",
+      "pos": [
+        550,
+        765
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustFlows",
+      "type": "backend",
+      "label": "Workflows",
+      "sublabel": "DAG · verify · proposals",
+      "pos": [
+        1030,
+        765
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustAssistant",
+      "type": "backend",
+      "label": "Local assistant",
+      "sublabel": "Reminders · reviewed drafts",
+      "pos": [
+        1510,
+        765
+      ],
+      "size": [
+        310,
+        82
+      ]
     }
   ],
   "connections": [
@@ -133,7 +203,11 @@
       "from": "rustEntry",
       "to": "rustRuntime",
       "label": "owned session",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "labelAt": [
+        470,
+        196
+      ]
     },
     {
       "id": "rust-1-2",
@@ -166,17 +240,17 @@
       "to": "rustStore",
       "label": "optional",
       "variant": "dashed",
-      "labelAt": [
-        750,
-        363
-      ]
+      "fromSide": "bottom",
+      "toSide": "top"
     },
     {
       "id": "rust-1-6",
       "from": "rustRuntime",
       "to": "rustContext",
       "label": "context",
-      "variant": "default"
+      "variant": "default",
+      "fromSide": "bottom",
+      "toSide": "top"
     },
     {
       "id": "rust-6-7",
@@ -184,12 +258,48 @@
       "to": "rustProvider",
       "label": "request",
       "variant": "default"
+    },
+    {
+      "id": "rust-rustHarness",
+      "from": "rustRuntime",
+      "to": "rustHarness",
+      "variant": "emphasis"
+    },
+    {
+      "id": "rust-rustKnowledge",
+      "from": "rustHarness",
+      "to": "rustKnowledge",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "rust-rustCoord",
+      "from": "rustHarness",
+      "to": "rustCoord",
+      "variant": "dashed"
+    },
+    {
+      "id": "rust-rustFlows",
+      "from": "rustHarness",
+      "to": "rustFlows",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "rust-rustAssistant",
+      "from": "rustHarness",
+      "to": "rustAssistant",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
     }
   ],
   "boundaries": [
     {
       "kind": "region",
-      "label": "Rust core · independent runtime · shared Linux helper",
+      "label": "Rust runtime · configured extensions · shared Linux helper",
       "wraps": [
         "rustEntry",
         "rustRuntime",
@@ -198,7 +308,12 @@
         "rustConfine",
         "rustStore",
         "rustContext",
-        "rustProvider"
+        "rustProvider",
+        "rustHarness",
+        "rustKnowledge",
+        "rustCoord",
+        "rustFlows",
+        "rustAssistant"
       ],
       "pad": 45
     }
@@ -206,12 +321,13 @@
   "cards": [
     {
       "dot": "cyan",
-      "title": "Rust core and Linux shell confinement",
+      "title": "Rust runtime, extensions and confinement",
       "items": [
         "2026-12-27 · Rust is a separate CLI and HTTP/SSE server. The runtime owns leases, permissions, cancellation and tool dispatch. It uses a scripted model or an explicit Anthropic-compatible endpoint.",
         "All three runtimes consider growth since the previous summary. The fixed prompt and tool definitions alone must not keep triggering summaries.",
-        "SQLite schema 7 is optional. A known started action requires reconciliation. The operator chooses a trusted state file. Background jobs, MCP and the Go assistant remain outside this runtime.",
-        "Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata."
+        "Optional SQLite v7 stores core records and lease-checked Rust extension namespaces. Live jobs, teammate runs, MCP connections and goal step budgets stay in one process.",
+        "Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata.",
+        "Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox."
       ]
     }
   ]

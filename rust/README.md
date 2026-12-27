@@ -6,11 +6,12 @@ Web UI. A second program, `ml-confine`, confines shell commands on Linux and als
 the Python and Go runtimes.
 
 See the [interactive diagram](../docs/architecture/rust-core.html) and
-[validation record](../docs/audits/rust-port-2026-12-27.md).
+[extension validation record](../docs/audits/rust-extensions-2026-12-27.md).
 
-The Python runtime in [`python/`](../python) decides how things behave. This one is
-deliberately narrower than the [Go port](../go/README.md); what it leaves out is listed
-[below](#what-it-does-not-have). The reasons for its shape are in the
+Python [contracts](contracts.toml) provide reference observations. See
+[extensions](#extensions) for the operating boundaries of this version and
+the [Go port](../go/README.md) for its standalone services. The reasons for
+the Rust implementation's shape are in the
 [design](../docs/RUST_PORT_DESIGN.md) (in Chinese).
 
 ## Build and try it
@@ -59,7 +60,7 @@ Exit codes are 0 for success, 1 for a failed command and 2 for invalid arguments
 Interrupting a turn returns 130. The first Ctrl-C or SIGTERM requests orderly
 shutdown of the server. A second signal ends it immediately.
 
-The landing page (`/`), inline web app (`/ui`) and health check (`/healthz`) are public. Configure bearer tokens
+The landing page (`/`), inline web app (`/ui`), optional static assistant page (`/assistant`) and health check (`/healthz`) are public. Configure bearer tokens
 for access outside loopback. A single token shares the default owner. Use named
 tokens to separate owners. A nonempty token list takes precedence. Session event
 streams also accept an access token in the query, which can be logged by proxies.
@@ -126,17 +127,75 @@ understood stops the program instead of being replaced by a default.
 | `MINILOOP_TRAJECTORY_ROOT` | below the workspaces | Where |
 | `MINILOOP_TRAJECTORY_CAPTURE_CONTENT` | on | Whether what people and models wrote is part of it |
 
-Variables that ask for something which this runtime does not have stop the program too, for
-example `MINILOOP_FEATURES=1`.
+## Extensions
 
-## What it does not have
+The normal catalogue includes `load_skill` with a bundled `code_review` skill.
+The following settings opt into additional capabilities. Each row is independent
+unless it names a prerequisite. `--dump-config` shows settings and tool names
+without launching MCP children. Runtime discovery adds their individual tools.
 
-Background commands, cron, the task graph, teams, plan mode, goals, worktrees, skills,
-memory, MCP, workflows, the AST tools, token-efficiency stages, typed decisions,
-self-improvement, verified loops, hooks as an extension point, `.env` files and hot reload.
-The assistant of the Go port is not here either. Use one of the other runtimes for these.
+| Setting | Action |
+| --- | --- |
+| `MINILOOP_FEATURES=all` | Enable persistent task boards when a database is supplied, background bash, UTC cron, synchronous teammates, memory, plan mode and goals. Also accepts `1` or `true`. |
+| `MINILOOP_SKILLS_DIR` | Replace the bundled skill with an operator-owned directory of `name/SKILL.md` entries. |
+| `MINILOOP_MEMORY_ROOT` | Enable owner memory at this location. With full features it otherwise defaults to `.memory` under the workspace root. |
+| `MINILOOP_USER_RESOURCES_ROOT` | Store personal skills and memory in owner directories. Takes precedence over the memory root. |
+| `MINILOOP_REPO_ROOT` | Select a trusted Git root for full-feature worktree tools. Only session-created checkouts may be selected and removed. |
+| `MINILOOP_MCP_SERVERS` | Configure trusted local stdio servers as JSON. Commands use absolute paths and an explicit environment allowlist. |
+| `MINILOOP_EXPERIMENTAL_WORKFLOWS=1` | Enable read-only DAG runs. Nodes run serially in topological order. |
+| `MINILOOP_VERIFY=1` | Allow a worker to edit files and retry a caller-supplied acceptance command. Requires `auto` and a working sandbox. |
+| `MINILOOP_IMPROVE=1` | Verify changes in an independent clone, then retain the branch and commit for review. No push or merge. Same execution requirements as verification. |
+| `MINILOOP_TOKEN_EFFICIENCY_MODE` | `off`, `shadow` for measurement or `enforce` for folding noisy tool observations on the outgoing copy. History retains the masked original. |
+| `MINILOOP_DECISIONS` | `off`, `llm` or `jev` for typed decisions. Jev requires `TYPESAFE_API_KEY` and contacts the external decision service. |
+| `MINILOOP_AST_OUTLINE_ENABLED=1` | Requires an absolute `MINILOOP_AST_OUTLINE_BINARY`. Optional `MINILOOP_AST_OUTLINE_SHA256` pins its digest. Timeout and output limit default to 10 seconds and 1,000,000 bytes. Supports 0.8.9 text and 1.9.x JSON. |
+| `MINILOOP_ASSISTANT=1` | Serve a local [assistant workspace](http://127.0.0.1:8000/assistant) with reminders and draft review. Includes goals and planning. |
 
-It speaks only to the Anthropic interface, with an API key.
+For a loopback trial from `rust/`, first build the release executable.
+A scripted model keeps this run offline. Commands still use the default sandbox.
+
+```sh
+MINILOOP_FAKE_LLM=1 MINILOOP_FEATURES=all MINILOOP_ASSISTANT=1 \
+  MINILOOP_EXPERIMENTAL_WORKFLOWS=1 \
+  target/release/mini-loop --state ./trial.sqlite serve
+```
+
+Open `/ui` for the conversation and `/assistant` for reminders and review.
+The assistant page keeps the bearer token in memory. Without authentication
+all clients share the anonymous identity. Use separate tokens for separate owners.
+To register an MCP executable use, for example,
+`MINILOOP_MCP_SERVERS='{"docs":{"command":"/opt/bin/docs-mcp","args":["--stdio"],"timeout":60,"env_passthrough":["DOCS_TOKEN"]}}'`.
+Each server is a trusted host process outside the shell sandbox. Discovery
+runs at startup. Connections are per session and do not survive a restart.
+
+### Session operations
+
+All paths below follow `/sessions/{id}/` and require the session owner.
+Use JSON objects on POST. Tool calls are still subject to role, permission
+and approval rules. See [host injection](../EXTENDING.md#rust-host-extensions).
+
+| Operation | Example or result |
+| --- | --- |
+| `GET skills`, `POST personal-skills/preview` and `POST personal-skills/{draft_id}/commit` | Preview a named skill from successful authenticated turns in this process. Commit its digest explicitly. The file becomes visible next session. |
+| `GET memory`, `GET memory/{name}`, `POST memory`, `DELETE memory/{name}` | List, read, remember and forget. `POST memory/search` accepts `{"query":"release"}`. |
+| `GET tasks`, `GET team`, `GET worktrees` | Inspect dependencies, mailbox and registered checkouts. Teammates use bounded child turns. |
+| `GET background`, `GET background/{id}` and `POST background/{id}/cancel` | The admitted `bash` call sets `run_in_background=true`. Up to 8 unfinished jobs and 64 recent records per session. |
+| `POST cron`, `GET cron`, `DELETE cron/{id}`, `POST cron/{id}/arm` | Five-field UTC schedules. Restored definitions need explicit rearming. |
+| `POST plan` | `{"enabled":true}` enforces read-only tools. A model can propose a plan. The owner releases the restriction with `{"enabled":false}`. |
+| `POST goal`, `GET goal`, `DELETE goal` | `{"objective":"inspect the build","max_steps":3}` gives up to 20 read-only steps. Zero records a goal without scheduling it. |
+| `POST assistant` and `GET assistant` | `{"message":"Review today's changes","key":"daily","interval_seconds":86400}`. `due_at` is Unix time in seconds. Omit the interval for a single reminder. |
+| `POST assistant/drafts`, `POST assistant/{id}/approve` or `reject` | A message becomes visible in `GET assistant/outbox` only after approval. `DELETE assistant/{id}` removes an inactive item. No external delivery. |
+| `POST workflows` | `{"definition":{"name":"demo","return_from":"read","nodes":[{"id":"read","kind":"agent","prompt_template":"Read README.md"}]},"args":{}}`. Use an `action_id` for replay. |
+| `POST verify` or `POST improvements` | `{"objective":"Fix the failing check","acceptance_command":"make check","max_rounds":3}`. Treat the command as code. For proposals, place the service workspaces outside the trusted Git source tree. |
+| `GET workflows`, `GET verify`, `GET improvements` | Append `/{run_id}` for detail, or POST `/{run_id}/cancel`. `GET efficiency` reports observation statistics when enabled. |
+
+`serve` drives the scheduler. Embedders call `Runtime::tick`. Running shell
+processes, teammate turns, MCP connections, skill previews and goal step
+allowances last only for the process. Queued reminders resume from SQLite.
+An interrupted reminder requires review. The local assistant has no mail,
+chat connectors or distributed worker fleet. The CLI reads process variables
+at startup. It has no automatic `.env` loading or live settings reload.
+The main model transport uses the Anthropic API. `POST /benchmark` exercises
+the fixed scripted comparison in isolation and never calls that API.
 
 ## Sharing a state file
 
@@ -144,6 +203,12 @@ The program works on the state database of the other runtimes, schema version 7,
 convert older ones. Python and Rust can take turns in the same session. Whoever runs a turn
 holds a lease on it, and the other one then sees what has happened. `inspect` says beforehand
 whether there are rows that this program refuses, such as text with halves of surrogate pairs.
+
+Extension state is in a separate `ml_features` table keyed by session and
+namespace. A SQLite trigger deletes it with the parent session. Other runtimes
+can use the core session rows. They do not interpret the Rust extensions.
+With no database, extension records stay in memory. Skills and memory use
+their configured files independently.
 
 ## How it is built
 
@@ -155,7 +220,7 @@ whether there are rows that this program refuses, such as text with halves of su
 | `ml-provider` | Requests to the model, streams, retries, the token budget |
 | `ml-store` | The database, leases, the journal of actions, recordings, files for long output |
 | `ml-exec` | File tools, commands, the choice of a confinement |
-| `ml-runtime` | Sessions and turns: puts the parts above together |
+| `ml-runtime` | Sessions, turns, harness, opt-in services and an offline benchmark |
 | `ml-server` | HTTP, server-sent events, tokens, the Web UI |
 | `ml-cli` | The program `mini-loop` |
 | `ml-confine` | The program `ml-confine`; needs none of the others |
@@ -181,12 +246,15 @@ nice -n 10 cargo clippy --workspace --all-targets --locked -- -D warnings
 nice -n 10 cargo build --locked -p ml-cli
 ../.venv/bin/python -I crates/ml-cli/tests/handoff.py target/debug/mini-loop
 python3 -I crates/ml-cli/tests/loopback.py target/debug/mini-loop
+python3 -I crates/ml-cli/tests/extensions.py target/debug/mini-loop
 ```
 
 Workspace tests use `python3` with the standard library, including `pty` and
 `sqlite3`. Use the repository Python environment for the handoff test.
 The loopback test serves a local model response, reads a temporary file and
-resumes the session in a second process. Contract tests read [`go/testdata`](../go/testdata), which the Python
+resumes the session in a second process. The extension smoke test needs
+a working default shell sandbox. It uses loopback, two test principals and
+a temporary database across two processes. Contract tests read [`go/testdata`](../go/testdata), which the Python
 runtime has recorded. [`contracts.toml`](contracts.toml) says for each contract how it is
 treated here; a new one without an entry fails a test. The acceptance tests of `ml-confine`
 need Linux with user namespaces: [`tools/confine-acceptance.sh`](tools/confine-acceptance.sh).

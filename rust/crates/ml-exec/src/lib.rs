@@ -15,9 +15,11 @@ pub mod workspace;
 use ml_policy::{Risk, ToolSpec};
 use ml_protocol::{Json, Object, object, text};
 
+pub use path::ResourceDir;
+pub use process::ChildGroup;
 pub use sandbox::Sandbox;
 pub use shell::CommandResult;
-pub use workspace::Workspace;
+pub use workspace::{PreparedCommand, Workspace};
 
 /// The longest text that a tool here returns, in characters.
 pub const OUTPUT_CAP: usize = 50_000;
@@ -129,6 +131,40 @@ fn capped(text: &str, keep_end: bool) -> String {
         commas(length - head - tail),
         text::tail(text, tail)
     )
+}
+
+/// Run a fixed host program with no stdin, a deadline, a shared output limit,
+/// and process-group cleanup. The trusted caller supplies the executable,
+/// sanitized environment, arguments and working directory. This API does
+/// not grant authority to run arbitrary shell commands from a model.
+pub fn run_program(
+    command: std::process::Command,
+    timeout: std::time::Duration,
+    limit: usize,
+    cancel: &ml_protocol::CancelToken,
+) -> Result<String, String> {
+    let result = process::run(command, timeout, limit, cancel)
+        .map_err(|error| format!("cannot launch program: {error}"))?
+        .ok_or("program cancelled")?;
+    if result.timed_out {
+        return Err("program timed out".into());
+    }
+    if result.overflowed {
+        return Err("program output exceeded the capture limit".into());
+    }
+    if result.exit_code != Some(0) {
+        let diagnostic = if result.stderr.is_empty() {
+            result.stdout.trim()
+        } else {
+            result.stderr.trim()
+        };
+        return Err(if diagnostic.is_empty() {
+            format!("program exited with status {:?}", result.exit_code)
+        } else {
+            diagnostic.to_owned()
+        });
+    }
+    Ok(result.stdout)
 }
 
 #[cfg(test)]

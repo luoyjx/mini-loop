@@ -325,3 +325,52 @@ fn wait_readable<const N: usize>(
         }
     }
 }
+
+/// A subprocess with caller-supplied streams and a private process group.
+/// Dropping it closes the group and reaps its leader.
+pub struct ChildGroup {
+    leader: Leader,
+}
+
+impl ChildGroup {
+    /// Start a subprocess in its own session with the same descriptor
+    /// isolation and lifetime guarantees as an ordinary shell command.
+    pub fn spawn(mut command: Command) -> io::Result<Self> {
+        let _alone = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+        lead_a_session(&mut command);
+        Ok(Self {
+            leader: Leader {
+                child: Some(command.spawn()?),
+                status: None,
+            },
+        })
+    }
+
+    /// Check for exit. Once the leader exits, end any remaining group members
+    /// before reaping it, while its process group ID cannot have been reused.
+    #[allow(unsafe_code)]
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        let Some(child) = &self.leader.child else {
+            return Ok(self.leader.status);
+        };
+        // SAFETY: waitid initializes the supplied siginfo_t. Zero is a valid
+        // initial value and leaves si_pid zero when no status is available.
+        let ready = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            if libc::waitid(
+                libc::P_PID,
+                child.id() as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            ) == -1
+            {
+                return Err(io::Error::last_os_error());
+            }
+            info.si_pid() != 0
+        };
+        if ready {
+            self.leader.end();
+        }
+        Ok(self.leader.status)
+    }
+}

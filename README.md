@@ -274,7 +274,15 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-27**, baseline `3d70c3c`. The [Rust core](rust/README.md)
+Architecture review **2026-12-27**, baseline `910570a`. The [Rust runtime](rust/README.md#extensions)
+now installs a trusted harness. The default catalogue includes `load_skill`.
+Deployment settings select memory, MCP processes, scheduling, teamwork,
+workflows, verification, decision tools, request reduction and a local assistant.
+See the [extension checks](docs/audits/rust-extensions-2026-12-27.md),
+[highlighted diagram](docs/audits/rust-extensions-2026-12-27.png) and
+[interactive Rust map](docs/architecture/rust-core.html).
+
+Previous review **2026-12-27**, baseline `3d70c3c`. The [Rust core](rust/README.md)
 adds a standalone CLI and HTTP/SSE server. Python and Go can also use its Linux
 shell helper. The three runtimes account for growth after a summary. A linked
 worktree must have a matching Git registration to gain shared metadata access.
@@ -1741,15 +1749,22 @@ flowchart LR
         GoChildren -. scoped events .-> GoSession
     end
 
-    subgraph RustCore["Rust core · separate executable · optional state database"]
+    subgraph RustCore["Rust runtime · separate executable · optional state database"]
         RustEntry["mini-loop · ml-cli / ml-server<br/>owner scope · HTTP / SSE · Web UI"]
         RustRuntime["ml-runtime · session / turn<br/>lease · cancellation · approvals · subagents"]
         RustContext["ml-context<br/>compaction · meter · prompt"]
         RustProvider["ml-provider<br/>scripted or Anthropic-compatible · budget"]
         RustPolicy["ml-policy<br/>gate · role · permission · approval"]
         RustExec["ml-exec<br/>files · shell · process group"]
-        RustStore["ml-store<br/>optional SQLite v7 · leases · transcript · journal"]
+        RustStore["ml-store<br/>optional SQLite v7 · leases · transcript · journal · ml_features"]
+        RustHarness["Harness · trusted host extensions<br/>tool catalogue · hooks · owner routes"]
+        RustKnowledge["Knowledge<br/>skills · optional memory and MCP stdio"]
+        RustCoord["Coordination<br/>tasks · background · UTC cron · teammates · Git worktrees"]
+        RustFlows["Workflows and request policies<br/>DAG · verification · proposals · AST · decisions · efficiency"]
+        RustAssistant["Goals and planning · optional local assistant<br/>read-only scheduled turns · reviewed local outbox"]
         RustEntry --> RustRuntime
+        RustRuntime --> RustHarness
+        RustHarness -. configured modules .-> RustKnowledge & RustCoord & RustFlows & RustAssistant
         RustRuntime --> RustContext --> RustProvider
         RustRuntime --> RustPolicy -->|admitted call| RustExec
         RustRuntime -. optional durable state .-> RustStore
@@ -1966,8 +1981,19 @@ supplies proposals. Only calls admitted by the policy gate reach the file
 and shell tools. The runtime can use an operator-selected schema 7 SQLite
 file, including a Python-created session. A lease guards recovery and a
 previously started action requires reconciliation. Live cancellation signals
-remain local to the running process. The Rust runtime does not run the
-optional services shown below.
+remain local to the running process.
+
+`ml-runtime` owns the extension lifecycle. Trusted host hooks can veto
+turns or tools. The gate still decides whether a tool may run. Owner
+routes and the server scheduler address live sessions. An optional
+`ml_features` table stores masked session state under the same lease.
+Memory and personal skills have separate owner-scoped files. MCP servers
+are trusted operator programs outside the shell sandbox. Background
+processes, MCP connections, teammate execution and goal budgets end with
+the process. Cron definitions need rearming after recovery. The optional
+Rust assistant resumes queued reminders as read-only turns. Reviewed
+drafts stay in its local outbox. The Go assistant and the services below
+are independent deployments.
 
 **Shell boundary.** Rust requires confinement by default and refuses to
 start if it cannot be established. The operator can explicitly choose

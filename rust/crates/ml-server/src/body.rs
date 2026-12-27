@@ -9,7 +9,7 @@ use crate::http::{Request, Response};
 
 /// The fields of a JSON body.
 pub(crate) struct Body {
-    fields: Object,
+    pub(crate) fields: Object,
     problems: Vec<Json>,
 }
 
@@ -144,6 +144,72 @@ impl Body {
         }
     }
 
+    /// CronReq accepts the same boolean spellings as a query field and the
+    /// numeric values 0 and 1. Other request types keep their own validators.
+    fn cron_flag(&mut self, name: &str) -> bool {
+        let value = match self.fields.get(name) {
+            None => return true,
+            Some(Json::Bool(value)) => return *value,
+            Some(Json::Str(text)) => boolean(text),
+            Some(number @ (Json::Int(_) | Json::Float(_))) => match number.as_f64() {
+                Some(1.0) => Some(true),
+                Some(0.0) => Some(false),
+                _ => None,
+            },
+            _ => {
+                self.wrong("bool_type", name, "Input should be a valid boolean");
+                return false;
+            }
+        };
+        value.unwrap_or_else(|| {
+            self.wrong(
+                "bool_parsing",
+                name,
+                "Input should be a valid boolean, unable to interpret input",
+            );
+            false
+        })
+    }
+
+    pub fn cron(mut self) -> Result<Object, Response> {
+        for key in ["cron", "prompt"] {
+            let value = self.required_text(key);
+            if self.fields.str(key).is_none() {
+                continue;
+            }
+            let (kind, message, context) = if value.is_empty() {
+                (
+                    "string_too_short",
+                    "String should have at least 1 character",
+                    object! {"min_length"=>1},
+                )
+            } else if key == "cron" && value.chars().count() > 100 {
+                (
+                    "string_too_long",
+                    "String should have at most 100 characters",
+                    object! {"max_length"=>100},
+                )
+            } else {
+                continue;
+            };
+            self.problems.push(
+                object! {
+                    "type"=>kind, "loc"=>location(&["body",key]), "msg"=>message,
+                    "input"=>value, "ctx"=>context
+                }
+                .into(),
+            );
+        }
+        let recurring = self.cron_flag("recurring");
+        let durable = self.cron_flag("durable");
+        if !self.problems.is_empty() {
+            return Err(refuse(self.problems));
+        }
+        self.fields.insert("recurring", recurring);
+        self.fields.insert("durable", durable);
+        Ok(self.fields)
+    }
+
     /// Reports what was wrong, if anything was. Nothing may be done before.
     pub fn check(self) -> Result<(), Response> {
         if self.problems.is_empty() {
@@ -175,10 +241,9 @@ pub(crate) fn flag(request: &Request, name: &str) -> Result<bool, Response> {
     let Some(text) = request.query(name) else {
         return Ok(false);
     };
-    match text.to_ascii_lowercase().as_str() {
-        "1" | "on" | "t" | "true" | "y" | "yes" => Ok(true),
-        "0" | "off" | "f" | "false" | "n" | "no" => Ok(false),
-        _ => {
+    match boolean(text) {
+        Some(value) => Ok(value),
+        None => {
             let expected = "Input should be a valid boolean, unable to interpret input";
             Err(refuse(vec![problem(
                 "bool_parsing",
@@ -187,6 +252,14 @@ pub(crate) fn flag(request: &Request, name: &str) -> Result<bool, Response> {
                 text.into(),
             )]))
         }
+    }
+}
+
+fn boolean(text: &str) -> Option<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "1" | "on" | "t" | "true" | "y" | "yes" => Some(true),
+        "0" | "off" | "f" | "false" | "n" | "no" => Some(false),
+        _ => None,
     }
 }
 

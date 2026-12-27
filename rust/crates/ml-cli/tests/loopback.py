@@ -83,12 +83,22 @@ def exercise(binary, root, server):
         assert store.execute("SELECT tool_name, status FROM actions").fetchall() == [
             ("read_file", "completed")
         ]
+        transcript = store.execute("SELECT payload FROM messages ORDER BY ordinal").fetchall()
+        assert len(transcript) == 6
+        assert all("<context_data>" not in row[0] for row in transcript)
     first, second, resumed = server.requests
     assert all(r["model"] == "loopback" and r["stream"] is True for r in server.requests)
     assert "read_file" in {t["name"] for t in first["tools"]}
     [result] = second["messages"][-1]["content"]
     assert result["tool_use_id"] == "toolu_note" and "local-evidence-725" in result["content"]
-    assert len(resumed["messages"]) == 5
+    # The skill index is a transient reference, separate from the five
+    # conversational messages on resume. It must never accumulate on replay.
+    for request, count in zip(server.requests, (1, 3, 5), strict=True):
+        reference, *history = request["messages"]
+        assert reference["role"] == "user"
+        assert "<context_data>" in str(reference) and "code_review" in str(reference)
+        assert len(history) == count
+        assert "<context_data>" not in str(history)
     assert "已读取。" in json.dumps(resumed["messages"][-2], ensure_ascii=False)
     print("HTTP loopback passed with 3 requests, 2 turns and 1 read_file action")
 

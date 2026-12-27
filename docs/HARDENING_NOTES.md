@@ -1,5 +1,33 @@
 # Hardening notes
 
+## 2026-12-27 Rust extension ownership and scheduling
+
+A second process may restore a session while its first owner is still
+running. Feature updates check the session lease and repeat the holder and
+expiry check in the SQLite write. A rejected update rolls back. Deleting
+the session removes its namespaces. A reminder marked running at a crash
+becomes interrupted on recovery, so an unknown result is never replayed.
+
+- The plan overlay and automated assistant turns restrict the root and its
+  descendants. A delayed approval rechecks read-only mode. The owner
+  alone can release a proposed plan. A scheduled goal has a bounded
+  process-local step allowance.
+- Only an admitted bash call can capture a background command. The worker
+  rechecks its session, mode and lease after acquiring a slot. Commands
+  use the existing process group, confinement, timeout and output bounds.
+- MCP discovery and AST binaries are operator choices. Discovery does not
+  run during `--dump-config`. Tool results, extension state and owner
+  responses pass through secret masking. No model tool approves an outbox
+  item or publishes a personal skill.
+- Verification requires auto mode and active shell confinement. Its
+  acceptance command comes from the caller. Improvement proposals are
+  isolated Git commits and require separate review.
+
+Regression tests live in `rust/crates/ml-runtime/tests/{extensions,knowledge,coordination,workflows}.rs`
+and `rust/crates/ml-server/tests/{extensions,coordination}.rs`. The
+[delivery record](audits/rust-extensions-2026-12-27.md) distinguishes the
+locally tested paths from external services.
+
 ## 2026-12-27 Worktree authority, helper probes and compaction
 
 A workspace can write its own `.git` marker. Before granting access to shared

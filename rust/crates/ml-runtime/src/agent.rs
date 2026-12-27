@@ -149,13 +149,17 @@ impl Agent {
             let catalog = tools.catalog();
             let sandbox = session.workspace.sandbox();
             let description = sandbox.describe();
-            prompt::system(&prompt::Facts {
+            let mut prompt = prompt::system(&prompt::Facts {
                 workspace: &session.workspace.root().display().to_string(),
                 tools: &catalog.sent,
                 omitted: &catalog.omitted,
                 sandbox: sandbox.confined().then_some(description.as_str()),
                 instructions: session.instructions(),
-            })
+            });
+            for module in &session.shared.harness.modules {
+                module.system_prompt(session, &mut prompt);
+            }
+            session.shared.secrets.mask(&prompt).into_inner()
         })
     }
 
@@ -556,7 +560,7 @@ impl Turn<'_> {
     /// Tells the model about the state that changes, if it has changed.
     fn tell_facts(&mut self) {
         let used = self.used();
-        let threshold = self.scope.session.shared.settings.token_threshold;
+        let threshold = self.scope.session.context_limit();
         let plan = {
             let todos = self
                 .agent

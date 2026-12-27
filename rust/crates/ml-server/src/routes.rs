@@ -34,7 +34,7 @@ const PING: Duration = Duration::from_secs(15);
 const LOOK: Duration = Duration::from_millis(100);
 
 /// Whoever needs no token. The pages are empty until they have one.
-const PUBLIC: [&str; 4] = ["/healthz", "/", "/ui", "/favicon.ico"];
+const PUBLIC: [&str; 5] = ["/assistant", "/healthz", "/", "/ui", "/favicon.ico"];
 
 const MODES: &str = "'readonly', 'interactive' or 'auto'";
 
@@ -98,12 +98,37 @@ impl Api {
         }
         let caller = caller.as_str();
         match (method, path.as_slice()) {
+            ("GET", ["assistant"]) if self.runtime.settings().features.assistant => {
+                Ok(Response::new(
+                    200,
+                    "text/html; charset=utf-8",
+                    include_str!("assistant.html"),
+                ))
+            }
             ("GET", ["healthz"]) => Ok(self.health()),
             ("GET", [""] | ["ui"]) => {
                 Ok(Response::new(200, "text/html; charset=utf-8", page::ui()))
             }
+            ("POST", ["benchmark"]) => {
+                self.count(caller)?;
+                ml_runtime::benchmark::run()
+                    .map(ok)
+                    .map_err(|e| Response::error(503, e))
+            }
             ("GET", ["sessions"]) => self.sessions(caller, request),
             ("POST", ["sessions"]) => self.create(caller, request),
+            ("POST", ["sessions", id, "cron"]) if self.runtime.settings().features.all => {
+                // Validate the public wire schema before resolving a session.
+                // Access to its jobs still requires both authentication and ownership.
+                let input = Body::read(request)?.cron()?;
+                let session = self.session(caller, id)?;
+                self.count(caller)?;
+                match session.extension_route("POST", &["cron"], &input) {
+                    Some(Ok(body)) => Ok(ok(body)),
+                    Some(Err(reason)) => Err(Response::error(400, reason)),
+                    None => Err(missing()),
+                }
+            }
             (_, ["sessions", id, rest @ ..]) => {
                 let session = self.session(caller, id)?;
                 self.session_route(caller, &session, method, rest, request)
@@ -112,7 +137,30 @@ impl Api {
             ("GET", ["trajectories", id, rest @ ..]) => {
                 self.recording(caller, id, rest.first().copied(), request)
             }
-            ("GET", ["improvements"]) => Ok(ok(object! {"proposals" => nothing()})),
+            ("GET", ["improvements"]) => {
+                let mut proposals = Vec::new();
+                if self.runtime.settings().features.improve {
+                    for session in self
+                        .runtime
+                        .list()
+                        .into_iter()
+                        .filter(|s| s.owner() == caller)
+                    {
+                        if let Some(response) =
+                            session.extension_route("GET", &["improvements"], &Object::new())
+                        {
+                            let obj = response.map_err(|e| Response::error(500, e))?;
+                            for run in obj.get("runs").and_then(Json::as_array).unwrap_or_default()
+                            {
+                                proposals.push(Json::from(
+                                    object! {"session"=>session.id().as_str(),"run"=>run.clone()},
+                                ));
+                            }
+                        }
+                    }
+                }
+                Ok(ok(object! {"proposals"=>proposals}))
+            }
             ("GET", ["self-audit", "suggestions"]) => Ok(ok(object! {"suggestions" => nothing()})),
             ("GET", ["self-audit", "bench-task-drafts"]) => Ok(ok(object! {"drafts" => nothing()})),
             ("GET", ["self-audit"]) => self.problems(),
@@ -182,10 +230,10 @@ impl Api {
             "status" => "ok",
             "model" => settings.model.as_str(),
             "fake_llm" => settings.fake_llm,
-            "features" => false,
+            "features" => settings.features.all,
             "max_concurrent_llm" => settings.max_concurrent_llm,
             "max_concurrent_tools" => settings.max_concurrent_tools,
-            "experimental_workflows" => false,
+            "experimental_workflows" => settings.features.workflows,
             "authenticated" => is_authenticated,
             "build" => self.runtime.build(),
             "pid" => u64::from(std::process::id()),
@@ -311,8 +359,53 @@ impl Api {
                 let list = self.trajectories()?.list(Some(session.id()), limit);
                 Ok(Response::json(200, &list.into_iter().collect()))
             }
-            ("GET", [pane]) => Ok(ok(absent(id, pane))),
-            _ => Err(Response::error(404, "Not Found")),
+            _ => {
+                if method != "GET" {
+                    self.count(caller)?;
+                }
+                let empty_arm = matches!(path, ["cron", _, "arm"])
+                    && request.body.is_empty()
+                    && self.auth.is_configured();
+                let input = if method == "POST" && !empty_arm {
+                    Body::read(request)?.fields
+                } else {
+                    Object::new()
+                };
+                let path = if path == ["propose-improvement"] {
+                    &["improvements", "propose"][..]
+                } else {
+                    path
+                };
+                match session.extension_route(method, path, &input) {
+                    Some(Ok(body)) => Ok(ok(body)),
+                    Some(Err(reason)) => {
+                        let status = if reason.starts_with("No cron ")
+                            || reason.starts_with("Error: no such job ")
+                            || reason == "No such memory"
+                        {
+                            404
+                        } else {
+                            400
+                        };
+                        Err(Response::error(status, reason))
+                    }
+                    None if method == "GET"
+                        && matches!(
+                            path,
+                            ["workflows"
+                                | "cron"
+                                | "skills"
+                                | "memory"
+                                | "tasks"
+                                | "goal"
+                                | "team"]
+                        ) =>
+                    {
+                        Ok(ok(absent(id, path[0])))
+                    }
+                    None => Err(Response::error(404, "Not Found")),
+                }
+            }
         }
     }
 
@@ -759,22 +852,50 @@ fn methods(path: &[&str]) -> &'static [&'static str] {
         return &[];
     }
     match path {
-        ["" | "ui" | "healthz" | "trajectories" | "improvements" | "self-audit"]
+        ["" | "ui" | "assistant" | "healthz" | "trajectories" | "improvements" | "self-audit"]
         | ["self-audit", "suggestions" | "bench-task-drafts"]
         | ["trajectories", _]
         | ["trajectories", _, "export" | "view"] => &["GET"],
+        ["benchmark"] => &["POST"],
         ["sessions"] => &["GET", "POST"],
         ["sessions", _] => &["DELETE", "GET"],
         [
             "sessions",
             _,
             "events" | "transcript" | "approvals" | "trajectories",
+        ] => &["GET"],
+        ["sessions", _, "extensions", ..] => &["GET", "POST", "DELETE"],
+        [
+            "sessions",
+            _,
+            "efficiency" | "skills" | "tasks" | "team" | "worktrees" | "background",
         ]
+        | ["sessions", _, "workflows" | "verify" | "background", _]
+        | ["sessions", _, "assistant", "outbox"] => &["GET"],
+        [
+            "sessions",
+            _,
+            "workflows" | "verify" | "improvements" | "cron" | "memory" | "plan" | "assistant",
+        ] => &["GET", "POST"],
+        ["sessions", _, "memory", "search"] => &["DELETE", "GET", "POST"],
+        ["sessions", _, "memory", _] => &["DELETE", "GET"],
+        ["sessions", _, "goal"] => &["DELETE", "GET", "POST"],
+        ["sessions", _, "assistant", "drafts" | "reminders"]
+        | ["sessions", _, "improvements", "propose"] => &["POST"],
+        ["sessions", _, "improvements", _] => &["GET"],
+        ["sessions", _, "cron" | "assistant", _] => &["DELETE"],
+        ["sessions", _, "propose-improvement"]
+        | ["sessions", _, "personal-skills", "preview"]
+        | ["sessions", _, "personal-skills", _, "commit"]
         | [
             "sessions",
             _,
-            "workflows" | "cron" | "skills" | "memory" | "tasks" | "goal" | "team",
-        ] => &["GET"],
+            "workflows" | "verify" | "improvements" | "background",
+            _,
+            "cancel",
+        ]
+        | ["sessions", _, "cron", _, "arm"]
+        | ["sessions", _, "assistant", _, "approve" | "reject"] => &["POST"],
         [
             "sessions",
             _,
@@ -797,7 +918,7 @@ fn without_slash(request: &Request, path: &[&str]) -> Option<Response> {
     Some(Response::new(307, "text/plain; charset=utf-8", "").header("location", target))
 }
 
-/// What the page asks for about features that this version does not have.
+/// Empty panes keep the UI usable when an optional module is disabled.
 fn absent(session: &str, pane: &str) -> Object {
     let mut answer = object! {"session" => session};
     match pane {

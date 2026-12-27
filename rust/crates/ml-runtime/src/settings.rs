@@ -34,8 +34,10 @@ impl Confinement {
 }
 
 /// The settings of a process.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Settings {
+    /// Optional deployment features.
+    pub features: crate::extensions::Options,
     /// The model that answers.
     pub model: String,
     /// Where it answers, if not at Anthropic.
@@ -93,35 +95,14 @@ pub struct Settings {
     pub sandbox: Confinement,
 }
 
-/// Variables that ask for something which only the Python and Go runtimes have, and the
-/// values with which they do not.
-const ELSEWHERE: [(&str, &str, &[&str]); 9] = [
-    (
-        "MINILOOP_FEATURES",
-        "the extended tool set",
-        &["", "0", "false"],
-    ),
-    (
-        "MINILOOP_EXPERIMENTAL_WORKFLOWS",
-        "workflows",
-        &["", "0", "false", "no", "off"],
-    ),
-    ("MINILOOP_DECISIONS", "decision requests", &["", "off"]),
-    (
-        "MINILOOP_TOKEN_EFFICIENCY_MODE",
-        "token efficiency stages",
-        &["", "off"],
-    ),
-    (
-        "MINILOOP_AST_OUTLINE_ENABLED",
-        "the ast-outline tools",
-        &["", "0", "false", "no", "off"],
-    ),
-    ("MINILOOP_MEMORY_ROOT", "memory", &[""]),
-    ("MINILOOP_USER_RESOURCES_ROOT", "user resources", &[""]),
-    ("MINILOOP_REPO_ROOT", "worktrees", &[""]),
-    ("MINILOOP_SKILLS_DIR", "skills", &[""]),
-];
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("settings", &self.to_json())
+            .field("features", &self.features)
+            .finish()
+    }
+}
 
 impl Settings {
     /// Reads the settings of this process.
@@ -138,15 +119,6 @@ impl Settings {
 
     /// Reads the settings from `variable`, which returns the value of a name if it is set.
     pub fn read(variable: &dyn Fn(&str) -> Option<String>) -> Result<Settings, String> {
-        for (name, what, off) in ELSEWHERE {
-            let value = variable(name).unwrap_or_default();
-            if !off.contains(&strip(&value).to_lowercase().as_str()) {
-                return Err(format!(
-                    "{name} asks for {what}, which this runtime does not have. Unset it, or use the Python or Go \
-                     runtime."
-                ));
-            }
-        }
         let text = |name: &str| variable(name).filter(|value| !value.is_empty());
         let path = |name: &str| text(name).map(|value| resolve(Path::new(&value)));
         let whole = |name: &str, default: i64| -> Result<i64, String> {
@@ -194,7 +166,92 @@ impl Settings {
             other => return Err(refuse("MINILOOP_SANDBOX", other, "on, network or off")),
         };
         let spill = variable("MINILOOP_SPILL_DIR").unwrap_or_else(|| "./var/spill".to_owned());
+        let choice = |name: &str, values: &[&str]| -> Result<String, String> {
+            let value = strip(&variable(name).unwrap_or_else(|| "off".into())).to_ascii_lowercase();
+            let name = match name {
+                "MINILOOP_DECISIONS" => "decision_mode",
+                "MINILOOP_TOKEN_EFFICIENCY_MODE" => "token_efficiency_mode",
+                other => other,
+            };
+            if !values.contains(&value.as_str()) {
+                return Err(format!("{name} must be one of: {}", values.join(", ")));
+            }
+            Ok(value)
+        };
+        let ast = flag("MINILOOP_AST_OUTLINE_ENABLED", false)?;
+        let ast_path =
+            variable("MINILOOP_AST_OUTLINE_BINARY").unwrap_or_else(|| "ast-outline".into());
+        let ast_path = strip(&ast_path).to_owned();
+        if ast_path.is_empty() {
+            return Err("ast_outline_binary must not be empty".into());
+        }
+        let digest = text("MINILOOP_AST_OUTLINE_SHA256")
+            .map(|v| strip(&v).to_ascii_lowercase())
+            .filter(|v| !v.is_empty());
+        if digest
+            .as_ref()
+            .is_some_and(|s| s.len() != 64 || !s.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("ast_outline_sha256 must be 64 lowercase hex characters".into());
+        }
+        if ast && !Path::new(&ast_path).is_absolute() {
+            return Err(
+                "enabled ast-outline requires an operator-pinned absolute binary path".into(),
+            );
+        }
+
+        let timeout = variable("MINILOOP_AST_OUTLINE_TIMEOUT")
+            .filter(|v| !strip(v).is_empty())
+            .unwrap_or_else(|| "10".into());
+        let ast_timeout = strip(&timeout)
+            .parse::<f64>()
+            .ok()
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+            .filter(|v| !v.is_zero())
+            .ok_or("ast_outline_timeout must be positive")?;
+        let ast_max_bytes = whole("MINILOOP_AST_OUTLINE_MAX_OUTPUT_BYTES", 1_000_000)?;
+        if ast_max_bytes < 1 {
+            return Err("ast_outline_max_output_bytes must be positive".into());
+        }
+        let decisions = choice("MINILOOP_DECISIONS", &["off", "llm", "jev"])?;
+        let typesafe_key = text("TYPESAFE_API_KEY")
+            .map(|v| strip(&v).to_owned())
+            .filter(|v| !v.is_empty());
+        if decisions == "jev" && typesafe_key.is_none() {
+            return Err("Jev decisions require TYPESAFE_API_KEY".into());
+        }
+        let features = crate::extensions::Options {
+            inspect: false,
+            all: matches!(
+                choice(
+                    "MINILOOP_FEATURES",
+                    &["all", "true", "1", "false", "0", "off"]
+                )?
+                .as_str(),
+                "all" | "true" | "1"
+            ),
+            skills_dir: path("MINILOOP_SKILLS_DIR"),
+            memory_root: path("MINILOOP_MEMORY_ROOT"),
+            user_resources_root: path("MINILOOP_USER_RESOURCES_ROOT"),
+            repo_root: path("MINILOOP_REPO_ROOT"),
+            mcp: text("MINILOOP_MCP_SERVERS"),
+            workflows: flag("MINILOOP_EXPERIMENTAL_WORKFLOWS", false)?,
+            verify: flag("MINILOOP_VERIFY", false)?,
+            improve: flag("MINILOOP_IMPROVE", false)?,
+            efficiency: choice(
+                "MINILOOP_TOKEN_EFFICIENCY_MODE",
+                &["off", "shadow", "enforce"],
+            )?,
+            decisions,
+            typesafe_key,
+            ast_binary: ast.then(|| PathBuf::from(ast_path)),
+            ast_sha256: digest,
+            ast_timeout,
+            ast_max_bytes: size(ast_max_bytes.unsigned_abs()),
+            assistant: flag("MINILOOP_ASSISTANT", false)?,
+        };
         Ok(Settings {
+            features,
             model: variable("MODEL_ID").unwrap_or_else(|| "claude-sonnet-4-6".to_owned()),
             base_url: text("ANTHROPIC_BASE_URL"),
             api_key: text("ANTHROPIC_API_KEY"),
@@ -272,6 +329,18 @@ impl Settings {
         let path = |path: &Path| Json::from(path.display().to_string());
         let optional = |value: &Option<PathBuf>| value.as_deref().map(path).unwrap_or(Json::Null);
         object! {
+            "enable_features"=>self.features.all,
+            "enable_workflows"=>self.features.workflows,
+            "decision_mode"=>self.features.decisions.as_str(),
+            "token_efficiency_mode"=>self.features.efficiency.as_str(),
+            "ast_outline_enabled"=>self.features.ast_binary.is_some(),
+            "ast_outline_max_output_bytes"=>self.features.ast_max_bytes,
+            "ast_outline_sha256"=>self.features.ast_sha256.as_deref(),
+            "ast_outline_timeout"=>Json::float(self.features.ast_timeout.as_secs_f64()),
+            "memory_root"=>optional(&self.features.memory_root),
+            "repo_root"=>optional(&self.features.repo_root),
+            "user_resources_root"=>optional(&self.features.user_resources_root),
+            "skills_dir"=>self.features.skills_dir.as_deref().map(path).unwrap_or_else(||Json::from("<builtin>")),
             "model" => self.model.as_str(),
             // Diagnostics run before the HTTP client rejects embedded credentials.
             "base_url" => self.base_url.as_deref().map(|url| {

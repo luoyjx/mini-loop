@@ -4,6 +4,32 @@ mini-loop is built so you add **your** business on top without editing core
 files. The agent loop never changes; every capability around it is a swappable
 seam you inject at construction time.
 
+## Rust host extensions
+
+`ml_runtime::Runtime::with_harness(parts, harness)` registers trusted
+`Arc<dyn Extension>` implementations before the tool catalogue is frozen.
+`Runtime::new(parts)` mounts the standard modules from `Settings.features`.
+Use `Harness::default().with(extension)` for additional hooks. See the
+[executable example](rust/crates/ml-runtime/tests/extensions.rs) and
+[public interface](rust/crates/ml-runtime/src/extensions.rs).
+
+- An extension can publish tools and reject a turn or an original tool call.
+  Duplicate extension names fail startup. All model calls to tools still
+  pass through the gate and action journal.
+- `system_prompt` edits the cached prompt at construction. `context` supplies
+  untrusted data only on the outgoing root request. `prepare` can transform
+  a request before input estimation. `cache_enabled` can veto annotation
+  and `context_limit` can reduce the compaction threshold.
+- `after_tool` receives masked text. `completed` runs for successful human
+  exchanges, including authenticated HTTP, without elevating tool permissions.
+- Reserve a private namespace for `Session::feature` and `update_feature`.
+  Keep the update closure short. It executes under a lock or a transaction.
+  Never do I/O there or call back into the session.
+- Mount custom owner operations below `/sessions/{id}/extensions/`.
+  Treat the body as untrusted. Enforce read-only mode on writes. The CLI
+  server calls `Runtime::tick` for configured scheduling. Embedders can
+  advance the clock explicitly. Release resources on `close` and `stop`.
+
 Current Go diagnostics selection — **2026-10-15**: full features select the
 approved external CPython 3.11.3 `ast.parse` backend when the built-in catalogue
 needs diagnostics and no explicit provider is supplied. Startup checks runtime

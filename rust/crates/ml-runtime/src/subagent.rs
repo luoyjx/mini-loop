@@ -57,6 +57,24 @@ pub(crate) fn task(call: &Admitted, context: &ToolContext<'_>) -> Result<Outcome
         return Ok(Outcome::Failed("prompt must be text".to_owned()));
     };
     let kind = call.str("agent_type").unwrap_or("Explore");
+    delegate(context, prompt, kind, None)
+}
+
+/// A named worker runs under the same job, cancellation, budget and gate as a task.
+pub(crate) fn teammate(
+    context: &ToolContext<'_>,
+    name: &str,
+    prompt: &str,
+) -> Result<Outcome, Cancelled> {
+    delegate(context, prompt, "general-purpose", Some(name))
+}
+
+fn delegate(
+    context: &ToolContext<'_>,
+    prompt: &str,
+    kind: &str,
+    teammate: Option<&str>,
+) -> Result<Outcome, Cancelled> {
     let scope = context.scope;
     let limit = scope.session.shared.settings.subagent_max_depth;
     let depth = scope.origin.depth + 1;
@@ -67,9 +85,14 @@ pub(crate) fn task(call: &Admitted, context: &ToolContext<'_>) -> Result<Outcome
                 "agent_type" => kind, "reason" => "depth", "child_depth" => depth, "limit" => limit,
             },
         ));
-        return Ok(Outcome::Done(format!(
+        let msg = format!(
             "(delegation refused: depth {depth} exceeds subagent_max_depth={limit}; do the work directly)"
-        )));
+        );
+        return Ok(if teammate.is_some() {
+            Outcome::Failed(msg)
+        } else {
+            Outcome::Done(msg)
+        });
     }
     context.cancel.check()?;
     let run = Arc::new(Started {
@@ -96,7 +119,7 @@ pub(crate) fn task(call: &Admitted, context: &ToolContext<'_>) -> Result<Outcome
     let rules = instructions::section(scope.session.instructions());
     let system = format!(
         "You are a {kind} subagent in {}. Use tools to {}, then give a concise final summary. No preamble.{}{rules}",
-        scope.session.workspace.root().display(),
+        context.workspace.root().display(),
         if role == SubagentRole::Explore {
             "explore and report"
         } else {
@@ -106,6 +129,29 @@ pub(crate) fn task(call: &Admitted, context: &ToolContext<'_>) -> Result<Outcome
     );
     let model = scope.session.model.clone();
     let mut agent = Agent::subagent(scope, model, &strip(kind).to_lowercase(), role, system);
+    if let Some(name) = teammate {
+        agent.label = format!("{}>teammate:{name}", scope.origin.label);
+        // Team membership only confers the narrow set of session-local participant
+        // actions. Workers cannot spawn others, arm jobs or approve their own plans.
+        let participant = [
+            "send_message",
+            "read_inbox",
+            "broadcast",
+            "list_teammates",
+            "submit_plan",
+            "list_protocols",
+            "list_tasks",
+            "get_task",
+            "claim_task",
+            "complete_task",
+        ];
+        let selected = scope
+            .tools
+            .names()
+            .filter(|name| agent.tools.find(name).is_some() || participant.contains(name))
+            .filter_map(|name| scope.tools.find(name).cloned());
+        agent.tools = Arc::new(crate::Toolbox::new(selected));
+    }
     let run_context = context.run.delegate(scope.origin.label.as_str());
     match agent.run_for(scope, prompt, run_context, context.cancel) {
         Ok(report) => {
@@ -117,6 +163,11 @@ pub(crate) fn task(call: &Admitted, context: &ToolContext<'_>) -> Result<Outcome
                 "completed"
             };
             run.end(status, &report.text, report.error.as_deref());
+            if teammate.is_some()
+                && let Some(error) = report.error
+            {
+                return Ok(Outcome::Failed(error));
+            }
             Ok(Outcome::Done(if report.text.is_empty() {
                 "(subagent produced no summary)".to_owned()
             } else {

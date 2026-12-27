@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "mini-loop Runtime Architecture",
-    "subtitle": "Python, Go and Rust runtimes with optional services and a separate Go personal assistant",
+    "subtitle": "Python, Go and Rust runtimes, local Rust extensions and independently deployed services",
     "output": "mini-loop-system.architecture.html",
     "animation": "none",
     "visual_preset": "blueprint",
     "quality_profile": "showcase",
     "viewBox": [
       2500,
-      7080
+      7370
     ],
     "views": [
       {
@@ -39,7 +39,12 @@
           "decisions",
           "rustPolicy",
           "rustExec",
-          "rustConfine"
+          "rustConfine",
+          "rustHarness",
+          "rustKnowledge",
+          "rustCoord",
+          "rustFlows",
+          "rustAssistant"
         ],
         "note": "The permission gate admits tools. Rust requires shell confinement by default. Python and Go can select the same Linux helper."
       },
@@ -1418,7 +1423,7 @@
       "id": "rustEntry",
       "type": "frontend",
       "label": "Rust entry",
-      "sublabel": "CLI / HTTP / SSE / Web UI",
+      "sublabel": "CLI · HTTP · SSE · scheduler",
       "pos": [
         80,
         6550
@@ -1488,9 +1493,9 @@
       "id": "rustStore",
       "type": "database",
       "label": "ml-store",
-      "sublabel": "SQLite v7 · replay · journal",
+      "sublabel": "v7 · journal · ml_features",
       "pos": [
-        550,
+        80,
         6850
       ],
       "size": [
@@ -1520,6 +1525,76 @@
       "pos": [
         1510,
         6850
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustHarness",
+      "type": "backend",
+      "label": "Harness",
+      "sublabel": "Tools · hooks · owner routes",
+      "pos": [
+        550,
+        6850
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustKnowledge",
+      "type": "backend",
+      "label": "Knowledge",
+      "sublabel": "Skills · memory · MCP stdio",
+      "pos": [
+        80,
+        7145
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustCoord",
+      "type": "backend",
+      "label": "Coordination",
+      "sublabel": "Tasks · cron · team · Git",
+      "pos": [
+        550,
+        7145
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustFlows",
+      "type": "backend",
+      "label": "Workflows",
+      "sublabel": "DAG · verify · proposals",
+      "pos": [
+        1030,
+        7145
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "rustAssistant",
+      "type": "backend",
+      "label": "Local assistant",
+      "sublabel": "Reminders · reviewed drafts",
+      "pos": [
+        1510,
+        7145
       ],
       "size": [
         310,
@@ -1663,7 +1738,7 @@
     },
     {
       "kind": "region",
-      "label": "Rust core · independent runtime · shared Linux helper",
+      "label": "Rust runtime · configured extensions · shared Linux helper",
       "wraps": [
         "rustEntry",
         "rustRuntime",
@@ -1672,7 +1747,12 @@
         "rustConfine",
         "rustStore",
         "rustContext",
-        "rustProvider"
+        "rustProvider",
+        "rustHarness",
+        "rustKnowledge",
+        "rustCoord",
+        "rustFlows",
+        "rustAssistant"
       ],
       "pad": 45
     }
@@ -3152,7 +3232,11 @@
       "from": "rustEntry",
       "to": "rustRuntime",
       "label": "owned session",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "labelAt": [
+        470,
+        6576
+      ]
     },
     {
       "id": "rust-1-2",
@@ -3185,17 +3269,17 @@
       "to": "rustStore",
       "label": "optional",
       "variant": "dashed",
-      "labelAt": [
-        750,
-        6743
-      ]
+      "fromSide": "bottom",
+      "toSide": "top"
     },
     {
       "id": "rust-1-6",
       "from": "rustRuntime",
       "to": "rustContext",
       "label": "context",
-      "variant": "default"
+      "variant": "default",
+      "fromSide": "bottom",
+      "toSide": "top"
     },
     {
       "id": "rust-6-7",
@@ -3203,17 +3287,54 @@
       "to": "rustProvider",
       "label": "request",
       "variant": "default"
+    },
+    {
+      "id": "rust-rustHarness",
+      "from": "rustRuntime",
+      "to": "rustHarness",
+      "variant": "emphasis"
+    },
+    {
+      "id": "rust-rustKnowledge",
+      "from": "rustHarness",
+      "to": "rustKnowledge",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "rust-rustCoord",
+      "from": "rustHarness",
+      "to": "rustCoord",
+      "variant": "dashed"
+    },
+    {
+      "id": "rust-rustFlows",
+      "from": "rustHarness",
+      "to": "rustFlows",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "rust-rustAssistant",
+      "from": "rustHarness",
+      "to": "rustAssistant",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "Rust core and Linux shell confinement",
+      "title": "Rust runtime, extensions and confinement",
       "items": [
         "2026-12-27 · Rust is a separate CLI and HTTP/SSE server. The runtime owns leases, permissions, cancellation and tool dispatch. It uses a scripted model or an explicit Anthropic-compatible endpoint.",
         "All three runtimes consider growth since the previous summary. The fixed prompt and tool definitions alone must not keep triggering summaries.",
-        "SQLite schema 7 is optional. A known started action requires reconciliation. The operator chooses a trusted state file. Background jobs, MCP and the Go assistant remain outside this runtime.",
-        "Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata."
+        "Optional SQLite v7 stores core records and lease-checked Rust extension namespaces. Live jobs, teammate runs, MCP connections and goal step budgets stay in one process.",
+        "Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata.",
+        "Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox."
       ]
     },
     {

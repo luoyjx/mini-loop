@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="archify 2.12.0">
-  <title>mini-loop · Rust core Diagram</title>
+  <title>mini-loop · Rust runtime Diagram</title>
   <script>
     // Resolve the theme before first paint so light-preference users don't
     // see a dark flash. The toolbar script below re-applies with UI state.
@@ -4496,9 +4496,9 @@
     <div class="header">
       <div class="header-row">
         <div class="pulse-dot"></div>
-        <h1>mini-loop · Rust core</h1>
+        <h1>mini-loop · Rust runtime</h1>
       </div>
-      <p class="subtitle">会话、工具审批、命令隔离与可选持久化</p>
+      <p class="subtitle">会话、可选扩展、审批、命令隔离与存储</p>
     </div>
 
     <script id="archify-guided-views-data" type="application/json">[]</script>
@@ -4544,9 +4544,9 @@
 
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read">
-      <svg viewBox="0 0 2440 680" role="img" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="blueprint" data-quality-profile="showcase">
-        <title id="archify-diagram-title">mini-loop · Rust core</title>
-        <desc id="archify-diagram-description">会话、工具审批、命令隔离与可选持久化</desc>
+      <svg viewBox="0 0 2440 970" role="img" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="blueprint" data-quality-profile="showcase">
+        <title id="archify-diagram-title">mini-loop · Rust runtime</title>
+        <desc id="archify-diagram-description">会话、可选扩展、审批、命令隔离与存储</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -4570,21 +4570,26 @@
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" x="35" y="125" width="2310" height="447" rx="12" class="c-region" stroke-width="1"/>
-        <text x="43" y="143" class="t-cloud" font-size="9" font-weight="600">Rust core · independent runtime · shared Linux helper</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" x="35" y="125" width="2310" height="742" rx="12" class="c-region" stroke-width="1"/>
+        <text x="43" y="143" class="t-cloud" font-size="9" font-weight="600">Rust runtime · configured extensions · shared Linux helper</text>
 
         <!-- Connection paths (before components for correct z-order) -->
         <path data-edge-from="rustEntry" data-edge-to="rustRuntime" data-edge-label="owned session" data-edge-key="0" data-edge-id="rust-0-1" data-composition-points="390,211;550,211" d="M 390 211 L 550 211" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="rustRuntime" data-edge-to="rustPolicy" data-edge-label="tool calls" data-edge-key="1" data-edge-id="rust-1-2" data-composition-points="860,211;1030,211" d="M 860 211 L 1030 211" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="rustPolicy" data-edge-to="rustExec" data-edge-label="admitted" data-edge-key="2" data-edge-id="rust-2-3" data-composition-points="1340,211;1510,211" d="M 1340 211 L 1510 211" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="rustExec" data-edge-to="rustConfine" data-edge-label="Linux" data-edge-key="3" data-edge-id="rust-3-4" data-composition-points="1820,211;1990,211" d="M 1820 211 L 1990 211" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="rustRuntime" data-edge-to="rustStore" data-edge-label="optional" data-edge-key="4" data-edge-id="rust-1-5" data-composition-points="705,252;705,470" d="M 705 252 L 705 470" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="rustRuntime" data-edge-to="rustContext" data-edge-label="context" data-edge-key="5" data-edge-id="rust-1-6" data-composition-points="860,211;945,211;945,511;1030,511" d="M 860 211 L 937 211 Q 945 211 945 219 L 945 503 Q 945 511 953 511 L 1030 511" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="rustRuntime" data-edge-to="rustStore" data-edge-label="optional" data-edge-key="4" data-edge-id="rust-1-5" data-composition-points="691,252;691,361;235,361;235,470" d="M 691 252 L 691 353 Q 691 361 683 361 L 243 361 Q 235 361 235 369 L 235 470" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustRuntime" data-edge-to="rustContext" data-edge-label="context" data-edge-key="5" data-edge-id="rust-1-6" data-composition-points="719,252;719,361;1185,361;1185,470" d="M 719 252 L 719 353 Q 719 361 727 361 L 1177 361 Q 1185 361 1185 369 L 1185 470" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="rustContext" data-edge-to="rustProvider" data-edge-label="request" data-edge-key="6" data-edge-id="rust-6-7" data-composition-points="1340,511;1510,511" d="M 1340 511 L 1510 511" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="rustRuntime" data-edge-to="rustHarness" data-edge-key="7" data-edge-id="rust-rustHarness" data-composition-points="705,252;705,470" d="M 705 252 L 705 470" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="rustHarness" data-edge-to="rustKnowledge" data-edge-key="8" data-edge-id="rust-rustKnowledge" data-composition-points="684,552;684,658.5;235,658.5;235,765" d="M 684 552 L 684 650.5 Q 684 658.5 676 658.5 L 243 658.5 Q 235 658.5 235 666.5 L 235 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustHarness" data-edge-to="rustCoord" data-edge-key="9" data-edge-id="rust-rustCoord" data-composition-points="698,552;698,576;721,576;721,741;705,741;705,765" d="M 698 552 L 698 568 Q 698 576 706 576 L 713 576 Q 721 576 721 584 L 721 733 Q 721 741 713 741 L 713 741 Q 705 741 705 749 L 705 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustHarness" data-edge-to="rustFlows" data-edge-key="10" data-edge-id="rust-rustFlows" data-composition-points="712,552;712,658.5;1185,658.5;1185,765" d="M 712 552 L 712 650.5 Q 712 658.5 720 658.5 L 1177 658.5 Q 1185 658.5 1185 666.5 L 1185 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustHarness" data-edge-to="rustAssistant" data-edge-key="11" data-edge-id="rust-rustAssistant" data-composition-points="726,552;726,658.5;1665,658.5;1665,765" d="M 726 552 L 726 650.5 Q 726 658.5 734 658.5 L 1657 658.5 Q 1665 658.5 1665 666.5 L 1665 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Components -->
-        <g id="node-rustEntry" data-node-id="rustEntry" data-node-label="Rust entry" tabindex="0" role="button" aria-label="Focus Rust entry, CLI / HTTP / SSE / Web UI, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="CLI / HTTP / SSE / Web UI" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>Rust entry · CLI / HTTP / SSE / Web UI · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustEntry" data-node-id="rustEntry" data-node-label="Rust entry" tabindex="0" role="button" aria-label="Focus Rust entry, CLI · HTTP · SSE · scheduler, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="CLI · HTTP · SSE · scheduler" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Rust entry · CLI · HTTP · SSE · scheduler · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="80" y="170" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="80" y="170" width="310" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(86 176) scale(0.6875)">
@@ -4594,11 +4599,11 @@
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-detail-anchor x="235" y="209" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Rust entry</text>
-        <text data-detail="context" x="235" y="225" class="t-muted" font-size="9" text-anchor="middle">CLI / HTTP / SSE / Web UI</text>
+        <text data-detail="context" x="235" y="225" class="t-muted" font-size="9" text-anchor="middle">CLI · HTTP · SSE · scheduler</text>
         </g>
 
-        <g id="node-rustRuntime" data-node-id="rustRuntime" data-node-label="ml-runtime" tabindex="0" role="button" aria-label="Focus ml-runtime, Session · lease · cancellation, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Session · lease · cancellation" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-runtime · Session · lease · cancellation · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustRuntime" data-node-id="rustRuntime" data-node-label="ml-runtime" tabindex="0" role="button" aria-label="Focus ml-runtime, Session · lease · cancellation, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Session · lease · cancellation" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-runtime · Session · lease · cancellation · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="550" y="170" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="550" y="170" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(556 176) scale(0.6875)">
@@ -4608,8 +4613,8 @@
         <text data-detail="context" x="705" y="225" class="t-muted" font-size="9" text-anchor="middle">Session · lease · cancellation</text>
         </g>
 
-        <g id="node-rustPolicy" data-node-id="rustPolicy" data-node-label="ml-policy" tabindex="0" role="button" aria-label="Focus ml-policy, Approval · execution gate, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="security" data-node-sublabel="Approval · execution gate" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-policy · Approval · execution gate · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustPolicy" data-node-id="rustPolicy" data-node-label="ml-policy" tabindex="0" role="button" aria-label="Focus ml-policy, Approval · execution gate, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="security" data-node-sublabel="Approval · execution gate" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-policy · Approval · execution gate · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="1030" y="170" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1030" y="170" width="310" height="82" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(1036 176) scale(0.6875)">
@@ -4620,8 +4625,8 @@
         <text data-detail="context" x="1185" y="225" class="t-muted" font-size="9" text-anchor="middle">Approval · execution gate</text>
         </g>
 
-        <g id="node-rustExec" data-node-id="rustExec" data-node-label="ml-exec" tabindex="0" role="button" aria-label="Focus ml-exec, Files · shell · process groups, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Files · shell · process groups" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-exec · Files · shell · process groups · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustExec" data-node-id="rustExec" data-node-label="ml-exec" tabindex="0" role="button" aria-label="Focus ml-exec, Files · shell · process groups, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Files · shell · process groups" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-exec · Files · shell · process groups · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="1510" y="170" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1510" y="170" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1516 176) scale(0.6875)">
@@ -4631,8 +4636,8 @@
         <text data-detail="context" x="1665" y="225" class="t-muted" font-size="9" text-anchor="middle">Files · shell · process groups</text>
         </g>
 
-        <g id="node-rustConfine" data-node-id="rustConfine" data-node-label="ml-confine" tabindex="0" role="button" aria-label="Focus ml-confine, Linux · also for Python / Go, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="security" data-node-sublabel="Linux · also for Python / Go" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-confine · Linux · also for Python / Go · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustConfine" data-node-id="rustConfine" data-node-label="ml-confine" tabindex="0" role="button" aria-label="Focus ml-confine, Linux · also for Python / Go, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="security" data-node-sublabel="Linux · also for Python / Go" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-confine · Linux · also for Python / Go · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="1990" y="170" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1990" y="170" width="310" height="82" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(1996 176) scale(0.6875)">
@@ -4643,20 +4648,20 @@
         <text data-detail="context" x="2145" y="225" class="t-muted" font-size="9" text-anchor="middle">Linux · also for Python / Go</text>
         </g>
 
-        <g id="node-rustStore" data-node-id="rustStore" data-node-label="ml-store" tabindex="0" role="button" aria-label="Focus ml-store, SQLite v7 · replay · journal, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="database" data-node-sublabel="SQLite v7 · replay · journal" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-store · SQLite v7 · replay · journal · Rust core · independent runtime · shared Linux helper</title>
-          <rect x="550" y="470" width="310" height="82" rx="6" class="c-mask"/>
-          <rect x="550" y="470" width="310" height="82" rx="6" class="c-database" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(556 476) scale(0.6875)">
+        <g id="node-rustStore" data-node-id="rustStore" data-node-label="ml-store" tabindex="0" role="button" aria-label="Focus ml-store, v7 · journal · ml_features, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="database" data-node-sublabel="v7 · journal · ml_features" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-store · v7 · journal · ml_features · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="80" y="470" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="80" y="470" width="310" height="82" rx="6" class="c-database" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(86 476) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-detail-anchor x="705" y="509" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ml-store</text>
-        <text data-detail="context" x="705" y="525" class="t-muted" font-size="9" text-anchor="middle">SQLite v7 · replay · journal</text>
+          <text data-detail-anchor x="235" y="509" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ml-store</text>
+        <text data-detail="context" x="235" y="525" class="t-muted" font-size="9" text-anchor="middle">v7 · journal · ml_features</text>
         </g>
 
-        <g id="node-rustContext" data-node-id="rustContext" data-node-label="ml-context" tabindex="0" role="button" aria-label="Focus ml-context, Compaction · token meter, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Compaction · token meter" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-context · Compaction · token meter · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustContext" data-node-id="rustContext" data-node-label="ml-context" tabindex="0" role="button" aria-label="Focus ml-context, Compaction · token meter, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Compaction · token meter" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-context · Compaction · token meter · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="1030" y="470" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1030" y="470" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1036 476) scale(0.6875)">
@@ -4666,8 +4671,8 @@
         <text data-detail="context" x="1185" y="525" class="t-muted" font-size="9" text-anchor="middle">Compaction · token meter</text>
         </g>
 
-        <g id="node-rustProvider" data-node-id="rustProvider" data-node-label="ml-provider" tabindex="0" role="button" aria-label="Focus ml-provider, Scripted / Anthropic API, Rust core · independent runtime · shared Linux helper" aria-pressed="false" data-node-kind="external" data-node-sublabel="Scripted / Anthropic API" data-node-context="Rust core · independent runtime · shared Linux helper">
-          <title>ml-provider · Scripted / Anthropic API · Rust core · independent runtime · shared Linux helper</title>
+        <g id="node-rustProvider" data-node-id="rustProvider" data-node-label="ml-provider" tabindex="0" role="button" aria-label="Focus ml-provider, Scripted / Anthropic API, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="external" data-node-sublabel="Scripted / Anthropic API" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>ml-provider · Scripted / Anthropic API · Rust runtime · configured extensions · shared Linux helper</title>
           <rect x="1510" y="470" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1510" y="470" width="310" height="82" rx="6" class="c-external" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1516 476) scale(0.6875)">
@@ -4678,10 +4683,65 @@
         <text data-detail="context" x="1665" y="525" class="t-muted" font-size="9" text-anchor="middle">Scripted / Anthropic API</text>
         </g>
 
+        <g id="node-rustHarness" data-node-id="rustHarness" data-node-label="Harness" tabindex="0" role="button" aria-label="Focus Harness, Tools · hooks · owner routes, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Tools · hooks · owner routes" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Harness · Tools · hooks · owner routes · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="550" y="470" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="550" y="470" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(556 476) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="705" y="509" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Harness</text>
+        <text data-detail="context" x="705" y="525" class="t-muted" font-size="9" text-anchor="middle">Tools · hooks · owner routes</text>
+        </g>
+
+        <g id="node-rustKnowledge" data-node-id="rustKnowledge" data-node-label="Knowledge" tabindex="0" role="button" aria-label="Focus Knowledge, Skills · memory · MCP stdio, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Skills · memory · MCP stdio" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Knowledge · Skills · memory · MCP stdio · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="80" y="765" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="80" y="765" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(86 771) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="235" y="804" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Knowledge</text>
+        <text data-detail="context" x="235" y="820" class="t-muted" font-size="9" text-anchor="middle">Skills · memory · MCP stdio</text>
+        </g>
+
+        <g id="node-rustCoord" data-node-id="rustCoord" data-node-label="Coordination" tabindex="0" role="button" aria-label="Focus Coordination, Tasks · cron · team · Git, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Tasks · cron · team · Git" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Coordination · Tasks · cron · team · Git · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="550" y="765" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="550" y="765" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(556 771) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="705" y="804" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Coordination</text>
+        <text data-detail="context" x="705" y="820" class="t-muted" font-size="9" text-anchor="middle">Tasks · cron · team · Git</text>
+        </g>
+
+        <g id="node-rustFlows" data-node-id="rustFlows" data-node-label="Workflows" tabindex="0" role="button" aria-label="Focus Workflows, DAG · verify · proposals, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="DAG · verify · proposals" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Workflows · DAG · verify · proposals · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="1030" y="765" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="1030" y="765" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1036 771) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="1185" y="804" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Workflows</text>
+        <text data-detail="context" x="1185" y="820" class="t-muted" font-size="9" text-anchor="middle">DAG · verify · proposals</text>
+        </g>
+
+        <g id="node-rustAssistant" data-node-id="rustAssistant" data-node-label="Local assistant" tabindex="0" role="button" aria-label="Focus Local assistant, Reminders · reviewed drafts, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Reminders · reviewed drafts" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Local assistant · Reminders · reviewed drafts · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="1510" y="765" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="1510" y="765" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1516 771) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="1665" y="804" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Local assistant</text>
+        <text data-detail="context" x="1665" y="820" class="t-muted" font-size="9" text-anchor="middle">Reminders · reviewed drafts</text>
+        </g>
+
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="rustEntry" data-edge-to="rustRuntime" data-edge-label="owned session" data-edge-key="0" data-edge-id="rust-0-1">
-          <rect x="433.8" y="191" width="72.4" height="14" rx="3" class="c-mask"/>
-          <text x="470" y="201" class="t-backend" font-size="8" text-anchor="middle">owned session</text>
+          <rect x="433.8" y="186" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="470" y="196" class="t-backend" font-size="8" text-anchor="middle">owned session</text>
         </g>
         <g data-detail="context" data-edge-from="rustRuntime" data-edge-to="rustPolicy" data-edge-label="tool calls" data-edge-key="1" data-edge-id="rust-1-2">
           <rect x="916" y="185" width="58" height="14" rx="3" class="c-mask"/>
@@ -4696,40 +4756,45 @@
           <text x="1905" y="201" class="t-messagebus" font-size="8" text-anchor="middle">Linux</text>
         </g>
         <g data-detail="context" data-edge-from="rustRuntime" data-edge-to="rustStore" data-edge-label="optional" data-edge-key="4" data-edge-id="rust-1-5">
-          <rect x="725.8" y="353" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="750" y="363" class="t-messagebus" font-size="8" text-anchor="middle">optional</text>
+          <rect x="438.8" y="341" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="463" y="351" class="t-messagebus" font-size="8" text-anchor="middle">optional</text>
         </g>
         <g data-detail="context" data-edge-from="rustRuntime" data-edge-to="rustContext" data-edge-label="context" data-edge-key="5" data-edge-id="rust-1-6">
-          <rect x="923.2" y="341" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="945" y="351" class="t-muted" font-size="8" text-anchor="middle">context</text>
+          <rect x="930.2" y="341" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="952" y="351" class="t-muted" font-size="8" text-anchor="middle">context</text>
         </g>
         <g data-detail="context" data-edge-from="rustContext" data-edge-to="rustProvider" data-edge-label="request" data-edge-key="6" data-edge-id="rust-6-7">
           <rect x="1403.2" y="491" width="43.6" height="14" rx="3" class="c-mask"/>
           <text x="1425" y="501" class="t-muted" font-size="8" text-anchor="middle">request</text>
         </g>
 
+
+
+
+
+
         <!-- Legend -->
         <g data-legend-bridge>
-          <text x="40" y="651" class="t-primary" font-size="9" font-weight="600">Legend</text>
+          <text x="40" y="941" class="t-primary" font-size="9" font-weight="600">Legend</text>
           <g data-legend-kind="frontend">
-            <rect x="40" y="656" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
-            <text x="60" y="664" class="t-muted" font-size="8">Frontend</text>
+            <rect x="40" y="946" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
+            <text x="60" y="954" class="t-muted" font-size="8">Frontend</text>
           </g>
           <g data-legend-kind="backend">
-            <rect x="144" y="656" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
-            <text x="164" y="664" class="t-muted" font-size="8">Backend</text>
+            <rect x="144" y="946" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
+            <text x="164" y="954" class="t-muted" font-size="8">Backend</text>
           </g>
           <g data-legend-kind="security">
-            <rect x="243" y="656" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
-            <text x="263" y="664" class="t-muted" font-size="8">Security</text>
+            <rect x="243" y="946" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
+            <text x="263" y="954" class="t-muted" font-size="8">Security</text>
           </g>
           <g data-legend-kind="database">
-            <rect x="347" y="656" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
-            <text x="367" y="664" class="t-muted" font-size="8">Database</text>
+            <rect x="347" y="946" width="14" height="9" rx="2" class="c-database" stroke-width="1"/>
+            <text x="367" y="954" class="t-muted" font-size="8">Database</text>
           </g>
           <g data-legend-kind="external">
-            <rect x="451" y="656" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
-            <text x="471" y="664" class="t-muted" font-size="8">External</text>
+            <rect x="451" y="946" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
+            <text x="471" y="954" class="t-muted" font-size="8">External</text>
           </g>
         </g>
       </svg>
@@ -4918,13 +4983,14 @@
       <div class="card">
         <div class="card-header">
           <div class="card-dot cyan"></div>
-          <h3>Rust core and Linux shell confinement</h3>
+          <h3>Rust runtime, extensions and confinement</h3>
         </div>
         <ul>
           <li>&bull; 2026-12-27 · Rust is a separate CLI and HTTP/SSE server. The runtime owns leases, permissions, cancellation and tool dispatch. It uses a scripted model or an explicit Anthropic-compatible endpoint.</li>
           <li>&bull; All three runtimes consider growth since the previous summary. The fixed prompt and tool definitions alone must not keep triggering summaries.</li>
-          <li>&bull; SQLite schema 7 is optional. A known started action requires reconciliation. The operator chooses a trusted state file. Background jobs, MCP and the Go assistant remain outside this runtime.</li>
+          <li>&bull; Optional SQLite v7 stores core records and lease-checked Rust extension namespaces. Live jobs, teammate runs, MCP connections and goal step budgets stay in one process.</li>
           <li>&bull; Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata.</li>
+          <li>&bull; Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox.</li>
         </ul>
       </div>
     </div>

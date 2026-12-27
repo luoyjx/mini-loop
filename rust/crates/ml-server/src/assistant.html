@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Refresh both SHA-256 hashes after changing inline code. Hash the text
+     between the tags, including the surrounding newlines (UTF-8, LF). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-T4yPSlPVrVSLaOwsIxh24LCCKvR3v7IwMJXNlXhG1f0='; script-src 'sha256-Xx3ydBTOMJlPDMfJeRQwlZSbsxaMHor+Hz9p02uSJXw='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>本地助理 · mini-loop</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper:#f6f7f3;
+  --ink:#1a302b;
+  --pine:#146552;
+  --quiet:#5b6b66;
+  --line:#dce3dd;
+  --mint:#e6f3ec;
+  --danger:#a3392a;
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--paper);
+  color:var(--ink);
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body,h1,h2,h3,p {margin:0}
+body {min-height:100vh}
+button,input,select,textarea {font:inherit;color:inherit;border:1px solid #cfd9d2;background:white;border-radius:10px;min-width:0}
+input,textarea,select {padding:10px 12px;width:100%;display:block}
+textarea {resize:vertical;min-height:124px}
+select {cursor:pointer;text-overflow:ellipsis;padding-right:24px}
+button {font-size:14px;line-height:1.35;min-height:41px;padding:10px 16px;font-weight:550;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button:hover {background:#f1f6f2}
+button:disabled {opacity:.55;cursor:default}
+button.primary {background:var(--pine);color:white;border-color:var(--pine)}
+button.primary:hover {background:#0c5140}
+button.ghost {background:transparent;border-color:transparent;color:var(--quiet)}
+button.ghost:hover {background:#e8ede8;color:var(--ink)}
+button.danger {color:var(--danger)}
+button.danger:hover {background:#fff2ee}
+button.small {font-size:13px;padding:7px 12px;min-height:36px}
+:focus-visible {outline:3px solid #57a893;outline-offset:3px}
+a {color:var(--pine);text-decoration:none}
+a:hover {text-decoration:underline}
+svg {display:block;flex:none}
+p,details,summary,.message {overflow-wrap:anywhere}
+h1 {font-size:29px;line-height:1.35;letter-spacing:-.6px}
+h2 {font-size:18px;line-height:1.5}
+h3 {font-size:13px;color:var(--quiet);font-weight:500;margin:18px 0 6px}
+label {display:block;font-weight:550;font-size:14px;margin-bottom:7px}
+.wrap {width:min(1120px,calc(100% - 72px));margin-inline:auto}
+.row {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.between {justify-content:space-between}
+.muted {font-size:13px;color:var(--quiet)}
+.message {white-space:pre-wrap;line-height:1.7;unicode-bidi:plaintext}
+.mono {font-variant-numeric:tabular-nums}
+.top {background:white;border-bottom:1px solid var(--line)}
+.top .wrap {height:73px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+.brand {display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.6px;font-weight:700}
+.brand span {font-size:14px;color:var(--quiet);letter-spacing:0;font-weight:500;margin-left:6px;padding-left:16px;border-left:1px solid var(--line)}
+.top a {font-size:14px;display:flex;align-items:center;gap:5px;color:var(--quiet)}
+.note {font-size:14px;border-radius:10px;color:#135a42;background:var(--mint);margin-top:14px;padding:10px 14px}
+.note:empty {display:none}
+.note.failure {color:var(--danger);background:#fff0ed}
+#entrance {min-height:calc(100svh - 75px);display:grid;place-items:center;padding-block:48px 90px}
+.welcome {width:min(940px,100%);background:white;display:grid;grid-template-columns:44% 56%;border-radius:28px;overflow:hidden;border:1px solid var(--line);box-shadow:0 18px 56px #18352c0a}
+.art {background:#134d41;color:#f5fff7;position:relative;overflow:hidden;min-height:450px;display:flex;flex-direction:column;justify-content:space-between;padding:38px}
+.art p {z-index:1;position:relative}
+.art .clockface {font-size:44px;line-height:1.25;font-weight:500;letter-spacing:-2px;margin-bottom:5px}
+.art .date {font-size:14px;color:#c9e5dc}
+.art .picture {width:100%;position:absolute;bottom:0;right:0}
+.login {padding:60px clamp(32px,5vw,68px);align-self:center}
+.login>p {margin-top:10px;color:var(--quiet)}
+.login label {margin-top:32px}
+.login .primary {width:100%;margin:17px 0;min-height:46px}
+.login small {color:var(--quiet);font-size:13px;display:flex;align-items:center;gap:6px}
+#workspace {padding:38px 0 70px}
+.session-tools {margin:23px 0 25px}
+.session-tools select {max-width:420px;flex:1;height:44px}
+.session-tools button {height:44px}
+.state {display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--pine)}
+.state::before {content:"";width:7px;height:7px;background:#2a946b;border-radius:50%}
+.content {display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,31%);gap:22px;align-items:start;margin-top:20px}
+.panel {min-width:0;background:white;border:1px solid var(--line);border-radius:18px;box-shadow:0 4px 12px #18352c03}
+.tabs {display:flex;gap:24px;border-bottom:1px solid var(--line);padding:0 25px}
+.tabs button {padding:19px 2px 16px;background:transparent;color:var(--quiet);font-size:15px;border:0;border-radius:0;border-bottom:3px solid transparent}
+.tabs button[aria-pressed=true] {color:var(--pine);border-color:var(--pine);font-weight:650}
+.count {font-size:12px;font-weight:500;color:var(--quiet);background:#f1f3f0;border-radius:20px;padding:2px 7px}
+.tabs button[aria-pressed=true] .count {color:var(--pine);background:var(--mint)}
+.list-head {padding:20px 24px;border-bottom:1px solid #edf1ed}
+.list-head p {flex:1;min-width:165px}
+.entry {padding:22px 24px}
+.entry+.entry {border-top:1px solid #edf1ed}
+.entry .message {margin-top:10px;font-size:16px}
+.badge {font-size:12px;background:#edf1ee;color:#50645c;border-radius:7px;padding:3px 9px}
+.badge.positive {background:var(--mint);color:var(--pine)}
+.badge.wait {background:#fcf2df;color:#8c520e}
+.badge.bad {background:#ffebe7;color:var(--danger)}
+.entry .actions {margin-top:13px;justify-content:flex-end;gap:6px}
+details {margin-top:14px;padding:10px 14px;font-size:14px;background:#f6f8f6;border-radius:10px}
+summary {cursor:pointer;color:var(--pine)}
+details .message {font-size:14px!important;color:#39534b}
+.empty {text-align:center;padding:58px 20px 72px}
+.empty .emblem {width:60px;height:60px;background:var(--mint);color:var(--pine);display:grid;place-items:center;margin:0 auto 15px;border-radius:19px}
+.empty p {margin-top:6px}
+.empty .emblem {font-size:26px}
+.entry .row .ghost {margin-left:auto;padding:4px;min-height:30px;color:var(--quiet)}
+.entry .row .ghost:hover {color:var(--danger)}
+.side {padding:23px}
+.side header {display:flex;gap:8px;color:var(--pine);align-items:center}
+.side header h2 {color:var(--ink)}
+.side .message {max-height:46vh;overflow:auto}
+.side .plan {border-top:1px solid var(--line);padding-top:20px;margin-top:22px}
+.side .plan button {width:100%;margin-top:17px}
+.side .plan p {margin-top:9px}
+#progress {margin-top:5px}
+#new-session {max-width:620px;margin:36px auto;text-align:center;padding:58px 25px}
+#new-session p {margin:10px auto 22px}
+dialog {border:none;border-radius:20px;width:min(480px,calc(100vw - 32px));padding:28px;color:inherit;box-shadow:0 24px 80px #12241e33;max-height:92svh}
+dialog::backdrop {background:#152e276b}
+dialog label {margin-top:20px}
+dialog .actions {margin-top:22px;justify-content:flex-end}
+dialog .muted {margin-top:8px}
+dialog .message {margin-top:16px;max-height:27vh;overflow:auto;background:#f4f7f4;padding:14px;border-radius:10px}
+input[type="datetime-local"] {min-height:45px;appearance:none}
+#repeat-custom {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+@media (max-width:880px) {
+  .wrap {width:calc(100% - 40px)}
+  .content {grid-template-columns:minmax(0,1fr) minmax(236px,34%);gap:15px}
+  .login {padding:40px 30px}
+  .tabs {gap:17px}
+  .side {padding:18px}
+  .entry,.list-head {padding:18px}
+  .entry .row {gap:7px}
+}
+@media (max-width:710px) {
+  .wrap {width:calc(100% - 32px)}
+  .top .wrap {height:63px}
+  .brand {font-size:17px;gap:7px}
+  .brand span {font-size:13px;margin-left:3px;padding-left:10px}
+  .top a,.top button {font-size:13px;padding-inline:3px}
+  #entrance {min-height:0;padding:32px 0}
+  .welcome {grid-template-columns:1fr;border-radius:20px;max-width:470px}
+  .art {min-height:145px;padding:23px 25px}
+  .art .picture {width:216px;right:0;bottom:-17px}
+  .art .picture path:nth-last-child(-n+3) {display:none}
+  .art .clockface {font-size:34px}
+  .art .date {font-size:13px}
+  .login {padding:28px 24px 32px}
+  h1 {font-size:24px}
+  .login label {margin-top:24px}
+  #workspace {padding:26px 0 50px}
+  .content {grid-template-columns:1fr}
+  .session-tools {gap:8px;margin:18px 0}
+  .session-tools select {flex:1 0 100%;max-width:none}
+  .session-tools button {flex:1}
+  .tabs {justify-content:space-around;padding:0 10px;gap:4px}
+  .tabs button {font-size:14px}
+  .side {padding:20px}
+  .empty {padding:38px 18px 46px}
+  input,textarea,select {font-size:16px}
+  dialog {padding:22px}
+}
+@media (max-width:380px) {
+  .top .state {display:none}
+  .entry .row .mono {flex:1;min-width:110px}
+  .list-head p {min-width:116px}
+  .art .picture {width:196px;bottom:-10px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand" lang="en">
+      <svg aria-hidden="true" viewBox="0 0 36 36" width="34" height="34">
+        <rect width="36" height="36" rx="11" fill="#146552"/>
+        <path d="M8 20c0-9 9-14 15-10 7 4 4 16-4 16-5 0-7-4-5-8 2-3 6-3 7 0" fill="none" stroke="#dcf9e3" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="8" cy="25.5" r="1.8" fill="#ffd591"/>
+      </svg>
+      mini-loop <span lang="zh-CN">本地助理</span>
+    </div>
+    <a id="home" href="/ui">主界面 <span aria-hidden="true">↗</span></a>
+    <div id="connected" class="row" hidden><span class="state">已连接</span><button class="ghost" id="disconnect">断开连接</button></div>
+  </div>
+</header>
+<main class="wrap">
+  <section id="entrance">
+    <div class="welcome">
+      <div class="art" aria-hidden="true">
+        <div><p class="clockface mono" id="clock"></p><p class="date" id="date"></p></div>
+        <svg class="picture" viewBox="0 0 420 354" fill="none">
+          <circle cx="316" cy="236" r="190" fill="#236451"/>
+          <circle cx="316" cy="236" r="155" stroke="#4e8874" stroke-width="1.4" stroke-dasharray="4 8"/>
+          <circle cx="316" cy="236" r="117" fill="#377e65"/>
+          <circle cx="316" cy="236" r="84" fill="#bde2c4"/>
+          <circle cx="316" cy="236" r="75" stroke="#26725c" stroke-width="5" stroke-dasharray="2 37.27"/>
+          <path d="M316 183v53l36 18" stroke="#144d41" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="316" cy="236" r="7" fill="#144d41"/>
+          <path d="M54 157l12-31 12 31 29 11-29 12-12 30-12-30-30-12z" fill="#fbcc87"/>
+          <path d="M205 55l6-17 6 17 17 6-17 7-6 17-6-17-17-7z" fill="#d7efd8"/>
+          <circle cx="166" cy="113" r="6" fill="#d7efd8"/>
+          <path d="M-10 320c67-73 112-91 164-65 37 18 44 61 116 86s131-34 177-3v48H-10z" fill="#77b598"/>
+          <path d="M-10 292c53-8 72-6 113 20 70 43 116 59 185 33 42-16 93-49 153-40v64H-10z" fill="#d1e8c9"/>
+          <path d="M-1 272c72-37 101-35 156 21 58 59 145 46 185 24" stroke="#fcda9e" stroke-width="2"/>
+        </svg>
+      </div>
+      <form id="login" class="login" autocomplete="off">
+        <h1>连接本地助理</h1>
+        <p>安排提醒，审阅草稿，跟进会话计划。</p>
+        <label for="token">访问令牌 <span class="muted">未启用认证可留空</span></label>
+        <input id="token" type="password" placeholder="Bearer 令牌" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8192">
+        <p class="note failure" id="login-error" role="alert"></p>
+        <button class="primary" id="connect" type="submit">连接</button>
+        <small>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+          </svg>
+          令牌只保存在当前页面的内存中。
+        </small>
+      </form>
+    </div>
+  </section>
+  <section id="workspace" hidden>
+    <div class="row between"><h1>会话工作台</h1><span id="updated" class="muted mono"></span></div>
+    <div class="row session-tools">
+      <select id="session" aria-label="当前会话"></select>
+      <button id="refresh">
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 9a8.5 8.5 0 1 0 .2 5M20 3v6h-6"/></svg>
+        刷新
+      </button>
+      <button id="create" class="primary">＋ 新建会话</button>
+    </div>
+    <p id="notice" class="note" role="status"></p>
+    <div id="new-session" class="panel" hidden>
+      <h2>还没有会话</h2>
+      <p class="muted">新建一个会话，集中管理它的提醒、草稿和计划。</p>
+      <button class="primary" id="start">创建第一个会话</button>
+    </div>
+    <div class="content" id="dashboard" hidden>
+      <section class="panel" aria-label="助理事项">
+        <nav class="tabs" aria-label="事项类型">
+          <button aria-pressed="true" data-view="reminders">提醒 <span class="count" id="nr">0</span></button>
+          <button aria-pressed="false" data-view="drafts">草稿 <span class="count" id="nd">0</span></button>
+          <button aria-pressed="false" data-view="outbox">发件箱 <span class="count" id="no">0</span></button>
+        </nav>
+        <div class="list-head row between"><p class="muted" id="caption"></p><button id="compose" class="small primary"></button></div>
+        <div id="items"></div>
+      </section>
+      <aside class="panel side" aria-label="目标与计划">
+        <header>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 22 2"/></svg>
+          <h2>目标与计划</h2>
+        </header>
+        <h3>当前目标</h3>
+        <p class="message" id="objective"></p>
+        <p class="muted" id="progress"></p>
+        <div class="plan">
+          <div class="row between"><strong>计划模式</strong><span id="plan-status" class="badge"></span></div>
+          <p class="muted" id="plan-note"></p>
+          <div id="proposal-area" hidden>
+            <h3>待审阅的计划</h3>
+            <div class="message" id="proposal" tabindex="0"></div>
+          </div>
+          <button id="exit-plan" hidden>退出计划模式</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="entry-form" autocomplete="off">
+    <h2 id="editor-title"></h2>
+    <label for="message">内容</label>
+    <textarea required id="message" maxlength="8192" rows="4"></textarea>
+    <div id="schedule">
+      <label for="due">首次提醒时间</label>
+      <input type="datetime-local" id="due">
+      <p class="muted" id="time-zone"></p>
+      <label for="repeat">重复频率</label>
+      <select id="repeat">
+        <option value="0">仅一次</option>
+        <option value="3600">每小时</option>
+        <option value="86400">每 24 小时</option>
+        <option value="604800">每 7 天</option>
+        <option value="custom">自定义间隔</option>
+      </select>
+      <div id="repeat-custom" hidden>
+        <input id="interval" type="number" min="1" step="1" value="15" aria-label="间隔数值">
+        <select id="unit" aria-label="间隔单位"><option value="60">分钟</option><option value="3600">小时</option><option value="86400">天</option></select>
+      </div>
+    </div>
+    <p class="note failure" id="editor-error" role="alert"></p>
+    <div class="row actions"><button type="button" data-dismiss>取消</button><button type="submit" class="primary" id="save"></button></div>
+  </form>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <p class="muted" id="confirm-note"></p>
+  <div class="message" id="confirm-message"></div>
+  <p class="note failure" id="confirm-error" role="alert"></p>
+  <div class="row actions"><button data-dismiss autofocus>取消</button><button class="primary" id="proceed"></button></div>
+</dialog>
+<noscript>本地助理需要启用 JavaScript。</noscript>
+<script>
+(() => {
+  "use strict";
+  const el = id => document.getElementById(id);
+  const views = [...document.querySelectorAll("[data-view]")];
+  const labels = {
+    queued:"等待提醒", running:"执行中", completed:"已完成", failed:"执行失败",
+    interrupted:"已中断", pending_review:"待审阅", approved:"已批准", rejected:"已拒绝"
+  };
+  const hints = {
+    reminders:"按本地时间显示，循环提醒在成功完成后重新计时。",
+    drafts:"审阅后可批准或拒绝。批准的草稿移至本地发件箱。",
+    outbox:"这里只存放已批准的草稿，不会对外发送。"
+  };
+  const titles = {reminders:"提醒",drafts:"草稿",outbox:"发件箱"};
+  let token = "", sid = "", view = "reminders", entries = {}, planner = {};
+  let operation = null, pending = null, retryKey = "";
+  const set = (id,text) => { el(id).textContent = text; };
+  const node = (tag, style, text) => {
+    const item = document.createElement(tag);
+    item.className = style;
+    item.textContent = text;
+    return item;
+  };
+  const time = date => date.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false});
+  function clock() {
+    const now = new Date();
+    set("clock",time(now));
+    set("date",now.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"}));
+  }
+  clock();
+  setInterval(clock,15000);
+
+  class Problem extends Error {}
+  class Unauthorized extends Problem {}
+  const failure = error => error instanceof Problem ? error.message : "无法完成操作，请检查本地服务后刷新。";
+  async function api(path,method = "GET",body) {
+    const headers = {Accept:"application/json"};
+    if (token) headers.Authorization = "Bearer " + token;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(path,{
+      method,headers,body:body === undefined ? undefined : JSON.stringify(body),
+      credentials:"omit",cache:"no-store",redirect:"error",mode:"same-origin",signal:operation.signal
+    });
+    if (response.status === 401) throw new Unauthorized("认证失败，请检查访问令牌。");
+    if (!response.ok) {
+      const messages = {
+        400:"操作未完成。请刷新后确认事项状态、时间或数量限制。",
+        403:"当前连接没有访问权限。",404:"未找到会话或事项，请刷新。",
+        409:"事项状态已变更，请刷新后重试。",422:"请检查输入格式。",
+        429:"操作过于频繁，请稍后重试。"
+      };
+      throw new Problem(messages[response.status] || "本地服务返回错误，状态码 " + response.status + "。");
+    }
+    return response.json();
+  }
+  const base = () => "/sessions/" + encodeURIComponent(sid);
+  function notice(message,error = false) {
+    el("notice").classList.toggle("failure",error);
+    set("notice",message);
+  }
+  function clearDetail() {
+    entries = {};
+    planner = {};
+    el("dashboard").hidden = true;
+    el("items").replaceChildren();
+    for (const field of ["objective","proposal","progress","updated"]) set(field,"");
+  }
+  function disconnect() {
+    operation?.abort();
+    token = sid = retryKey = "";
+    el("token").value = "";
+    el("entry-form").reset();
+    el("session").replaceChildren();
+    clearDetail();
+    pending = null;
+    for (const modal of document.querySelectorAll("dialog[open]")) modal.close();
+    for (const id of ["login-error","editor-error","confirm-error","confirm-message"]) set(id,"");
+    el("workspace").hidden = el("connected").hidden = true;
+    el("home").hidden = el("entrance").hidden = false;
+    view = "reminders";
+    notice("");
+    el("token").focus();
+  }
+  window.addEventListener("pagehide",disconnect);
+  el("disconnect").addEventListener("click",disconnect);
+  // Serialize changes so that a selection or token cannot change under a
+  // pending approval. Never retry an uncertain mutation automatically.
+  async function run(task) {
+    if (operation) return;
+    const controller = new AbortController();
+    operation = controller;
+    const timer = setTimeout(() => controller.abort("timeout"),15000);
+    const locked = [...document.querySelectorAll("button:enabled,select:enabled,input:enabled,textarea:enabled")]
+      .filter(control => control.id !== "disconnect");
+    for (const control of locked) control.disabled = true;
+    document.body.setAttribute("aria-busy","true");
+    set("login-error","");
+    set("confirm-error","");
+    set("editor-error","");
+    notice("");
+    try {
+      await task();
+    } catch (error) {
+      if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+      const message = controller.signal.reason === "timeout" ? "请求超时。请先刷新，确认操作是否已生效。" : failure(error);
+      if (error instanceof Unauthorized) disconnect();
+      if (!el("entrance").hidden) {
+        token = "";
+        set("login-error",message);
+      } else if (el("editor").open) set("editor-error",message);
+      else if (el("confirm").open) set("confirm-error",message);
+      else notice(message,true);
+    } finally {
+      clearTimeout(timer);
+      for (const control of locked) control.disabled = false;
+      operation = null;
+      document.body.removeAttribute("aria-busy");
+      if (!el("entrance").hidden) el("token").focus();
+      el("session").disabled = !sid;
+    }
+  }
+  function when(seconds) {
+    const at = new Date(Number(seconds)*1000);
+    if (!Number.isFinite(at.getTime())) return "时间未知";
+    return at.toLocaleString("zh-CN",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
+  }
+  function cadence(seconds) {
+    if (!seconds) return "仅一次";
+    for (const [divisor,unit] of [[86400,"天"],[3600,"小时"],[60,"分钟"],[1,"秒"]]) {
+      if (seconds % divisor === 0) return "每 " + seconds/divisor + " " + unit;
+    }
+    return "循环";
+  }
+  const tones = {pending_review:"wait",running:"wait",failed:"bad",interrupted:"bad",queued:"positive",approved:"positive",completed:"positive"};
+  function renderItem(item) {
+    const box = document.createElement("article");
+    box.className = "entry";
+    const top = node("div","row","");
+    const status = node("span","badge " + (tones[item.status] || ""),labels[item.status] || "状态未知");
+    const stamp = item.kind === "reminder" ?
+      when(item.due_at) + " · " + cadence(item.interval_seconds) :
+      (item.reviewed_at ? "审阅于 " : "创建于 ") + when(item.reviewed_at || item.created_at);
+    top.append(status,node("span","muted mono",stamp));
+    box.append(top,node("p","message",item.message));
+    if (item.answer) {
+      const answer = document.createElement("details");
+      answer.append(node("summary","","查看最近一次结果"),node("p","message",item.answer));
+      box.append(answer);
+    }
+    const actions = node("div","row actions","");
+    const action = (title,style,verb,caption) => {
+      const button = node("button","small " + style,title);
+      button.addEventListener("click",() => {
+        const remove = verb === "delete";
+        const path = "/assistant/" + encodeURIComponent(item.id) + (remove ? "" : "/" + verb);
+        confirmAction(title,caption,item.message,() => mutate(path,remove ? "DELETE" : "POST",
+          remove ? undefined : {},remove ? "事项已删除。" : verb === "approve" ? "草稿已批准，已放入本地发件箱。" : "草稿已拒绝。"));
+      });
+      actions.append(button);
+    };
+    if (item.status !== "running") action("删除","ghost danger","delete",item.interval_seconds ? "删除后无法恢复，后续提醒也会停止。" : "删除后无法恢复。");
+    if (item.status === "pending_review") {
+      action("拒绝","","reject","草稿将保留在草稿列表，标记为已拒绝。");
+      action("批准","primary","approve","批准后将放入本地发件箱，不会对外发送。");
+    }
+    if (actions.childElementCount === 1) top.append(actions.firstElementChild);
+    else if (actions.childElementCount) box.append(actions);
+    return box;
+  }
+  function renderList() {
+    for (const tab of views) tab.setAttribute("aria-pressed",String(tab.dataset.view === view));
+    set("nr",entries.reminders.length);
+    set("nd",entries.drafts.length);
+    set("no",entries.outbox.length);
+    set("caption",hints[view]);
+    el("compose").hidden = view === "outbox";
+    set("compose","＋ 新建" + titles[view]);
+    const list = el("items");
+    list.replaceChildren();
+    if (!entries[view].length) {
+      const empty = node("div","empty","");
+      const symbol = {reminders:"◷",drafts:"✎",outbox:"✓"};
+      const help = {
+        reminders:"可安排一次提醒，也可设置重复间隔。",
+        drafts:"新建草稿或等待助理提交内容。",
+        outbox:"批准的草稿会保存在这里。"
+      };
+      empty.append(node("div","emblem",symbol[view]),
+        node("h2","",view === "outbox" ? "发件箱为空" : "还没有" + titles[view]),
+        node("p","muted",help[view]));
+      list.append(empty);
+    } else {
+      for (const item of entries[view]) list.append(renderItem(item));
+    }
+  }
+  function renderPlan() {
+    const goal = planner.goal;
+    const title = typeof goal === "string" ? goal : goal?.objective;
+    set("objective",title || "暂无目标");
+    const progress = [];
+    if (title && Number.isInteger(goal.rounds_started) && Number.isInteger(goal.max_rounds) && goal.max_rounds > 0) {
+      progress.push("已开始 " + goal.rounds_started + " / " + goal.max_rounds + " 轮");
+    }
+    if (title) {
+      const phases = {blocked:"受阻",running:"进行中",armed:"等待下一轮",exhausted:"已达轮次上限",paused:"暂停中"};
+      progress.push(phases[goal.phase] || (planner.goal_armed ? "进行中" : "未调度"));
+    }
+    set("progress",progress.join(" · "));
+    const enabled = planner.plan_mode === true;
+    el("plan-status").className = enabled ? "badge wait" : "badge";
+    set("plan-status",enabled ? "只读规划中" : "已关闭");
+    set("plan-note",enabled ? "会话当前只允许只读工具。请先审阅计划，再决定是否退出。" : "在会话中开启后，可在这里审阅计划。");
+    el("proposal-area").hidden = !planner.proposal;
+    set("proposal",planner.proposal || "");
+    el("exit-plan").hidden = !enabled;
+  }
+  async function loadSession(id) {
+    if (id !== sid) {clearDetail();view = "reminders";}
+    sid = id;
+    el("new-session").hidden = Boolean(sid);
+    if (sid) {
+      const root = base();
+      const [inbox,outbox,plan] = await Promise.all([
+        api(root + "/assistant"),api(root + "/assistant/outbox"),api(root + "/goal")
+      ]);
+      operation.signal.throwIfAborted();
+      if (inbox.session !== sid || outbox.session !== sid || plan.session !== sid) {
+        throw new Problem("会话已更改，请刷新。");
+      }
+      const recent = (a,b) => (b.reviewed_at || b.created_at) - (a.reviewed_at || a.created_at);
+      entries = {
+        reminders:inbox.items.filter(item => item.kind === "reminder").sort((a,b) =>
+          Number(!["queued","running"].includes(a.status)) - Number(!["queued","running"].includes(b.status)) || a.due_at-b.due_at),
+        drafts:inbox.items.filter(item => item.kind === "draft" && item.status !== "approved").sort(recent),
+        outbox:outbox.items.slice().sort(recent)
+      };
+      planner = plan;
+      renderList();
+      renderPlan();
+      el("dashboard").hidden = false;
+    } else clearDetail();
+    set("updated","更新于 " + time(new Date()));
+  }
+  async function refresh(preferred = sid) {
+    const sessions = await api("/sessions?limit=500");
+    operation.signal.throwIfAborted();
+    const choices = el("session");
+    choices.replaceChildren();
+    if (!sessions.length) choices.add(new Option("暂无会话",""));
+    for (const session of sessions) {
+      const label = session.id + " · " + when(session.created_at);
+      choices.add(new Option(label,session.id));
+    }
+    if (sessions.some(session => session.id === preferred)) choices.value = preferred;
+    await loadSession(choices.value);
+  }
+  el("login").addEventListener("submit",event => {
+    event.preventDefault();
+    run(async () => {
+      token = el("token").value.trim().replace(/^Bearer\s+/i,"");
+      el("token").value = "";
+      await refresh("");
+      el("entrance").hidden = el("home").hidden = true;
+      el("workspace").hidden = el("connected").hidden = false;
+    });
+  });
+  el("refresh").addEventListener("click",() => run(() => refresh()));
+  el("session").addEventListener("change",event => run(() => loadSession(event.target.value)));
+  for (const id of ["create","start"]) el(id).addEventListener("click",() => run(async () => {
+    const created = await api("/sessions","POST",{});
+    await refresh(created.id);
+    notice("新会话已创建。");
+  }));
+  for (const button of views) button.addEventListener("click",() => {
+    view = button.dataset.view;
+    notice("");
+    renderList();
+  });
+  async function mutate(path,method,body,success) {
+    await api(base() + path,method,body);
+    operation.signal.throwIfAborted();
+    for (const modal of document.querySelectorAll("dialog[open]")) modal.close();
+    try {
+      await loadSession(sid);
+      notice(success);
+    } catch (error) {
+      if (error instanceof Unauthorized) throw error;
+      clearDetail();
+      notice(success + " 暂时无法读取最新列表，请刷新。",true);
+    }
+  }
+  for (const modal of document.querySelectorAll("dialog")) {
+    modal.addEventListener("cancel",event => {if (operation) event.preventDefault();});
+    modal.querySelector("[data-dismiss]").addEventListener("click",() => modal.close());
+    modal.addEventListener("close",() => {
+      pending = null;
+      set("confirm-message","");
+      el("message").value = "";
+      retryKey = "";
+    });
+  }
+  function confirmAction(title,note,content,task) {
+    pending = task;
+    set("confirm-title","确认" + title + "？");
+    set("confirm-note",note);
+    set("confirm-message",content || "");
+    el("confirm-message").hidden = !content;
+    set("proceed",title);
+    set("confirm-error","");
+    el("confirm").showModal();
+  }
+  el("proceed").addEventListener("click",() => {if (pending) run(pending);});
+  el("exit-plan").addEventListener("click",() => confirmAction("退出计划模式",
+    "退出后将恢复会话原有的工具权限，并清除当前计划提议。",planner.proposal,
+    () => mutate("/plan","POST",{enabled:false},"已退出计划模式。")));
+  function localInput(date) {
+    return new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  }
+  function repeat() {
+    const custom = view === "reminders" && el("repeat").value === "custom";
+    el("repeat-custom").hidden = !custom;
+    el("interval").required = custom;
+    if (!custom) el("interval").value = "15";
+  }
+  el("repeat").addEventListener("change",repeat);
+  el("compose").addEventListener("click",() => {
+    const reminder = view === "reminders";
+    el("entry-form").reset();
+    set("editor-title","新建" + titles[view]);
+    set("save",reminder ? "保存提醒" : "保存草稿");
+    set("editor-error","");
+    el("schedule").hidden = !reminder;
+    el("due").required = reminder;
+    el("due").value = reminder ? localInput(new Date(Date.now()+30*60000)) : "";
+    set("time-zone","当前时区 · " + Intl.DateTimeFormat().resolvedOptions().timeZone);
+    repeat();
+    el("editor").showModal();
+    el("message").focus();
+  });
+  el("entry-form").addEventListener("input",() => {retryKey = "";});
+  el("entry-form").addEventListener("submit",event => {
+    event.preventDefault();
+    run(async () => {
+      const reminder = view === "reminders";
+      const message = el("message").value.trim();
+      if (!message) throw new Problem("请填写内容。");
+      if (new TextEncoder().encode(message).length > 8192) throw new Problem("内容超过 8192 字节，请缩短后重试。");
+      if (!retryKey) retryKey = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+      const body = {message,key:retryKey};
+      if (reminder) {
+        const at = new Date(el("due").value);
+        if (!Number.isFinite(at.getTime()) || at.getTime() <= Date.now() || localInput(at) !== el("due").value) {
+          throw new Problem("请选择有效的未来时间。");
+        }
+        const interval = el("repeat").value === "custom" ? Number(el("interval").value)*Number(el("unit").value) : Number(el("repeat").value);
+        if (!Number.isInteger(interval) || interval > 31536000 || (interval < 60 && el("repeat").value !== "0")) {
+          throw new Problem("重复间隔应在 1 分钟至 365 天之间。");
+        }
+        body.due_at = Math.floor(at.getTime()/1000);
+        body.interval_seconds = interval;
+      }
+      await mutate("/assistant/" + view,"POST",body,reminder ? "已保存提醒。" : "已保存草稿，等待审阅。");
+    });
+  });
+})();
+</script>
+</body>
+</html>

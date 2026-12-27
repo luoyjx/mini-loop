@@ -8,6 +8,7 @@ pub mod spill;
 pub mod state;
 pub mod trajectory;
 
+mod features;
 mod files;
 mod inspect;
 mod schema;

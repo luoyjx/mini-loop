@@ -35,7 +35,33 @@ pub struct Workspace {
 /// `Error: ` before it.
 pub type Answer = Result<String, String>;
 
+/// An immutable, admitted shell invocation, bound to its original sandbox.
+pub struct PreparedCommand {
+    workspace: Workspace,
+    command: String,
+}
+impl PreparedCommand {
+    /// Consume the invocation exactly once, using the same limits as foreground bash.
+    pub fn run(self, cancel: &CancelToken) -> Result<CommandResult, Cancelled> {
+        self.workspace.shell.run(&self.command, cancel)
+    }
+}
+
 impl Workspace {
+    /// Capture a shell invocation for a worker, without exposing a raw shell API.
+    pub fn prepare_bash(&self, call: &Admitted) -> Result<PreparedCommand, String> {
+        let [command] = arguments::texts(
+            call,
+            "bash",
+            ["command"],
+            &["run_in_background", "approval_prefix"],
+        )?;
+        Ok(PreparedCommand {
+            workspace: self.clone(),
+            command: command.into(),
+        })
+    }
+
     /// Uses `root`, which is created if it does not exist. The sandbox is bound to it.
     ///
     /// It is an error if `sandbox` confines commands but cannot do so here.

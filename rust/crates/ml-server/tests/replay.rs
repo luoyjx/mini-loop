@@ -348,24 +348,6 @@ fn everybody_gets_the_page_and_nobody_else_the_data() {
     assert_eq!(count, 16);
 }
 
-/// Whether this server has the path, or one without the slashes at its end.
-fn is_ported(path: &str) -> bool {
-    let elsewhere = [
-        "/personal-skills/",
-        "/workflows/",
-        "/cron/fixture-id",
-        "/memory/fixture-id",
-        "/benchmark",
-        "/propose-improvement",
-    ];
-    let path = path.split('?').next().unwrap();
-    let path = path.trim_end_matches('/');
-    !elsewhere
-        .iter()
-        .any(|part| format!("{path}/").contains(part) || path.ends_with(part))
-        || path.ends_with("/workflows")
-}
-
 /// All methods of a path. Python names those of one route, although others may have the
 /// same path.
 fn all_methods(contract: &Object, case: &Json) -> Vec<String> {
@@ -385,11 +367,17 @@ fn all_methods(contract: &Object, case: &Json) -> Vec<String> {
         .flat_map(|methods| methods.as_array().unwrap())
         .map(|method| method.as_str().unwrap().to_owned())
         .collect();
-    methods.sort();
-    // The feature behind this path is missing here, so there is nothing to add to it.
-    if path.ends_with("/workflows") || path.ends_with("/cron") {
-        methods.retain(|method| method == "GET");
+    // Rust also accepts owner mutations for goals and memories.
+    if path.ends_with("/goal") {
+        methods.extend(["DELETE".into(), "POST".into()]);
     }
+    if path.ends_with("/memory") {
+        methods.push("POST".into());
+    }
+    if path.contains("/memory/") {
+        methods.push("DELETE".into());
+    }
+    methods.sort();
     methods
 }
 
@@ -399,7 +387,7 @@ fn a_path_leads_where_it_led() {
     let lab = Lab::new("routing");
     let auth = Auth::from_settings(Some("owner:fixture-token"), None).unwrap();
     let site = Site::new(lab.runtime(done()), auth);
-    let (mut count, mut elsewhere) = (0, 0);
+    let mut count = 0;
     for case in contract.list("cases") {
         let (path, status) = (case.text("path"), case.number("status"));
         let name = format!("{} {path}", case.text("name"));
@@ -412,16 +400,6 @@ fn a_path_leads_where_it_led() {
         }
         let reply = site.ask(request);
         count += 1;
-        // A path of a part that is not there is a path that is not there.
-        if !is_ported(path) && matches!(status, 307 | 405) {
-            assert_eq!(
-                (reply.status, reply.detail().as_str()),
-                (404, "Not Found"),
-                "{name}"
-            );
-            elsewhere += 1;
-            continue;
-        }
         assert_eq!(reply.status as usize, status, "{name}");
         // It leads to the same server, whatever that is called.
         let location = case.at("location").as_str();
@@ -441,7 +419,7 @@ fn a_path_leads_where_it_led() {
         let headers = case.map("security_headers");
         assert_eq!(is_protected(&reply), !headers.is_empty(), "{name}");
     }
-    assert_eq!((count, elsewhere), (168, 18));
+    assert_eq!(count, 168);
 }
 
 #[test]
@@ -546,11 +524,13 @@ fn health_tells_which_protections_are_at_work() {
             "null-registry" | "unregistered" | "registered-case-sensitive"
             // Protections cannot be exchanged for one session.
             | "live-overrides"
-            // Not ported.
-            | "workflows" | "full-settings-custom-manager" | "owner-resources" => {
+            => {
                 elsewhere += 1;
                 continue;
             }
+            "workflows"=>lab=lab.set("MINILOOP_EXPERIMENTAL_WORKFLOWS","1"),
+            "owner-resources"=>{let directory=lab.root.join("users");lab=lab.set("MINILOOP_USER_RESOURCES_ROOT",directory.to_str().unwrap());}
+            "full-settings-custom-manager"=>lab=lab.set("MINILOOP_FEATURES","all"),
             "registered" => {
                 let short = ("fixture_token".to_owned(), "short".to_owned());
                 lab.secrets = Secrets::from_environment([short]);
@@ -616,7 +596,7 @@ fn health_tells_which_protections_are_at_work() {
         assert_eq!(Json::Object(health), expected, "{name}");
         count += 1;
     }
-    assert_eq!((count, elsewhere), (7, 7));
+    assert_eq!((count, elsewhere), (10, 4));
 }
 
 /// A runtime on a machine where commands cannot be confined.

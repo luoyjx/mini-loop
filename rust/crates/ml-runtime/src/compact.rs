@@ -39,7 +39,7 @@ impl Turn<'_> {
     /// request may fit all the same, and if it does not, its own error says so.
     pub fn shorten(&mut self) -> Result<(), TurnError> {
         self.move_out_results();
-        let threshold = self.scope.session.shared.settings.token_threshold;
+        let threshold = self.scope.session.context_limit();
         let secrets = self.scope.session.shared.secrets.clone();
         if self.used() > threshold / 2 {
             let shorter = shrink::snip(
@@ -171,7 +171,7 @@ impl Turn<'_> {
                          nothing";
             return Err(NoSummary::Failed(error.to_owned()));
         }
-        let threshold = session.shared.settings.token_threshold;
+        let threshold = session.context_limit();
         let handoff = summary::replace(&messages, &secrets.mask(&text), &file, threshold, secrets);
         let usage = |key: &str| {
             reply

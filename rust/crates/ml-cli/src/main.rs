@@ -262,9 +262,36 @@ fn serve(settings: Settings, auth: Auth, signals: Signals) -> Result<ExitCode, S
             }
         });
     let end = end.map_err(|error| error.to_string())?;
-    server
-        .run(Arc::new(Api::new(runtime, auth, address)), &stop, GRACE)
-        .map_err(|error| format!("the server failed: {error}"))?;
+    let features = &runtime.settings().features;
+    let scheduler = if features.all || features.assistant {
+        let live = runtime.clone();
+        let stopping = stop.clone();
+        Some(
+            thread::Builder::new()
+                .name("scheduler".into())
+                .spawn(move || {
+                    while stopping.wait(Duration::from_secs(1)).is_ok() {
+                        live.tick(ml_protocol::clock::now() as u64);
+                    }
+                })
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+    let result = server.run(
+        Arc::new(Api::new(runtime.clone(), auth, address)),
+        &stop,
+        GRACE,
+    );
+    stop.cancel();
+    if let Some(worker) = scheduler {
+        let _ = worker.join();
+    }
+    if let Err(error) = result {
+        runtime.stop();
+        return Err(format!("the server failed: {error}"));
+    }
     // A panic in it was reported by the thread itself.
     let _ = end.join();
     Ok(ExitCode::SUCCESS)

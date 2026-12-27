@@ -125,7 +125,7 @@ fn working_directory_and_file_gate_use_the_same_root() {
 
 #[test]
 fn commands_never_inherit_service_tokens() {
-    // Exercise a minimal embedder that did not register either credential.
+    // Exercise a minimal embedder that did not register the credentials.
     // Isolate the parent environment without mutating this multithreaded process.
     if std::env::var_os("ML_EXEC_ISOLATED_TOKENS").is_none() {
         let result = Command::new(std::env::current_exe().unwrap())
@@ -133,6 +133,8 @@ fn commands_never_inherit_service_tokens() {
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("ML_EXEC_ISOLATED_TOKENS", "1")
+            .env("MINILOOP_MCP_SERVERS", "private-configuration")
+            .env("TYPESAFE_API_KEY", "decision-key")
             .env("MINILOOP_API_TOKEN", "example-only")
             .env("MINILOOP_API_TOKENS", "a:example-a,b:example-b")
             .output()
@@ -144,7 +146,7 @@ fn commands_never_inherit_service_tokens() {
     let test = Test::new(Duration::from_secs(5));
     let result = test
         .run(
-            "printf '%s' \"before${MINILOOP_API_TOKEN+found}${MINILOOP_API_TOKENS+found}after\"",
+            "printf '%s' \"before${MINILOOP_API_TOKEN+found}${MINILOOP_API_TOKENS+found}${TYPESAFE_API_KEY+found}${MINILOOP_MCP_SERVERS+found}after\"",
             &CancelToken::new(),
         )
         .unwrap();

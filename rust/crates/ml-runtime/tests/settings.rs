@@ -7,20 +7,6 @@ use ml_contracts::{Expect, fixture};
 use ml_protocol::{Json, Object, Style};
 use ml_runtime::{Settings, paths};
 
-/// Settings of features that only the other runtimes have, and the value with which such a
-/// feature is off. A setting that merely adjusts one of them has no value here.
-const ELSEWHERE: [(&str, &str); 9] = [
-    ("enable_features", "false"),
-    ("enable_workflows", "false"),
-    ("decision_mode", "\"off\""),
-    ("token_efficiency_mode", "\"off\""),
-    ("ast_outline_enabled", "false"),
-    ("memory_root", "null"),
-    ("user_resources_root", "null"),
-    ("repo_root", "null"),
-    ("skills_dir", "\"<builtin>\""),
-];
-
 fn read(environment: &Object) -> Result<Settings, String> {
     Settings::read(&|name| environment.str(name).map(str::to_owned))
 }
@@ -69,18 +55,18 @@ fn the_environment_means_the_same() {
                 "enable_features" => environment.str("MINILOOP_FEATURES") == Some("FALSE"),
                 _ => false,
             };
-            let wanted = ELSEWHERE
-                .iter()
-                .any(|(key, off)| !unasked(key) && settings.at(key).write(Style::PYTHON) != *off);
-            if wanted {
-                assert!(
-                    read.unwrap_err().contains("this runtime does not have"),
-                    "{name}"
-                );
-                refused += 1;
-                continue;
-            }
-            for (key, value) in read.unwrap().to_json() {
+            for (key, value) in read.unwrap_or_else(|e| panic!("{name}: {e}")).to_json() {
+                if unasked(&key) {
+                    assert_eq!(
+                        value,
+                        if key == "skills_dir" {
+                            Json::from("<builtin>")
+                        } else {
+                            Json::from(false)
+                        }
+                    );
+                    continue;
+                }
                 match settings.get(&key) {
                     Some(expected) => assert_eq!(value, *expected, "{name}: {key}"),
                     None => assert!(["state_db", "sandbox"].contains(&key.as_str()), "{key}"),
@@ -91,12 +77,6 @@ fn the_environment_means_the_same() {
         }
         let expected = case.text("error");
         match read {
-            Err(error) if error.contains("this runtime does not have") => {
-                let own = Settings::read(&|_| None).unwrap().to_json();
-                let setting = expected.split(' ').next().unwrap();
-                assert!(!own.contains_key(setting), "{name}: {error}");
-                refused += 1;
-            }
             Err(error) => {
                 assert_eq!(error, expected, "{name}");
                 same += 1;
@@ -108,7 +88,7 @@ fn the_environment_means_the_same() {
             }
         }
     }
-    assert_eq!((same, refused, ignored), (58, 31, 42));
+    assert_eq!((same, refused, ignored), (97, 1, 33));
 }
 
 #[test]
@@ -119,7 +99,7 @@ fn every_setting_of_python_is_known_or_left_out_on_purpose() {
     let missing: BTreeSet<&str> = recorded
         .iter()
         .map(|(key, _)| key)
-        .filter(|key| !own.contains_key(key) && !ELSEWHERE.iter().any(|(name, _)| name == key))
+        .filter(|key| !own.contains_key(key))
         .collect();
     let adjusts = |key: &str| {
         [
@@ -159,4 +139,22 @@ fn confinement_is_on_unless_somebody_turns_it_off() {
     for wrong in ["0", "false", "no", "OFF", "none"] {
         assert!(sandbox(Some(wrong)).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn extension_diagnostics_do_not_print_credentials_or_mcp_launch_arguments() {
+    let settings = Settings::read(&|name| match name {
+        "TYPESAFE_API_KEY" | "ANTHROPIC_API_KEY" | "MINILOOP_MCP_SERVERS" => {
+            Some("test-private-value".into())
+        }
+        _ => None,
+    })
+    .unwrap();
+    assert!(
+        !settings
+            .to_json()
+            .write(Style::COMPACT)
+            .contains("test-private-value")
+    );
+    assert!(!format!("{settings:?} {:?}", settings.features).contains("test-private-value"));
 }

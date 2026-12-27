@@ -156,6 +156,10 @@ impl Shell {
         // a custom secret registry or the environment contains non-UTF-8 data.
         child.env_remove("MINILOOP_API_TOKEN");
         child.env_remove("MINILOOP_API_TOKENS");
+        // The decision provider key and stdio server launch arguments belong to
+        // the host. A model-supplied variable reference cannot opt into them.
+        child.env_remove("TYPESAFE_API_KEY");
+        child.env_remove("MINILOOP_MCP_SERVERS");
 
         let finished = match process::run(child, self.timeout, self.capture_limit, cancel) {
             Ok(Some(finished)) => finished,

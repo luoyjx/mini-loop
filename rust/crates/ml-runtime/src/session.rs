@@ -126,6 +126,9 @@ pub(crate) struct Birth {
 
 /// One conversation. Turns run one after the other; different sessions run at the same time.
 pub struct Session {
+    pub(crate) jobs: crate::background::Jobs,
+    pub(crate) planner: crate::assistant::State,
+    pub(crate) features: Mutex<std::collections::HashMap<String, Object>>,
     pub(crate) id: SessionId,
     pub(crate) shared: Arc<Shared>,
     pub(crate) workspace: Workspace,
@@ -141,7 +144,7 @@ pub struct Session {
     created_at: f64,
     forked_from: Option<Object>,
     control: Mutex<Control>,
-    gate: Slots,
+    pub(crate) gate: Slots,
     agent: Mutex<Agent>,
     record: Mutex<Record>,
 }
@@ -165,6 +168,9 @@ impl Session {
             String::new()
         };
         Arc::new(Session {
+            features: Mutex::default(),
+            jobs: Default::default(),
+            planner: Default::default(),
             record: Mutex::new(Record::new(shared.store.clone(), &shared.instance)),
             shared: shared.clone(),
             model: birth.model.unwrap_or_else(|| shared.settings.model.clone()),
@@ -247,7 +253,11 @@ impl Session {
     }
 
     pub(crate) fn mode(&self) -> Mode {
-        self.control().mode
+        if self.planner.restricted() {
+            Mode::ReadOnly
+        } else {
+            self.control().mode
+        }
     }
 
     pub(crate) fn system(&self) -> Option<&str> {
@@ -295,6 +305,10 @@ impl Session {
         };
         for (key, value) in record.describe() {
             info.insert(key, value);
+        }
+        if self.planner.restricted() {
+            info.insert("plan_mode", true);
+            info.insert("permission_mode", "readonly");
         }
         info.insert("sink_error", Json::Null);
         info.insert("forked_from", self.forked_from.clone());
@@ -496,6 +510,13 @@ impl Session {
         cancel: &CancelToken,
     ) -> Result<String, TurnError> {
         let _place = ticket.wait(cancel).map_err(|_| TurnError::Cancelled)?;
+        for ext in &self.shared.harness.modules {
+            ext.before_turn(self, message).map_err(|reason| {
+                TurnError::Failed(self.shared.secrets.mask(&reason).into_inner())
+            })?;
+        }
+        let human = context.authority() == ml_protocol::run_context::Authority::ExplicitHuman
+            || (context.to_json().str("channel") == Some("http") && self.owner() != "anonymous");
         let run_index = self.begin(cancel, turn)?;
         let _busy = Busy(self);
         let mut agent = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
@@ -522,10 +543,22 @@ impl Session {
         let result = catch_unwind(AssertUnwindSafe(|| {
             agent.run(self, message, context, cancel)
         }));
-        self.finish(
+        let result = self.finish(
             &mut agent,
             result.unwrap_or_else(|panic| Err(panicked(&*panic))),
-        )
+        );
+        drop(agent);
+        for ext in &self.shared.harness.modules {
+            ext.after_turn(self, result.is_ok());
+            if human && let Ok(answer) = &result {
+                ext.completed(
+                    self,
+                    &self.shared.secrets.mask(message),
+                    &self.shared.secrets.mask(answer),
+                );
+            }
+        }
+        result
     }
 
     /// Makes this the running turn, if there may be one.

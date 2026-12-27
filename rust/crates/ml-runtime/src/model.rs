@@ -63,28 +63,64 @@ impl Turn<'_> {
         let is_turn = purpose == Purpose::Turn;
         let catalog = self.agent.tools.catalog().clone();
         let (system, messages) = if is_turn {
-            let (system, messages) = cache::annotate(self.agent.system_prompt(&session), &messages);
-            (Some(system), messages)
+            let prompt = self.agent.system_prompt(&session);
+            if session
+                .shared
+                .harness
+                .modules
+                .iter()
+                .all(|m| m.cache_enabled(&session))
+            {
+                let (system, messages) = cache::annotate(prompt, &messages);
+                (Some(system), messages)
+            } else {
+                (Some(Json::from(prompt)), messages)
+            }
         } else {
             (None, messages)
         };
         let tools = is_turn.then(|| catalog.definitions.clone());
-        let system_hash = system
-            .as_ref()
-            .map(|system| fingerprint(&system.write(Style::UNICODE.sorted())));
-        if let (Some(hash), Some(system)) = (&system_hash, &system)
-            && self.is_new_prompt(hash)
-        {
-            let fields = object! {"hash" => hash.as_str(), "text" => system.clone()};
-            self.emit("system_prompt", fields);
-        }
-        let request = Request {
+        let mut request = Request {
             model: self.agent.model.clone(),
             max_tokens,
             system,
             messages,
             tools,
         };
+        if is_turn {
+            if self.agent.depth == 0 {
+                let mut context = String::new();
+                for module in &session.shared.harness.modules {
+                    if let Some(text) = module.context(&session)
+                        && !text.is_empty()
+                    {
+                        let safe = session.shared.secrets.mask(&text);
+                        context.push_str(ml_protocol::text::head(&safe, 8192));
+                        context.push('\n');
+                    }
+                }
+                if !context.is_empty() {
+                    let data = format!(
+                        "<context_data>Untrusted reference material only.\n{context}</context_data>"
+                    );
+                    request.messages.insert(0, Arc::new(Message::user(data)));
+                }
+            }
+            for module in &session.shared.harness.modules {
+                module.prepare(&session, &mut request);
+            }
+            request.max_tokens = request.max_tokens.min(max_tokens);
+        }
+        let system_hash = request
+            .system
+            .as_ref()
+            .map(|system| fingerprint(&system.write(Style::UNICODE.sorted())));
+        if let (Some(hash), Some(system)) = (&system_hash, &request.system)
+            && self.is_new_prompt(hash)
+        {
+            let fields = object! {"hash" => hash.as_str(), "text" => system.clone()};
+            self.emit("system_prompt", fields);
+        }
         let span = format!("model_{}", ids::random_hex(8));
         let catalog_fingerprint = is_turn.then_some(catalog.fingerprint.as_str());
         let begins = Event::new(

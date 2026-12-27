@@ -71,6 +71,17 @@ fn answer(answer: Result<String, String>) -> Result<Outcome, Cancelled> {
 }
 
 fn bash(call: &Admitted, context: &ToolContext<'_>) -> Result<Outcome, Cancelled> {
+    if let Some(value) = call.input.get("run_in_background") {
+        match value.as_bool() {
+            Some(true) => return crate::background::launch(call, context),
+            None => {
+                return Ok(Outcome::Failed(
+                    "run_in_background must be a boolean".into(),
+                ));
+            }
+            Some(false) => {}
+        }
+    }
     context
         .workspace
         .bash(call, context.cancel)

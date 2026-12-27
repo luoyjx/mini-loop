@@ -1,7 +1,11 @@
 //! Sessions, turns, subagents and approvals: what holds the other crates together.
 
 pub mod approvals;
+pub mod benchmark;
 pub mod builtins;
+mod coordination;
+pub mod extensions;
+mod knowledge;
 pub mod paths;
 pub mod record;
 pub mod runtime;
@@ -9,8 +13,11 @@ pub mod session;
 pub mod settings;
 pub mod tool;
 pub mod transcript;
+mod workflows;
 
 mod agent;
+mod assistant;
+mod background;
 mod call;
 mod compact;
 mod guardian;

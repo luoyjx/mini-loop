@@ -73,6 +73,14 @@ impl Scope {
     /// How much this agent may do without asking. A subagent has nobody to ask, and never
     /// may more than its session.
     pub fn mode(&self) -> Mode {
+        if self.run.to_json().str("channel") == Some("assistant")
+            || self
+                .parent
+                .as_ref()
+                .is_some_and(|p| p.mode() == Mode::ReadOnly)
+        {
+            return Mode::ReadOnly;
+        }
         match (self.role, self.session.mode()) {
             (None, mode) => mode,
             (Some(SubagentRole::Explore), _) | (_, Mode::ReadOnly) => Mode::ReadOnly,
@@ -174,6 +182,9 @@ impl Job {
             .secrets
             .mask(&ended.output)
             .into_inner();
+        for module in &self.scope.session.shared.harness.modules {
+            module.after_tool(&self.scope.session, &self.call.name, &output);
+        }
         let mut fields = object! {
             "name" => &self.call.name,
             "output" => head(&output, SHOWN),
@@ -202,12 +213,29 @@ impl Job {
 
     fn dispatch(&self) -> Result<Ended, Cancelled> {
         let session = &self.scope.session;
+        if !session.is_accepting() {
+            return Err(Cancelled);
+        }
         let shared = &session.shared;
         let tool = self.scope.tools.find(&self.call.name).cloned();
+        for module in &shared.harness.modules {
+            if let Err(reason) = module.before_tool(session, &self.call) {
+                return Ok(Ended::new(
+                    format!("Error: {reason}"),
+                    stuck::Outcome::Denied,
+                ));
+            }
+        }
+        let selected = shared
+            .harness
+            .modules
+            .iter()
+            .find_map(|module| module.workspace(session));
+        let workspace = selected.as_deref().unwrap_or(&session.workspace);
         let situation = Situation {
             mode: self.scope.mode(),
             tool: tool.as_ref().map(|tool| tool.spec()),
-            inside_workspace: &|path| session.workspace.contains(path),
+            inside_workspace: &|path| workspace.contains(path),
         };
         // The gate comes last before the journal and the tool, and hands over the very call
         // that it judged.
@@ -216,6 +244,17 @@ impl Job {
             Verdict::Refused(text) => return Ok(Ended::new(text, stuck::Outcome::Denied)),
         };
         self.cancel.check()?;
+        if self.scope.mode() == Mode::ReadOnly
+            && situation.mode != Mode::ReadOnly
+            && situation
+                .tool
+                .is_none_or(|t| t.risk != Some(ml_policy::Risk::Read))
+        {
+            return Ok(Ended::new(
+                "Session became read-only during approval",
+                stuck::Outcome::Denied,
+            ));
+        }
         let lease = session.record().verify_lease(session);
         if let Err(error) = lease {
             session.fail(crate::TurnError::Lost(error));
@@ -234,7 +273,7 @@ impl Job {
             Err(error) => return Ok(Ended::failed(format!("Error: {error}"))),
         };
         let context = ToolContext {
-            workspace: &session.workspace,
+            workspace,
             run: &self.scope.run,
             cancel: &self.cancel,
             scope: &self.scope,
