@@ -4586,6 +4586,8 @@
         <path data-edge-from="rustHarness" data-edge-to="rustCoord" data-edge-key="9" data-edge-id="rust-rustCoord" data-composition-points="698,552;698,576;721,576;721,741;705,741;705,765" d="M 698 552 L 698 568 Q 698 576 706 576 L 713 576 Q 721 576 721 584 L 721 733 Q 721 741 713 741 L 713 741 Q 705 741 705 749 L 705 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustHarness" data-edge-to="rustFlows" data-edge-key="10" data-edge-id="rust-rustFlows" data-composition-points="712,552;712,658.5;1185,658.5;1185,765" d="M 712 552 L 712 650.5 Q 712 658.5 720 658.5 L 1177 658.5 Q 1185 658.5 1185 666.5 L 1185 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustHarness" data-edge-to="rustAssistant" data-edge-key="11" data-edge-id="rust-rustAssistant" data-composition-points="726,552;726,658.5;1665,658.5;1665,765" d="M 726 552 L 726 650.5 Q 726 658.5 734 658.5 L 1657 658.5 Q 1665 658.5 1665 666.5 L 1665 765" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustAssistant" data-edge-to="rustInitiative" data-edge-key="12" data-edge-id="rust-watches" data-composition-points="1820,806;1990,806" d="M 1820 806 L 1990 806" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustInitiative" data-edge-to="rustProvider" data-edge-key="13" data-edge-id="rust-review" data-composition-points="2145,765;2145,741;1844,741;1844,511;1820,511" d="M 2145 765 L 2145 749 Q 2145 741 2137 741 L 1852 741 Q 1844 741 1844 733 L 1844 519 Q 1844 511 1836 511 L 1820 511" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Components -->
         <g id="node-rustEntry" data-node-id="rustEntry" data-node-label="Rust entry" tabindex="0" role="button" aria-label="Focus Rust entry, CLI · HTTP · SSE · scheduler, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="CLI · HTTP · SSE · scheduler" data-node-context="Rust runtime · configured extensions · shared Linux helper">
@@ -4738,6 +4740,17 @@
         <text data-detail="context" x="1665" y="820" class="t-muted" font-size="9" text-anchor="middle">Reminders · reviewed drafts</text>
         </g>
 
+        <g id="node-rustInitiative" data-node-id="rustInitiative" data-node-label="Proactive watches" tabindex="0" role="button" aria-label="Focus Proactive watches, Evidence · tool-free review, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Evidence · tool-free review" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Proactive watches · Evidence · tool-free review · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="1990" y="765" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="1990" y="765" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1996 771) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="2145" y="804" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Proactive watches</text>
+        <text data-detail="context" x="2145" y="820" class="t-muted" font-size="9" text-anchor="middle">Evidence · tool-free review</text>
+        </g>
+
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="rustEntry" data-edge-to="rustRuntime" data-edge-label="owned session" data-edge-key="0" data-edge-id="rust-0-1">
           <rect x="433.8" y="186" width="72.4" height="14" rx="3" class="c-mask"/>
@@ -4767,6 +4780,8 @@
           <rect x="1403.2" y="491" width="43.6" height="14" rx="3" class="c-mask"/>
           <text x="1425" y="501" class="t-muted" font-size="8" text-anchor="middle">request</text>
         </g>
+
+
 
 
 
@@ -4991,6 +5006,7 @@
           <li>&bull; Optional SQLite v7 stores core records and lease-checked Rust extension namespaces. Live jobs, teammate runs, MCP connections and goal step budgets stay in one process.</li>
           <li>&bull; Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata.</li>
           <li>&bull; Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox.</li>
+          <li>&bull; Owner watches are off until subscribed. Committed task and workflow events, local draft age and owner evidence feed a bounded queue. Quiet hours and a rolling 24-hour budget gate private review. Only the owner can turn a card into a pending draft. SQLite preserves queued signals and fences interrupted reviews.</li>
         </ul>
       </div>
     </div>

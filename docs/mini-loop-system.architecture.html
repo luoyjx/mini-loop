@@ -4731,6 +4731,8 @@
         <path data-edge-from="rustHarness" data-edge-to="rustCoord" data-edge-key="127" data-edge-id="rust-rustCoord" data-composition-points="698,6932;698,6956;721,6956;721,7121;705,7121;705,7145" d="M 698 6932 L 698 6948 Q 698 6956 706 6956 L 713 6956 Q 721 6956 721 6964 L 721 7113 Q 721 7121 713 7121 L 713 7121 Q 705 7121 705 7129 L 705 7145" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustHarness" data-edge-to="rustFlows" data-edge-key="128" data-edge-id="rust-rustFlows" data-composition-points="712,6932;712,7038.5;1185,7038.5;1185,7145" d="M 712 6932 L 712 7030.5 Q 712 7038.5 720 7038.5 L 1177 7038.5 Q 1185 7038.5 1185 7046.5 L 1185 7145" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustHarness" data-edge-to="rustAssistant" data-edge-key="129" data-edge-id="rust-rustAssistant" data-composition-points="726,6932;726,7038.5;1665,7038.5;1665,7145" d="M 726 6932 L 726 7030.5 Q 726 7038.5 734 7038.5 L 1657 7038.5 Q 1665 7038.5 1665 7046.5 L 1665 7145" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustAssistant" data-edge-to="rustInitiative" data-edge-key="130" data-edge-id="rust-watches" data-composition-points="1820,7186;1990,7186" d="M 1820 7186 L 1990 7186" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="rustInitiative" data-edge-to="rustProvider" data-edge-key="131" data-edge-id="rust-review" data-composition-points="2145,7145;2145,7121;1844,7121;1844,6891;1820,6891" d="M 2145 7145 L 2145 7129 Q 2145 7121 2137 7121 L 1852 7121 Q 1844 7121 1844 7113 L 1844 6899 Q 1844 6891 1836 6891 L 1820 6891" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Components -->
         <g id="node-clients" data-node-id="clients" data-node-label="Callers" tabindex="0" role="button" aria-label="Focus Callers, Python / REST / SSE, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="Python / REST / SSE" data-node-context="Architecture component">
@@ -6005,6 +6007,17 @@
         <text data-detail="context" x="1665" y="7200" class="t-muted" font-size="9" text-anchor="middle">Reminders · reviewed drafts</text>
         </g>
 
+        <g id="node-rustInitiative" data-node-id="rustInitiative" data-node-label="Proactive watches" tabindex="0" role="button" aria-label="Focus Proactive watches, Evidence · tool-free review, Rust runtime · configured extensions · shared Linux helper" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Evidence · tool-free review" data-node-context="Rust runtime · configured extensions · shared Linux helper">
+          <title>Proactive watches · Evidence · tool-free review · Rust runtime · configured extensions · shared Linux helper</title>
+          <rect x="1990" y="7145" width="310" height="82" rx="6" class="c-mask"/>
+          <rect x="1990" y="7145" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1996 7151) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-detail-anchor x="2145" y="7184" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Proactive watches</text>
+        <text data-detail="context" x="2145" y="7200" class="t-muted" font-size="9" text-anchor="middle">Evidence · tool-free review</text>
+        </g>
+
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="clients" data-edge-to="entry" data-edge-label="request" data-edge-key="0" data-edge-id="request">
           <rect x="248.2" y="276" width="43.6" height="14" rx="3" class="c-mask"/>
@@ -6386,6 +6399,8 @@
 
 
 
+
+
         <!-- Legend -->
         <g data-legend-bridge>
           <text x="40" y="7341" class="t-primary" font-size="9" font-weight="600">Legend</text>
@@ -6612,6 +6627,7 @@
           <li>&bull; Optional SQLite v7 stores core records and lease-checked Rust extension namespaces. Live jobs, teammate runs, MCP connections and goal step budgets stay in one process.</li>
           <li>&bull; Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata.</li>
           <li>&bull; Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox.</li>
+          <li>&bull; Owner watches are off until subscribed. Committed task and workflow events, local draft age and owner evidence feed a bounded queue. Quiet hours and a rolling 24-hour budget gate private review. Only the owner can turn a card into a pending draft. SQLite preserves queued signals and fences interrupted reviews.</li>
         </ul>
       </div>
 

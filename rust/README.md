@@ -148,7 +148,7 @@ without launching MCP children. Runtime discovery adds their individual tools.
 | `MINILOOP_TOKEN_EFFICIENCY_MODE` | `off`, `shadow` for measurement or `enforce` for folding noisy tool observations on the outgoing copy. History retains the masked original. |
 | `MINILOOP_DECISIONS` | `off`, `llm` or `jev` for typed decisions. Jev requires `TYPESAFE_API_KEY` and contacts the external decision service. |
 | `MINILOOP_AST_OUTLINE_ENABLED=1` | Requires an absolute `MINILOOP_AST_OUTLINE_BINARY`. Optional `MINILOOP_AST_OUTLINE_SHA256` pins its digest. Timeout and output limit default to 10 seconds and 1,000,000 bytes. Supports 0.8.9 text and 1.9.x JSON. |
-| `MINILOOP_ASSISTANT=1` | Serve a local [assistant workspace](http://127.0.0.1:8000/assistant) with reminders and draft review. Includes goals and planning. |
+| `MINILOOP_ASSISTANT=1` | Serve a local [assistant workspace](http://127.0.0.1:8000/assistant) with reminders, draft review and opt-in [proactive watches](../docs/RUST_PROACTIVE_AGENT.md). Includes goals and planning. |
 
 For a loopback trial from `rust/`, first build the release executable.
 A scripted model keeps this run offline. Commands still use the default sandbox.
@@ -184,6 +184,10 @@ and approval rules. See [host injection](../EXTENDING.md#rust-host-extensions).
 | `POST goal`, `GET goal`, `DELETE goal` | `{"objective":"inspect the build","max_steps":3}` gives up to 20 read-only steps. Zero records a goal without scheduling it. |
 | `POST assistant` and `GET assistant` | `{"message":"Review today's changes","key":"daily","interval_seconds":86400}`. `due_at` is Unix time in seconds. Omit the interval for a single reminder. |
 | `POST assistant/drafts`, `POST assistant/{id}/approve` or `reject` | A message becomes visible in `GET assistant/outbox` only after approval. `DELETE assistant/{id}` removes an inactive item. No external delivery. |
+| `GET proactive`, `POST proactive/policy` | Read cards and activity. Set `{"paused":true}`, daily limit, cooldown or UTC quiet hours. Default 6 review batches per rolling 24 hours. |
+| `POST proactive/watches`, `POST` or `DELETE proactive/watches/{id}` | Subscribe with `{"topic":"external.demo","instruction":"Flag deadlines"}`. Optional `due_at`, `grace_seconds` and `min_bytes` check for missing success evidence. Toggle with `{"enabled":false}`. |
+| `POST proactive/signals` | Owner-reported `{"topic":"external.demo","event_id":"b1","text":"Release delayed"}`. Evidence watches require `bytes`. Built-in topics only accept local signals. |
+| `POST proactive/cards/{id}/dismiss`, `snooze` or `draft` | Snooze accepts `{"seconds":3600}`. Draft copies a suggestion into the pending inbox once. Approval remains a separate operation. |
 | `POST workflows` | `{"definition":{"name":"demo","return_from":"read","nodes":[{"id":"read","kind":"agent","prompt_template":"Read README.md"}]},"args":{}}`. Use an `action_id` for replay. |
 | `POST verify` or `POST improvements` | `{"objective":"Fix the failing check","acceptance_command":"make check","max_rounds":3}`. Treat the command as code. For proposals, place the service workspaces outside the trusted Git source tree. |
 | `GET workflows`, `GET verify`, `GET improvements` | Append `/{run_id}` for detail, or POST `/{run_id}/cancel`. `GET efficiency` reports observation statistics when enabled. |
@@ -191,8 +195,18 @@ and approval rules. See [host injection](../EXTENDING.md#rust-host-extensions).
 `serve` drives the scheduler. Embedders call `Runtime::tick`. Running shell
 processes, teammate turns, MCP connections, skill previews and goal step
 allowances last only for the process. Queued reminders resume from SQLite.
-An interrupted reminder requires review. The local assistant has no mail,
-chat connectors or distributed worker fleet. The CLI reads process variables
+An interrupted reminder requires review. With the assistant enabled, watches
+start empty. Local `task.ready` and `background.failed` need their producers
+enabled via `MINILOOP_FEATURES=all`. `workflow.failed` needs a configured
+workflow or verification source. `draft.waiting` counts drafts waiting 24 h.
+The private reviewer has no tools or conversation history. It can send the
+instruction and masked signal text to the configured provider. Use
+`MINILOOP_FAKE_LLM=1` for offline previews. Pausing holds new events and
+cancels the current review. Disabling a watch drops its pending events.
+Unfinished reviews keep their charge and are never retried automatically.
+
+The local assistant has no mail, chat connectors or distributed worker fleet.
+The CLI reads process variables
 at startup. It has no automatic `.env` loading or live settings reload.
 The main model transport uses the Anthropic API. `POST /benchmark` exercises
 the fixed scripted comparison in isolation and never calls that API.

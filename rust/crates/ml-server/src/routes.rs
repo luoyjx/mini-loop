@@ -880,7 +880,18 @@ fn methods(path: &[&str]) -> &'static [&'static str] {
         ["sessions", _, "memory", "search"] => &["DELETE", "GET", "POST"],
         ["sessions", _, "memory", _] => &["DELETE", "GET"],
         ["sessions", _, "goal"] => &["DELETE", "GET", "POST"],
-        ["sessions", _, "assistant", "drafts" | "reminders"]
+        ["sessions", _, "proactive"] => &["GET"],
+        ["sessions", _, "proactive", "watches", _] => &["DELETE", "POST"],
+        ["sessions", _, "proactive", "watches" | "signals" | "policy"]
+        | [
+            "sessions",
+            _,
+            "proactive",
+            "cards",
+            _,
+            "dismiss" | "snooze" | "draft",
+        ]
+        | ["sessions", _, "assistant", "drafts" | "reminders"]
         | ["sessions", _, "improvements", "propose"] => &["POST"],
         ["sessions", _, "improvements", _] => &["GET"],
         ["sessions", _, "cron" | "assistant", _] => &["DELETE"],

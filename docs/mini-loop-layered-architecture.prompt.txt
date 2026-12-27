@@ -1,10 +1,1 @@
-Edit the supplied mini-loop layered architecture poster. Keep its exact landscape ratio, clean dark navy background, cyan outlines, vertical flow, bold legible simplified Chinese and Latin typography. Redraw lettering crisply. Keep the title “mini-loop 分层架构” and subtitle “Python · Go · Rust”. Change orange date badge to “2026-12-27  Rust 扩展”.
-Keep the five cyan rows on the left with these short labels, and cyan downward links:
-"L1  入口"   "CLI"   "HTTP / SSE"   "Web UI"   "认证"
-"L2  会话"   "Session"   "权限"   "取消"   "租约"
-"L3  推理"   "Agent"   "上下文与计量"   "模型"   "工具审批"
-"L4  执行"   "文件"   "Shell"   "macOS Seatbelt"   "Linux ml-confine"
-"L5  状态"   "SQLite"   "转录"   "动作日志"   "扩展状态"
-Highlight only “扩展状态” of those boxes in amber.
-Replace right panel with an orange panel titled “Rust · ml-runtime”. Place a bright orange box “Harness” on top pointing to neat separate outlined rows “技能 · 记忆 · MCP”, “任务 · 后台 · Cron”, “团队 · Worktree”, “工作流 · 验证 · 提案”, “上下文优化 · 决策”, “本地助理 · 待审草稿”. Include short label “按配置启用”. Highlight the new extensions with amber, no new logos.
-Below keep full-width cyan strip “ml-confine   ·   Python / Go 可选   ·   Rust 默认要求隔离”. Keep the bottom row titled “独立可选服务” with boxes “Deep Agents Server”   “Temporal 实验”   “Task Server”   “Go 个人助理”. No other text.
+请编辑给定的 mini-loop 分层架构图，生成本次更新后的完整横版中文架构底图兼本轮改动高亮图。严格保持原图的深蓝黑底、白字、青绿线框、橙黄重点、五层及下方两排、右侧列的位置比例与所有现有技术名称。不要裁切。只改三处：1. 右上橙色日期章内容换成“2026-12-27  主动观察”。2. 右侧 Rust · ml-runtime 列保留“按配置启用”和所有现有模块，最后一个方框改为有醒目琥珀色边框和深金填充的两行白字“主动观察 · 只读研判”与“本地草稿 · 人工审阅”，允许适当缩小右侧上方垂直间距。3. L5 的“扩展状态”继续使用同样的金色高亮。保持其他文字完全准确，尤其是 L4 macOS Seatbelt、Linux ml-confine，底栏“ml-confine · Python / Go 可选 · Rust 默认要求隔离”和独立可选服务四个标签。文字清晰端正，留出安全边距，无多余注释。

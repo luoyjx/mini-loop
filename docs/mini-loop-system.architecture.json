@@ -1600,6 +1600,20 @@
         310,
         82
       ]
+    },
+    {
+      "id": "rustInitiative",
+      "type": "backend",
+      "label": "Proactive watches",
+      "sublabel": "Evidence · tool-free review",
+      "pos": [
+        1990,
+        7145
+      ],
+      "size": [
+        310,
+        82
+      ]
     }
   ],
   "boundaries": [
@@ -1752,7 +1766,8 @@
         "rustKnowledge",
         "rustCoord",
         "rustFlows",
-        "rustAssistant"
+        "rustAssistant",
+        "rustInitiative"
       ],
       "pad": 45
     }
@@ -3323,6 +3338,22 @@
       "variant": "dashed",
       "fromSide": "bottom",
       "toSide": "top"
+    },
+    {
+      "id": "rust-watches",
+      "from": "rustAssistant",
+      "to": "rustInitiative",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "rust-review",
+      "from": "rustInitiative",
+      "to": "rustProvider",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "right"
     }
   ],
   "cards": [
@@ -3334,7 +3365,8 @@
         "All three runtimes consider growth since the previous summary. The fixed prompt and tool definitions alone must not keep triggering summaries.",
         "Optional SQLite v7 stores core records and lease-checked Rust extension namespaces. Live jobs, teammate runs, MCP connections and goal step budgets stay in one process.",
         "Rust requires shell confinement by default. Python and Go can explicitly select a Linux ml-confine backend. A Git worktree needs a reciprocal registration before it can gain write access to shared metadata.",
-        "Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox."
+        "Harness installs load_skill by default. Optional modules cover memory, MCP, cron, tasks, background shell jobs, teams, Git worktrees, verified workflows, AST, decisions, token reduction and a local assistant. Draft approval publishes only to a local outbox.",
+        "Owner watches are off until subscribed. Committed task and workflow events, local draft age and owner evidence feed a bounded queue. Quiet hours and a rolling 24-hour budget gate private review. Only the owner can turn a card into a pending draft. SQLite preserves queued signals and fences interrupted reviews."
       ]
     },
     {

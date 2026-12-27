@@ -24,6 +24,7 @@ mod guardian;
 mod instructions;
 mod labels;
 mod model;
+pub(crate) mod proactive;
 mod subagent;
 
 pub use approvals::{Answer, Approvals};

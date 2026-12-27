@@ -116,7 +116,35 @@ fn progress(session: &Session, id: &str, updates: Object) -> Result<()> {
     })
 }
 
-fn finish(session: &Session, id: &str, cancel: &CancelToken, result: Result<Object>) {
+fn run_label(kind: &str) -> &'static str {
+    match kind {
+        "verify" => "Verification",
+        "improvements" => "Improvement",
+        _ => "Workflow",
+    }
+}
+
+// An acceptance check can finish normally without proving the objective.
+// This is useful to surface without changing the run status or exposing
+// model output, command results, the objective, or internal error details.
+fn failure_notice(label: &str, id: &str, state: &str, fields: &Object) -> Option<String> {
+    let reason = match state {
+        "FAILED" => "failed",
+        "COMPLETED" if fields.get("verified").and_then(Json::as_bool) == Some(false) => {
+            "finished without verification"
+        }
+        _ => return None,
+    };
+    Some(format!("{label} run {id} {reason}."))
+}
+
+fn finish(
+    session: &Session,
+    label: &str,
+    id: &str,
+    cancel: &CancelToken,
+    result: Result<Object>,
+) -> Option<String> {
     let (state, mut fields) = match result {
         _ if cancel.is_cancelled() => ("CANCELLED", object! {}),
         Ok(data) => ("COMPLETED", data),
@@ -125,6 +153,7 @@ fn finish(session: &Session, id: &str, cancel: &CancelToken, result: Result<Obje
             object! {"error"=>ml_protocol::text::head(&e,2048)},
         ),
     };
+    let notice = failure_notice(label, id, state, &fields);
     fields.insert("status", state);
     fields.insert("finished_at", clock::now());
     if progress(session, id, fields).is_ok() {
@@ -132,7 +161,9 @@ fn finish(session: &Session, id: &str, cancel: &CancelToken, result: Result<Obje
             None,
             Event::new("workflow_finished", object! {"run_id"=>id,"status"=>state}),
         );
+        return notice;
     }
+    None
 }
 
 enum Work {
@@ -338,6 +369,7 @@ impl Workflows {
             },
         );
         drop(active);
+        let label = run_label(kind);
         session.emit(
             None,
             Event::new("workflow_started", object! {"run_id"=>&id,"kind"=>kind}),
@@ -384,13 +416,16 @@ impl Workflows {
                         outcome
                     }))
                     .unwrap_or_else(|_| Err("workflow worker panicked".into()));
-                    finish(&session, &id, &cancel, result);
+                    let notice = finish(&session, label, &id, &cancel, result);
                     active
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .jobs
                         .remove(&id);
                     drop(reservation);
+                    if let Some(text) = notice {
+                        crate::proactive::observe(&session, "workflow.failed", &id, &text);
+                    }
                     drop(terminated);
                 })
         };
@@ -400,7 +435,9 @@ impl Workflows {
                 .unwrap_or_else(PoisonError::into_inner)
                 .jobs
                 .remove(&id);
-            finish(session, &id, &cancel, Err(e.to_string()));
+            if let Some(text) = finish(session, label, &id, &cancel, Err(e.to_string())) {
+                crate::proactive::observe(session, "workflow.failed", &id, &text);
+            }
             return Err("cannot start worker".into());
         }
         let mut result = new;
@@ -485,18 +522,28 @@ impl Extension for Workflows {
         if session.feature(RUNS).is_ok_and(|data| !data.is_empty())
             && session.record().verify_lease(session).is_ok()
         {
-            let _ = session.update_feature(RUNS, |data| {
+            let interrupted = session.update_feature(RUNS, |data| {
                 let keys: Vec<_> = data.iter().map(|(k, _)| k.to_owned()).collect();
+                let mut notices = Vec::new();
                 for key in keys {
                     if let Some(Json::Object(row)) = data.get_mut(&key)
                         && row.str("status") == Some("RUNNING")
                     {
                         row.insert("status", "FAILED");
                         row.insert("error", "interrupted before completion");
+                        let label = run_label(row.str("kind").unwrap_or_default());
+                        if let Some(text) = failure_notice(label, &key, "FAILED", row) {
+                            notices.push((key, text));
+                        }
                     }
                 }
-                Ok(())
+                Ok(notices)
             });
+            if let Ok(events) = interrupted
+                && !events.is_empty()
+            {
+                crate::proactive::observe_batch(session, "workflow.failed", &events);
+            }
         }
     }
 
@@ -692,5 +739,35 @@ impl Tool for ServiceTool {
             Ok(v) => Outcome::Done(context.secrets().mask_object(&v).write(Style::COMPACT)),
             Err(e) => Outcome::Failed(context.secrets().mask(&e).into_inner()),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failures_and_unverified_outcomes_share_no_output() {
+        let fields = object! {"verified"=>false,"error"=>"private error","summary"=>"private command output"};
+        assert_eq!(
+            failure_notice("Workflow", "w", "FAILED", &fields).as_deref(),
+            Some("Workflow run w failed.")
+        );
+        for label in ["Improvement", "Verification"] {
+            assert_eq!(
+                failure_notice(label, "v", "COMPLETED", &fields),
+                Some(format!("{label} run v finished without verification."))
+            );
+        }
+        assert!(failure_notice("Workflow", "w", "CANCELLED", &fields).is_none());
+        assert!(failure_notice("Workflow", "w", "COMPLETED", &object! {}).is_none());
+        assert!(
+            failure_notice(
+                "Verification",
+                "v",
+                "COMPLETED",
+                &object! {"verified"=>true}
+            )
+            .is_none()
+        );
     }
 }

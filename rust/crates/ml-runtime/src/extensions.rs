@@ -167,6 +167,10 @@ impl Harness {
             self.modules
                 .push(Arc::new(crate::assistant::Planner::new(opts.assistant)));
         }
+        if opts.assistant {
+            self.modules
+                .push(Arc::new(crate::proactive::Proactive::new()));
+        }
         if opts.workflows
             || opts.verify
             || opts.improve

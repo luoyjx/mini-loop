@@ -55,6 +55,23 @@ impl Job {
     }
 }
 
+// Never copy commands, stdout, stderr or launch errors into a suggestion.
+fn failure_notice(id: &str, data: &Object) -> Option<String> {
+    if data.str("status") != Some("failed") {
+        return None;
+    }
+    let reason = if data.get("timed_out").and_then(Json::as_bool) == Some(true) {
+        "timed out".to_owned()
+    } else if data.get("overflowed").and_then(Json::as_bool) == Some(true) {
+        "exceeded its output limit".to_owned()
+    } else if let Some(code) = data.get("exit_code").and_then(Json::as_i64) {
+        format!("exited with code {code}")
+    } else {
+        "failed".to_owned()
+    };
+    Some(format!("Background job {id} {reason}."))
+}
+
 pub(crate) fn launch(call: &Admitted, ctx: &ToolContext<'_>) -> Result<Outcome, Cancelled> {
     let session = &ctx.scope.session;
     if !session.shared.settings.features.all || ctx.scope.role.is_some() {
@@ -117,8 +134,11 @@ pub(crate) fn launch(call: &Admitted, ctx: &ToolContext<'_>) -> Result<Outcome, 
             job.result = Some(session.shared.secrets.mask_object(&data).into_inner());
         }
         if session.is_accepting() {
-            let fields = object! {"id"=>key,"status"=>status};
+            let fields = object! {"id"=>&key,"status"=>status};
             session.emit(None, Event::new("background_done", fields));
+            if let Some(text) = failure_notice(&key, &data) {
+                crate::proactive::observe(&session, "background.failed", &key, &text);
+            }
         }
     };
     let worker = thread::Builder::new().name("background".into()).spawn(work);
@@ -215,6 +235,28 @@ impl Extension for Background {
             .collect();
         for thread in handles {
             let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn notices_only_include_failure_metadata() {
+        let mut data = object! {"status"=>"failed","exit_code"=>7,"output"=>"private response","error"=>"private detail"};
+        assert_eq!(
+            failure_notice("j", &data).as_deref(),
+            Some("Background job j exited with code 7.")
+        );
+        data.insert("timed_out", true);
+        assert_eq!(
+            failure_notice("j", &data).as_deref(),
+            Some("Background job j timed out.")
+        );
+        for status in ["completed", "cancelled"] {
+            data.insert("status", status);
+            assert!(failure_notice("j", &data).is_none());
         }
     }
 }

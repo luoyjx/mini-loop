@@ -154,7 +154,7 @@ fn create(session: &Session, input: &Object) -> Result<String, String> {
     }
     let blocked: Json = dependencies.iter().copied().collect();
     let task = object! {"id"=>&id,"subject"=>&subject,"description"=>description,"status"=>"pending","owner"=>Json::Null,"blockedBy"=>blocked,"worktree"=>tree};
-    let missing = session.update_feature("tasks", |board| {
+    let (missing, runnable) = session.update_feature("tasks", |board| {
         if board.contains_key(&id) {
             return Err("task id collision".into());
         }
@@ -162,8 +162,9 @@ fn create(session: &Session, input: &Object) -> Result<String, String> {
             .into_iter()
             .filter(|dep| !board.contains_key(dep))
             .collect::<Vec<_>>();
+        let runnable = ready(board, &task)?;
         board.insert(&id, task);
-        Ok(missing)
+        Ok((missing, runnable))
     })?;
     for dep in missing {
         session
@@ -171,7 +172,25 @@ fn create(session: &Session, input: &Object) -> Result<String, String> {
             .problems
             .report(format!("{id}: blocked by missing task {dep}"));
     }
+    if runnable && session.shared.settings.features.assistant {
+        crate::proactive::observe(session, "task.ready", &id, &ready_text(&id, &subject));
+    }
     Ok(format!("Created {id}: {subject}"))
+}
+
+// The board has one pending -> in_progress -> completed path. A task can
+// become claimable only once, so its ID also identifies the transition.
+fn ready_text(id: &str, subject: &str) -> String {
+    let title = head(subject, 96)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title = title.replace(char::is_control, "");
+    if title.is_empty() {
+        format!("Task {id} is ready to claim.")
+    } else {
+        format!("Task {id} is ready to claim. {title}")
+    }
 }
 
 fn ready(board: &Object, row: &Object) -> Result<bool, String> {
@@ -204,7 +223,7 @@ pub(super) fn claim(session: &Session, id: &str, owner: &str) -> Result<Object, 
 }
 
 fn complete(session: &Session, id: &str, owner: &str) -> Result<String, String> {
-    session.update_feature("tasks", |board| {
+    let (message, runnable) = session.update_feature("tasks", |board| {
         let mut row = get(board, id)?.clone();
         let status = required(&row, "status")?;
         if status != "in_progress" {
@@ -219,6 +238,7 @@ fn complete(session: &Session, id: &str, owner: &str) -> Result<String, String> 
         row.insert("status", "completed");
         board.insert(id, row);
         let mut open = Vec::new();
+        let mut runnable = Vec::new();
         for (next, value) in board.iter() {
             let item = value.as_object().ok_or("invalid task record")?;
             if item.str("status") == Some("pending")
@@ -226,14 +246,22 @@ fn complete(session: &Session, id: &str, owner: &str) -> Result<String, String> 
                 && ready(board, item)?
             {
                 open.push(next);
+                if session.shared.settings.features.assistant && item.str("owner").is_none() {
+                    let text = ready_text(next, item.str("subject").unwrap_or_default());
+                    runnable.push((next.to_owned(), text));
+                }
             }
         }
         let mut message = format!("Completed {id}.");
         if !open.is_empty() {
             message.push_str(&format!(" Now runnable: {}", open.join(", ")));
         }
-        Ok(message)
-    })
+        Ok((message, runnable))
+    })?;
+    if !runnable.is_empty() {
+        crate::proactive::observe_batch(session, "task.ready", &runnable);
+    }
+    Ok(message)
 }
 
 pub(super) fn bind(session: &Session, id: &str, tree: &str) -> Result<(), String> {
@@ -277,5 +305,28 @@ pub(super) fn run(
         }
         "complete_task" => complete(session, required(input, "task_id")?, owner),
         _ => Err("unknown task operation".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn readiness_requires_every_dependency_and_notices_are_bounded() {
+        let mut board = object! {"done"=>object!{"status"=>"completed"}};
+        let pending = object! {"blockedBy"=>["done","missing"].into_iter().collect::<Json>()};
+        assert!(!ready(&board, &pending).unwrap());
+        board.insert("missing", object! {"status"=>"in_progress"});
+        assert!(!ready(&board, &pending).unwrap());
+        board.insert("missing", object! {"status"=>"completed"});
+        assert!(ready(&board, &pending).unwrap());
+        assert!(ready(&board, &object! {}).unwrap());
+        let text = ready_text(
+            "t",
+            &format!(" one\n two\u{0}   {}private tail", "界".repeat(96)),
+        );
+        assert!(text.starts_with("Task t is ready to claim. one two "));
+        assert!(!text.contains("private tail"));
+        assert!(len(&text) <= len("Task t is ready to claim. ") + 96);
     }
 }

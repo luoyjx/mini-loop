@@ -127,6 +127,7 @@ pub(crate) struct Birth {
 /// One conversation. Turns run one after the other; different sessions run at the same time.
 pub struct Session {
     pub(crate) jobs: crate::background::Jobs,
+    pub(crate) observations: crate::proactive::Jobs,
     pub(crate) planner: crate::assistant::State,
     pub(crate) features: Mutex<std::collections::HashMap<String, Object>>,
     pub(crate) id: SessionId,
@@ -170,6 +171,7 @@ impl Session {
         Arc::new(Session {
             features: Mutex::default(),
             jobs: Default::default(),
+            observations: Default::default(),
             planner: Default::default(),
             record: Mutex::new(Record::new(shared.store.clone(), &shared.instance)),
             shared: shared.clone(),

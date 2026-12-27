@@ -274,7 +274,15 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-27**, baseline `910570a`. The [Rust runtime](rust/README.md#extensions)
+Architecture review **2026-12-27**, baseline `a4370a5`. The Rust assistant now
+supports owner-defined [proactive watches](docs/RUST_PROACTIVE_AGENT.md).
+The session scheduler coalesces evidence, reserves a rolling budget and
+runs a tool-free review. Suggestions stay local and require a person to
+turn them into drafts. See the [checks](docs/audits/rust-proactive-2026-12-27.md),
+[highlighted diagram](docs/audits/rust-proactive-2026-12-27.png) and
+[interactive Rust map](docs/architecture/rust-core.html).
+
+Previous review **2026-12-27**, baseline `910570a`. The [Rust runtime](rust/README.md#extensions)
 now installs a trusted harness. The default catalogue includes `load_skill`.
 Deployment settings select memory, MCP processes, scheduling, teamwork,
 workflows, verification, decision tools, request reduction and a local assistant.
@@ -1762,9 +1770,14 @@ flowchart LR
         RustCoord["Coordination<br/>tasks · background · UTC cron · teammates · Git worktrees"]
         RustFlows["Workflows and request policies<br/>DAG · verification · proposals · AST · decisions · efficiency"]
         RustAssistant["Goals and planning · optional local assistant<br/>read-only scheduled turns · reviewed local outbox"]
+        RustInitiative["Opt-in watches · events and missing evidence<br/>rolling budget · tool-free review · suggestion cards"]
         RustEntry --> RustRuntime
         RustRuntime --> RustHarness
         RustHarness -. configured modules .-> RustKnowledge & RustCoord & RustFlows & RustAssistant
+        RustAssistant -. owner subscriptions .-> RustInitiative
+        RustCoord & RustFlows -. subscribed events .-> RustInitiative
+        RustInitiative -. isolated request .-> RustProvider
+        RustInitiative -. owner creates draft .-> RustAssistant
         RustRuntime --> RustContext --> RustProvider
         RustRuntime --> RustPolicy -->|admitted call| RustExec
         RustRuntime -. optional durable state .-> RustStore
@@ -1992,7 +2005,15 @@ are trusted operator programs outside the shell sandbox. Background
 processes, MCP connections, teammate execution and goal budgets end with
 the process. Cron definitions need rearming after recovery. The optional
 Rust assistant resumes queued reminders as read-only turns. Reviewed
-drafts stay in its local outbox. The Go assistant and the services below
+drafts stay in its local outbox. With `MINILOOP_ASSISTANT=1`, an owner
+can explicitly subscribe to events and check for missing evidence at a
+deadline. No watches exist initially. A private model call sees only the
+watch instruction and a bounded batch. It can suggest a card or stay silent.
+The host enforces quiet hours, cooldown and rolling reservations. The
+watch queue, decisions and drafts share one masked transaction. SQLite
+restores pending observations and marks unfinished reviews interrupted.
+Local producer callbacks run after their own commits and are best effort.
+The Go assistant and the services below
 are independent deployments.
 
 **Shell boundary.** Rust requires confinement by default and refuses to

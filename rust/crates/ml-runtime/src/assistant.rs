@@ -37,7 +37,7 @@ impl Planner {
 }
 
 const PLAN: &str = "planner";
-const INBOX: &str = "assistant";
+pub(crate) const INBOX: &str = "assistant";
 
 fn lock(session: &Session) -> std::sync::MutexGuard<'_, Scheduler> {
     session
@@ -131,6 +131,10 @@ fn run(s: &Arc<Session>, name: &str, input: &Object) -> Result<Object, String> {
     }
 }
 fn enqueue(s: &Session, input: &Object, draft: bool) -> Result<Object, String> {
+    s.update_feature(INBOX, |inbox| append(inbox, input, draft))
+}
+
+pub(crate) fn append(inbox: &mut Object, input: &Object, draft: bool) -> Result<Object, String> {
     let message = required(input, "message")?;
     let now = clock::now() as u64;
     let due = number(input, "due_at", now)?;
@@ -147,23 +151,30 @@ fn enqueue(s: &Session, input: &Object, draft: bool) -> Result<Object, String> {
         return Err("key too long".into());
     }
     let kind = if draft { "draft" } else { "reminder" };
-    s.update_feature(INBOX,|inbox|{
-        if let Some(key)=key {
-            for (_,item) in inbox.iter(){
-                if let Some(row)=item.as_object() && row.str("key")==Some(key) && row.str("kind")==Some(kind){
-                    if row.str("message")!=Some(message) || (input.contains_key("due_at") && number(row,"due_at",0)?!=due)
-                        || number(row,"interval_seconds",0)?!=interval{return Err("key already used for another request".into());}
-                    return Ok(row.clone());
+    if let Some(key) = key {
+        for (_, item) in inbox.iter() {
+            if let Some(row) = item.as_object()
+                && row.str("key") == Some(key)
+                && row.str("kind") == Some(kind)
+            {
+                if row.str("message") != Some(message)
+                    || (input.contains_key("due_at") && number(row, "due_at", 0)? != due)
+                    || number(row, "interval_seconds", 0)? != interval
+                {
+                    return Err("key already used for another request".into());
                 }
+                return Ok(row.clone());
             }
         }
-        if inbox.len()>=128{return Err("inbox full, delete a finished item first".into());}
-        let id=ids::random_hex(16);
-        let record=object!{"id"=>id.as_str(),"kind"=>kind,"key"=>key,"message"=>message,"due_at"=>due,
-            "interval_seconds"=>interval,"created_at"=>now,"status"=>if draft{"pending_review"}else{"queued"}};
-        inbox.insert(id,record.clone());
-        Ok(record)
-    })
+    }
+    if inbox.len() >= 128 + usize::from(inbox.contains_key(crate::proactive::KEY)) {
+        return Err("inbox full, delete a finished item first".into());
+    }
+    let id = ids::random_hex(16);
+    let record = object! {"id"=>id.as_str(),"kind"=>kind,"key"=>key,"message"=>message,"due_at"=>due,
+    "interval_seconds"=>interval,"created_at"=>now,"status"=>if draft{"pending_review"}else{"queued"}};
+    inbox.insert(id, record.clone());
+    Ok(record)
 }
 fn change<T>(
     s: &Session,
@@ -171,6 +182,9 @@ fn change<T>(
     edit: impl FnOnce(&mut Object) -> Result<T, String>,
 ) -> Result<T, String> {
     s.update_feature(INBOX, |items| {
+        if id == crate::proactive::KEY {
+            return Err("unknown item".into());
+        }
         let Some(Json::Object(item)) = items.get_mut(id) else {
             return Err("unknown item".into());
         };
@@ -192,8 +206,12 @@ fn list(s: &Session, approved: bool) -> Result<Object, String> {
     let inbox = s.feature(INBOX)?;
     let rows = inbox
         .iter()
-        .filter(|(_, v)| {
-            !approved || v.as_object().and_then(|r| r.str("status")) == Some("approved")
+        .filter(|(id, v)| {
+            v.as_object().is_some_and(|row| {
+                row.str("id") == Some(*id)
+                    && matches!(row.str("kind"), Some("reminder" | "draft"))
+                    && (!approved || row.str("status") == Some("approved"))
+            })
         })
         .map(|(_, v)| v.clone())
         .collect::<Json>();
@@ -201,6 +219,9 @@ fn list(s: &Session, approved: bool) -> Result<Object, String> {
 }
 fn remove(s: &Session, id: &str) -> Result<Object, String> {
     s.update_feature(INBOX, |v| {
+        if id == crate::proactive::KEY {
+            return Err("unknown item".into());
+        }
         let row = v.get(id).and_then(Json::as_object).ok_or("unknown item")?;
         if row.str("status") == Some("running") {
             return Err("cancel the running turn first".into());

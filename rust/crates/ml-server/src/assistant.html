@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!-- Refresh both SHA-256 hashes after changing inline code. Hash the text
      between the tags, including the surrounding newlines (UTF-8, LF). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-T4yPSlPVrVSLaOwsIxh24LCCKvR3v7IwMJXNlXhG1f0='; script-src 'sha256-Xx3ydBTOMJlPDMfJeRQwlZSbsxaMHor+Hz9p02uSJXw='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-BwuMvtN4w/cGQXhqn01XtyLnIf9Iw2kd68F+MP5Psfs='; script-src 'sha256-CBIelevmqIpnqDMZw//fSmxqFAregKY375ttvDdHWpw='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
 <title>本地助理 · mini-loop</title>
@@ -169,6 +169,96 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
   .list-head p {min-width:116px}
   .art .picture {width:196px;bottom:-10px}
 }
+/* Session navigation and proactive observations */
+.switcher {display:inline-flex;padding:4px;border-radius:13px;background:#e6ebe6;gap:3px}
+.switcher button {border:0;background:none;color:var(--quiet);min-height:37px;padding:8px 17px}
+.switcher button[aria-pressed=true] {background:white;color:var(--pine);box-shadow:0 1px 4px #1638271c}
+.switcher .count {background:#fde5b6;color:#754100}
+#observer {margin-top:20px}
+.observer-head {padding:23px 25px;border-radius:18px;background:#164c40;color:white}
+.observer-head h2 {font-size:20px}
+.observer-head p {margin-top:7px;color:#d1e9d8;font-size:14px}
+.observer-head .tools {gap:8px}
+.observer-head button {background:#ecffef;color:#164c40;border-color:transparent}
+.observer-head button:hover {background:#cfedd7}
+.observer-head .outline {background:transparent;border-color:#83af9f;color:white}
+.observer-head .outline:hover {background:#286455}
+.observer-head .metrics {margin-top:18px;padding-top:15px;border-top:1px solid #ffffff30;font-size:13px;gap:10px 26px}
+.metrics span {color:#d5ebe1}
+.metrics b {font-weight:600;color:white;margin-left:5px}
+.observer-grid {margin-top:20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,34%);align-items:start;gap:20px}
+.observer-grid>div {min-width:0}
+.obs-title {padding:20px 22px}
+.obs-title h2 {font-size:17px}
+.obs-title .count {font-size:14px}
+.observe-empty {padding:28px 20px 45px;text-align:center}
+.observe-empty svg {margin:0 auto 15px}
+.observe-empty h3 {font-size:17px;font-weight:600;color:var(--ink);margin-top:0}
+.observe-empty p {max-width:410px;margin-inline:auto}
+.observe-empty button {margin-top:18px}
+.cards article,.watch {padding:20px 22px;border-top:1px solid #e8eee9}
+.cards .message {font-size:16px;font-weight:550;margin:14px 0 11px}
+.cards .reason {padding:11px 14px;background:#f0f6f2;border-left:3px solid #8bb9a3;border-radius:0 8px 8px 0;font-size:14px;color:#355346;white-space:pre-wrap;unicode-bidi:plaintext}
+.reason strong {display:block;color:var(--pine);margin-bottom:3px;font-size:13px}
+.cards details .message {font-weight:400}
+.cards .actions {justify-content:flex-end;gap:7px;margin-top:16px}
+.cards .actions button {min-height:38px}
+.cards .badge,.watch strong,.ledger-topic {overflow-wrap:anywhere;min-width:0}
+.cards .row,.watch .row {gap:8px}
+.fold {padding:0;margin:0;background:none;border-radius:0;border-top:1px solid #e8eee9}
+.fold>summary {padding:16px 22px;font-weight:550}
+#activity {margin-top:18px}
+#activity>summary {padding:18px 22px;font-weight:550;font-size:15px}
+#activity .log-scroll {max-height:350px;overflow:auto}
+.log-line {padding:12px 22px;border-top:1px solid #edf1ed;display:grid;grid-template-columns:minmax(140px,auto) minmax(110px,1fr) minmax(72px,1fr);gap:10px;font-size:13px}
+.log-line .ledger-topic {color:var(--quiet)}
+.watch .message {font-size:14px;color:#42584e;margin:8px 0;max-height:16em;overflow:auto}
+.watch .watch-actions {margin-top:10px;justify-content:space-between}
+.watch .ghost {padding-inline:0}
+.expectation {background:#f5f8f6;border-radius:9px;padding:11px 12px}
+.expectation p {margin-top:5px}
+.watch .switch {background:#c9d3cc;border:0;border-radius:20px;min-height:23px;min-width:40px;padding:3px;justify-content:flex-start}
+.switch::before {display:block;width:17px;height:17px;content:"";border-radius:50%;background:white;box-shadow:0 1px 3px #152e2759}
+.switch[aria-checked=true] {justify-content:flex-end;background:var(--pine)}
+.watch .row strong {flex:1}
+.watch-count {margin:0 22px 18px}
+.watch .topic {display:block;font-size:12px;margin-top:3px;overflow-wrap:anywhere;color:var(--quiet)}
+.watch-foot {border-top:1px solid #edf1ed;padding:15px 22px}
+.watch-foot button {margin-top:10px}
+.split {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.check {display:flex;align-items:center;gap:9px;cursor:pointer}
+.check input {width:18px;height:18px;accent-color:var(--pine)}
+#signal-topic {overflow-wrap:anywhere}
+@media (max-width:880px) {
+  .observer-grid {grid-template-columns:minmax(0,1fr) minmax(250px,35%);gap:14px}
+  .cards article,.watch,.obs-title,.watch-foot,.log-line {padding:16px}
+  .log-line {grid-template-columns:1fr 1fr;gap:3px 9px}
+  .ledger-topic {grid-column:1/-1}
+}
+@media (max-width:710px) {
+  .switcher {display:flex;width:100%}
+  .switcher button {flex:1;padding-inline:6px}
+  .observer-grid {grid-template-columns:minmax(0,1fr)}
+  .observer-head {padding:19px 17px}
+  .observer-head .metrics {display:grid;grid-template-columns:1fr 1fr;gap:6px 9px}
+  .metrics span:last-child {grid-column:1/-1}
+  .metrics b {white-space:nowrap}
+  #watch-dialog label {margin-top:13px}
+  #watch-dialog textarea {min-height:82px;height:82px}
+  #watch-dialog .actions {margin-top:14px}
+  #watch-dialog .muted {margin-top:4px}
+  .observer-head .tools {width:100%}
+  .observer-head button {flex:1}
+  .cards .actions button {padding-inline:10px}
+  .split {gap:10px}
+  .split label {font-size:13px}
+  #activity {margin-top:14px}
+}
+
+@media (max-width:365px) {
+  .observer-head .metrics {grid-template-columns:1fr}
+  .cards .actions button {padding-inline:7px;font-size:12px}
+}
 </style>
 </head>
 <body>
@@ -209,7 +299,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
       </div>
       <form id="login" class="login" autocomplete="off">
         <h1>连接本地助理</h1>
-        <p>安排提醒，审阅草稿，跟进会话计划。</p>
+        <p>观察重要事件，安排提醒，审阅草稿。</p>
         <label for="token">访问令牌 <span class="muted">未启用认证可留空</span></label>
         <input id="token" type="password" placeholder="Bearer 令牌" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8192">
         <p class="note failure" id="login-error" role="alert"></p>
@@ -236,40 +326,202 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
     <p id="notice" class="note" role="status"></p>
     <div id="new-session" class="panel" hidden>
       <h2>还没有会话</h2>
-      <p class="muted">新建一个会话，集中管理它的提醒、草稿和计划。</p>
+      <p class="muted">新建一个会话，集中管理它的提醒、草稿和主动观察。</p>
       <button class="primary" id="start">创建第一个会话</button>
     </div>
-    <div class="content" id="dashboard" hidden>
-      <section class="panel" aria-label="助理事项">
-        <nav class="tabs" aria-label="事项类型">
-          <button aria-pressed="true" data-view="reminders">提醒 <span class="count" id="nr">0</span></button>
-          <button aria-pressed="false" data-view="drafts">草稿 <span class="count" id="nd">0</span></button>
-          <button aria-pressed="false" data-view="outbox">发件箱 <span class="count" id="no">0</span></button>
-        </nav>
-        <div class="list-head row between"><p class="muted" id="caption"></p><button id="compose" class="small primary"></button></div>
-        <div id="items"></div>
-      </section>
-      <aside class="panel side" aria-label="目标与计划">
-        <header>
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 22 2"/></svg>
-          <h2>目标与计划</h2>
-        </header>
-        <h3>当前目标</h3>
-        <p class="message" id="objective"></p>
-        <p class="muted" id="progress"></p>
-        <div class="plan">
-          <div class="row between"><strong>计划模式</strong><span id="plan-status" class="badge"></span></div>
-          <p class="muted" id="plan-note"></p>
-          <div id="proposal-area" hidden>
-            <h3>待审阅的计划</h3>
-            <div class="message" id="proposal" tabindex="0"></div>
+    <div id="dashboard" hidden>
+      <nav class="switcher" aria-label="工作台视图">
+        <button id="show-work" aria-pressed="true" aria-controls="ordinary">会话事项</button>
+        <button id="show-observer" aria-pressed="false" aria-controls="observer">主动观察 <span id="attention" class="count" aria-live="polite" hidden></span></button>
+      </nav>
+      <div class="content" id="ordinary">
+        <section class="panel" aria-label="助理事项">
+          <nav class="tabs" aria-label="事项类型">
+            <button aria-pressed="true" data-view="reminders">提醒 <span class="count" id="nr">0</span></button>
+            <button aria-pressed="false" data-view="drafts">草稿 <span class="count" id="nd">0</span></button>
+            <button aria-pressed="false" data-view="outbox">发件箱 <span class="count" id="no">0</span></button>
+          </nav>
+          <div class="list-head row between"><p class="muted" id="caption"></p><button id="compose" class="small primary"></button></div>
+          <div id="items"></div>
+        </section>
+        <aside class="panel side" aria-label="目标与计划">
+          <header>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 22 2"/></svg>
+            <h2>目标与计划</h2>
+          </header>
+          <h3>当前目标</h3>
+          <p class="message" id="objective"></p>
+          <p class="muted" id="progress"></p>
+          <div class="plan">
+            <div class="row between"><strong>计划模式</strong><span id="plan-status" class="badge"></span></div>
+            <p class="muted" id="plan-note"></p>
+            <div id="proposal-area" hidden>
+              <h3>待审阅的计划</h3>
+              <div class="message" id="proposal" tabindex="0"></div>
+            </div>
+            <button id="exit-plan" hidden>退出计划模式</button>
           </div>
-          <button id="exit-plan" hidden>退出计划模式</button>
+        </aside>
+      </div>
+    <section id="observer" hidden aria-label="主动观察">
+      <header class="observer-head">
+        <div class="row between">
+          <div class="row">
+            <svg aria-hidden="true" width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="#b5e7cd" stroke-width="1.7" stroke-linecap="round">
+              <circle cx="16" cy="16" r="13" stroke-opacity=".6"/>
+              <circle cx="16" cy="16" r="8"/>
+              <path d="M16 16 26 6"/><circle cx="16" cy="16" r="2.5" fill="#b5e7cd"/>
+              <circle cx="7" cy="24.5" r="3" fill="#f8cd81" stroke="#164c40"/>
+            </svg>
+            <h2 id="observation-state"></h2>
+          </div>
+          <div class="row tools">
+            <button class="small outline" id="settings">提醒策略</button>
+            <button class="small" id="pause"></button>
+          </div>
         </div>
-      </aside>
+        <p id="observation-note"></p>
+        <div class="metrics row mono">
+          <span>近 24 小时研判<b id="usage"></b></span>
+          <span>待处理事件<b id="queued-events"></b></span>
+          <span>提醒冷却<b id="cooldown-label"></b></span>
+          <span>静默时段<b id="quiet-label"></b></span>
+        </div>
+      </header>
+      <p class="note failure" role="status" id="sync-error"></p>
+      <div class="observer-grid">
+        <div>
+          <section class="panel" aria-label="观察卡片">
+            <div class="row obs-title">
+              <h2>需要关注</h2>
+              <span class="count" id="open-count"></span>
+            </div>
+            <div class="cards" id="open-cards"></div>
+            <details class="fold" id="later">
+              <summary id="later-title"></summary>
+              <div class="cards" id="snoozed-cards"></div>
+            </details>
+            <details class="fold" id="past">
+              <summary id="past-title"></summary>
+              <div class="cards" id="past-cards"></div>
+            </details>
+          </section>
+          <details class="panel" id="activity">
+            <summary>活动记录</summary>
+            <div class="log-scroll" id="ledger" tabindex="0"></div>
+          </details>
+        </div>
+        <aside class="panel" aria-label="观察主题">
+          <div class="row between obs-title">
+            <h2>观察主题</h2>
+            <button class="primary small" id="add-watch">＋ 添加观察</button>
+          </div>
+          <p class="muted watch-count" id="watch-count"></p>
+          <div id="watches"></div>
+          <div class="watch-foot">
+            <p class="muted">启用主题后，助理才会留意相关事件。外部事件可手动录入。</p>
+            <button class="small" id="demo">添加示例观察</button>
+          </div>
+        </aside>
+      </div>
+      <template id="observation-empty">
+        <div class="observe-empty">
+          <svg aria-hidden="true" viewBox="0 0 132 86" width="132" height="86">
+            <path d="M8 75q15-27 39-18t34-2 43 20" fill="#e9f4eb"/>
+            <circle cx="66" cy="43" r="36" fill="#e6f3ec"/>
+            <circle cx="66" cy="43" r="28" fill="none" stroke="#93beaa" stroke-dasharray="3 4"/>
+            <circle cx="66" cy="43" r="18" fill="#cae7d2" stroke="#73a78e"/>
+            <path d="M66 43 80 13a36 36 0 0 1 16 17Z" fill="#9accad"/>
+            <path d="M66 43 96 30" fill="none" stroke="#146552" stroke-width="2"/>
+            <circle cx="66" cy="43" r="4" fill="#146552"/>
+            <circle cx="49" cy="63" r="4" fill="#146552"/>
+            <path d="m22 20 3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#efbd74"/>
+            <path d="m110 41 2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#8abda0"/>
+          </svg>
+          <h3></h3><p class="muted"></p>
+        </div>
+      </template>
+    </section>
     </div>
   </section>
 </main>
+<dialog id="policy-dialog" aria-labelledby="policy-title">
+  <form id="policy-form" autocomplete="off">
+    <h2 id="policy-title">提醒策略</h2>
+    <p class="muted">策略仅适用于本会话的主动观察，不影响已安排的提醒和目标。</p>
+    <div class="split">
+      <div>
+        <label for="limit">24 小时上限（批）</label>
+        <input id="limit" type="number" required min="1" max="24" step="1">
+      </div>
+      <div>
+        <label for="cooldown">提醒冷却（秒）</label>
+        <input id="cooldown" type="number" required min="0" max="86400" step="1">
+      </div>
+    </div>
+    <p class="muted">滚动统计过去 24 小时，最多 24 批。冷却可设为 0 至 86400 秒。</p>
+    <label class="check"><input id="quiet" type="checkbox">设置静默时段（UTC）</label>
+    <div id="quiet-range" hidden>
+      <div class="split">
+        <div><label for="from-hour">开始时间</label><select id="from-hour"></select></div>
+        <div><label for="to-hour">结束时间</label><select id="to-hour"></select></div>
+      </div>
+      <p class="muted" id="quiet-preview"></p>
+    </div>
+    <p class="note failure" role="alert"></p>
+    <div class="row actions"><button type="button" data-dismiss>取消</button><button type="submit" class="primary" id="save-policy">保存策略</button></div>
+  </form>
+</dialog>
+<dialog id="watch-dialog" aria-labelledby="watch-title">
+  <form id="watch-form" autocomplete="off">
+    <h2 id="watch-title">添加观察</h2>
+    <label for="topic">观察主题</label>
+    <select id="topic">
+      <option value="background.failed">后台命令失败</option>
+      <option value="workflow.failed">工作流失败</option>
+      <option value="task.ready">任务已就绪</option>
+      <option value="draft.waiting">草稿待审超过 24 小时</option>
+      <option value="external">自定义外部事件</option>
+    </select>
+    <div id="topic-custom" hidden>
+      <label for="external">外部主题名称</label>
+      <input id="external" type="text" autocapitalize="off" maxlength="64" spellcheck="false" placeholder="external.demo">
+      <p class="muted">以 external. 开头，后接小写字母或数字，也可包含点、下划线和短横线。</p>
+      <label class="check"><input id="expect" type="checkbox">按时收到成功信号</label>
+      <div id="expect-fields" hidden>
+        <p class="muted">截至宽限期结束，仍未收到满足最低字节数的信号时，只提醒一次。</p>
+        <label for="deadline">截止时间（本地）</label>
+        <input type="datetime-local" id="deadline">
+        <div class="split">
+          <div><label for="grace">宽限时间（秒）</label><input type="number" id="grace" min="0" max="86400" step="1" value="0"></div>
+          <div><label for="min-bytes">最低字节数</label><input type="number" id="min-bytes" min="1" max="1000000000000" step="1" value="1"></div>
+        </div>
+      </div>
+    </div>
+    <p class="muted" id="topic-note"></p>
+    <label for="instruction">什么情况需要提醒你？</label>
+    <textarea id="instruction" required rows="4" maxlength="1024" placeholder="只在影响交付时提醒我，并说明原因和建议的下一步。"></textarea>
+    <p class="muted">助理会根据你的要求判断是否生成卡片。请勿填写密钥或敏感信息。</p>
+    <p class="note failure" role="alert"></p>
+    <div class="row actions"><button type="button" data-dismiss>取消</button><button type="submit" class="primary" id="save-watch">添加并启用</button></div>
+  </form>
+</dialog>
+<dialog id="signal-dialog" aria-labelledby="signal-title">
+  <form id="signal-form" autocomplete="off">
+    <h2 id="signal-title">录入外部事件</h2>
+    <p class="muted" id="signal-topic"></p>
+    <label for="signal">事件内容</label>
+    <textarea id="signal" required rows="4" maxlength="2048" placeholder="简述发生了什么"></textarea>
+    <div id="bytes-field" hidden>
+      <label for="bytes">信号报告的字节数</label>
+      <input type="number" id="bytes" min="0" step="1" max="1000000000000">
+      <p class="muted" id="bytes-note"></p>
+    </div>
+    <p class="muted">只交给当前会话的助理研判，不向外部发送消息。请勿填写密钥或敏感信息。</p>
+    <p class="note failure" role="alert"></p>
+    <div class="row actions"><button type="button" data-dismiss>取消</button><button type="submit" class="primary" id="send-signal">录入事件</button></div>
+  </form>
+</dialog>
 <dialog id="editor" aria-labelledby="editor-title">
   <form id="entry-form" autocomplete="off">
     <h2 id="editor-title"></h2>
@@ -340,13 +592,13 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
   class Problem extends Error {}
   class Unauthorized extends Problem {}
   const failure = error => error instanceof Problem ? error.message : "无法完成操作，请检查本地服务后刷新。";
-  async function api(path,method = "GET",body) {
+  async function api(path,method = "GET",body,signal = operation.signal) {
     const headers = {Accept:"application/json"};
     if (token) headers.Authorization = "Bearer " + token;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(path,{
       method,headers,body:body === undefined ? undefined : JSON.stringify(body),
-      credentials:"omit",cache:"no-store",redirect:"error",mode:"same-origin",signal:operation.signal
+      credentials:"omit",cache:"no-store",redirect:"error",mode:"same-origin",signal
     });
     if (response.status === 401) throw new Unauthorized("认证失败，请检查访问令牌。");
     if (!response.ok) {
@@ -366,6 +618,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
     set("notice",message);
   }
   function clearDetail() {
+    clearObserver();
     entries = {};
     planner = {};
     el("dashboard").hidden = true;
@@ -394,6 +647,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
   // pending approval. Never retry an uncertain mutation automatically.
   async function run(task) {
     if (operation) return;
+    stopPolling();
     const controller = new AbortController();
     operation = controller;
     const timer = setTimeout(() => controller.abort("timeout"),15000);
@@ -402,8 +656,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
     for (const control of locked) control.disabled = true;
     document.body.setAttribute("aria-busy","true");
     set("login-error","");
-    set("confirm-error","");
-    set("editor-error","");
+    for (const note of document.querySelectorAll("dialog .failure")) note.textContent = "";
     notice("");
     try {
       await task();
@@ -414,9 +667,13 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
       if (!el("entrance").hidden) {
         token = "";
         set("login-error",message);
-      } else if (el("editor").open) set("editor-error",message);
-      else if (el("confirm").open) set("confirm-error",message);
-      else notice(message,true);
+      } else {
+        const note = document.querySelector("dialog[open] .failure");
+        if (note) {
+          note.textContent = message;
+          note.scrollIntoView({block:"nearest"});
+        } else notice(message,true);
+      }
     } finally {
       clearTimeout(timer);
       for (const control of locked) control.disabled = false;
@@ -424,6 +681,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
       document.body.removeAttribute("aria-busy");
       if (!el("entrance").hidden) el("token").focus();
       el("session").disabled = !sid;
+      schedulePoll();
     }
   }
   function when(seconds) {
@@ -527,8 +785,8 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
     el("new-session").hidden = Boolean(sid);
     if (sid) {
       const root = base();
-      const [inbox,outbox,plan] = await Promise.all([
-        api(root + "/assistant"),api(root + "/assistant/outbox"),api(root + "/goal")
+      const [inbox,outbox,plan,state] = await Promise.all([
+        api(root + "/assistant"),api(root + "/assistant/outbox"),api(root + "/goal"),api(root + "/proactive")
       ]);
       operation.signal.throwIfAborted();
       if (inbox.session !== sid || outbox.session !== sid || plan.session !== sid) {
@@ -544,6 +802,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
       planner = plan;
       renderList();
       renderPlan();
+      renderObserver(state);
       el("dashboard").hidden = false;
     } else clearDetail();
     set("updated","更新于 " + time(new Date()));
@@ -601,6 +860,13 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
     modal.querySelector("[data-dismiss]").addEventListener("click",() => modal.close());
     modal.addEventListener("close",() => {
       pending = null;
+      modal.querySelector(".failure").textContent = "";
+      if (modal.id === "signal-dialog") {
+        eventTopic = eventId = "";
+        el("signal-form").reset();
+        set("signal-topic","");
+      }
+      if (modal.id === "watch-dialog") el("watch-form").reset();
       set("confirm-message","");
       el("message").value = "";
       retryKey = "";
@@ -652,7 +918,7 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
       const message = el("message").value.trim();
       if (!message) throw new Problem("请填写内容。");
       if (new TextEncoder().encode(message).length > 8192) throw new Problem("内容超过 8192 字节，请缩短后重试。");
-      if (!retryKey) retryKey = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+      if (!retryKey) retryKey = nonce();
       const body = {message,key:retryKey};
       if (reminder) {
         const at = new Date(el("due").value);
@@ -668,6 +934,370 @@ input[type="datetime-local"] {min-height:45px;appearance:none}
       }
       await mutate("/assistant/" + view,"POST",body,reminder ? "已保存提醒。" : "已保存草稿，等待审阅。");
     });
+  });
+
+  const topics = {
+    "background.failed":"后台命令失败", "workflow.failed":"工作流失败",
+    "task.ready":"任务已就绪", "draft.waiting":"草稿待审超过 24 小时"
+  };
+  const actions = {
+    watch_added:"添加观察",watch_enabled:"启用观察",watch_disabled:"停用观察",
+    watch_deleted:"删除观察",policy_updated:"更新策略",paused:"暂停观察",resumed:"恢复观察",
+    received:"收到事件",reviewing:"正在研判",notified:"生成卡片",silent:"无需提醒",
+    failed:"研判失败",interrupted:"研判中断",snoozed:"稍后提醒",resurfaced:"再次提醒",
+    dismissed:"已忽略",drafted:"转为待审草稿",cancelled:"已取消",expired:"已过期",
+    dropped:"队列已满，未收录",satisfied:"信号达标",undersized:"信号字节数不足",missing:"未收到达标信号"
+  };
+  const demo = "external.demo";
+  const hourLabel = hour => String(hour).padStart(2,"0") + ":00";
+  const nonce = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  let observer = null, pollTimer, poll = null, eventTopic = "", eventId = "";
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    poll?.abort();
+    poll = null;
+  }
+  function clearObserver() {
+    stopPolling();
+    observer = null;
+    eventId = eventTopic = "";
+    for (const id of ["open-cards","snoozed-cards","past-cards","watches","ledger"]) el(id).replaceChildren();
+    for (const id of ["sync-error","signal-topic","observation-state","observation-note","watch-count",
+      "usage","queued-events","cooldown-label","quiet-label","attention","open-count"]) set(id,"");
+    for (const id of ["policy-form","watch-form","signal-form"]) el(id).reset();
+    for (const id of ["later","past","activity"]) el(id).open = false;
+    el("attention").hidden = true;
+    switchPanel(false);
+  }
+  function switchPanel(active) {
+    el("ordinary").hidden = active;
+    el("observer").hidden = !active;
+    el("show-work").setAttribute("aria-pressed",String(!active));
+    el("show-observer").setAttribute("aria-pressed",String(active));
+  }
+  el("show-work").addEventListener("click",() => {notice("");switchPanel(false);});
+  el("show-observer").addEventListener("click",() => {
+    notice("");
+    switchPanel(true);
+    schedulePoll(50);
+  });
+  // Poll the observation snapshot only. Switching sessions, logging out and
+  // foreground requests all invalidate the pending read before changing state.
+  function schedulePoll(delay) {
+    stopPolling();
+    if (!observer || !sid || document.hidden || el("dashboard").hidden || el("workspace").hidden) return;
+    const fast = observer.active || (observer.pending_count > 0 && !observer.policy.paused &&
+      observer.used_today < observer.policy.daily_limit);
+    pollTimer = setTimeout(readChanges,delay ?? (fast ? 6500 : 30000));
+  }
+  async function readChanges() {
+    if (operation || document.querySelector("dialog[open]")) {schedulePoll(8000);return;}
+    const controller = new AbortController();
+    poll = controller;
+    const timer = setTimeout(() => controller.abort("timeout"),12000);
+    try {
+      const state = await api(base()+"/proactive","GET",undefined,controller.signal);
+      if (controller !== poll) return;
+      set("sync-error","");
+      if (JSON.stringify(state) !== JSON.stringify(observer)) renderObserver(state);
+    } catch (error) {
+      if (controller !== poll) return;
+      if (error instanceof Unauthorized) {
+        disconnect();
+        set("login-error",error.message);
+      } else set("sync-error","观察状态暂时无法同步，请手动刷新。");
+    } finally {
+      clearTimeout(timer);
+      if (controller === poll) schedulePoll();
+    }
+  }
+  document.addEventListener("visibilitychange",() => schedulePoll(500));
+  function button(title,style,task) {
+    const control = node("button","small " + style,title);
+    control.type = "button";
+    control.addEventListener("click",task);
+    return control;
+  }
+  function duration(seconds) {
+    if (!seconds) return "无";
+    if (!(seconds % 3600)) return seconds/3600 + " 小时";
+    if (!(seconds % 60)) return seconds/60 + " 分钟";
+    return seconds + " 秒";
+  }
+  const topicName = topic => topics[topic] || topic;
+  function renderObserver(state) {
+    observer = state;
+    const {policy,watches,cards,ledger} = state;
+    const enabled = watches.filter(watch => watch.enabled).length;
+    const open = cards.filter(card => card.status === "open");
+    const later = cards.filter(card => card.status === "snoozed");
+    const past = cards.filter(card => card.status === "drafted" || card.status === "dismissed");
+    set("sync-error","");
+    set("attention",open.length);
+    el("attention").hidden = open.length === 0;
+    set("open-count",open.length);
+    set("observation-state",policy.paused ? "观察已暂停" : enabled ? "观察中" : "尚未启用观察");
+    set("observation-note",policy.paused ?
+      "新事件会暂存，恢复后再研判。已安排的提醒和目标不受影响。" :
+      "同类事件会在 5 秒内合并。静默和冷却期间暂缓研判，提醒和目标不受影响。");
+    set("pause",policy.paused ? "恢复观察" : "暂停观察");
+    set("usage",state.used_today + " / " + policy.daily_limit + " 批");
+    set("queued-events",state.pending_count + " 条");
+    set("cooldown-label",duration(policy.cooldown_seconds));
+    set("quiet-label",policy.quiet_start == null ? "未设置" :
+      hourLabel(policy.quiet_start) + " – " + hourLabel(policy.quiet_end) + " UTC");
+    const list = el("open-cards");
+    list.replaceChildren(...open.map(renderCard));
+    if (!open.length) {
+      const content = el("observation-empty").content.cloneNode(true);
+      const heading = content.querySelector("h3"), description = content.querySelector("p");
+      if (!enabled) {
+        heading.textContent = watches.length ? "所有观察都已停用" : "先选择想让助理留意的事";
+        description.textContent = "启用一个观察主题后，相关事件才会交给助理研判。";
+        if (!watches.length) content.querySelector(".observe-empty").append(
+          button("＋ 添加第一个观察","primary",() => openWatch(false)));
+      } else if (state.active) {
+        heading.textContent = "正在研判收到的事件";
+        description.textContent = "有需要关注的事项时，卡片会自动出现在这里。";
+      } else if (state.pending_count > 0) {
+        heading.textContent = "有 " + state.pending_count + " 条事件等待处理";
+        description.textContent = policy.paused ? "恢复观察后会继续处理。" :
+          state.used_today >= policy.daily_limit ? "最近 24 小时的研判已达上限。较早的批次满 24 小时后会释放额度。" :
+          "助理会在策略允许时研判。需要你关注的内容会自动出现在这里。";
+      } else {
+        heading.textContent = "暂无需要关注的事项";
+        description.textContent = "有新卡片时，页面会自动更新。你也可以查看下方的活动记录。";
+      }
+      list.append(content);
+    }
+    el("snoozed-cards").replaceChildren(...later.map(renderCard));
+    el("past-cards").replaceChildren(...past.map(renderCard));
+    set("later-title","稍后提醒 · " + later.length);
+    set("past-title","已处理 · " + past.length);
+    el("later").hidden = !later.length;
+    el("past").hidden = !past.length;
+    set("watch-count",watches.length ? "已启用 " + enabled + " / " + watches.length + " 个主题" : "还没有观察主题");
+    el("watches").replaceChildren(...watches.map(renderWatch));
+    el("demo").hidden = watches.some(watch => watch.topic === demo);
+    el("ledger").replaceChildren(...ledger.map(item => {
+      const line = node("div","log-line","");
+      const dropped = ["watch_disabled","watch_deleted"].includes(item.action);
+      const count = item.count > 0 && item.action !== "watch_added" ?
+        " · " + (dropped ? "清除 " : "") + item.count + " 条" : "";
+      line.append(node("time","muted mono",when(item.at)),node("span","",actions[item.action] || item.action),
+        node("span","ledger-topic",(topicName(item.topic) || "") + count));
+      return line;
+    }));
+    if (!ledger.length) el("ledger").append(node("p","muted log-line","暂无活动记录"));
+  }
+  function renderCard(card) {
+    const box = node("article","","");
+    const top = node("div","row","");
+    const state = {dismissed:"已忽略",drafted:"已转草稿",snoozed:"稍后提醒"};
+    if (state[card.status]) top.append(node("span","badge wait",state[card.status]));
+    top.append(node("span","badge positive",topicName(card.topic)),
+      node("span","muted mono",when(card.created_at) + (card.count > 1 ? " · 合并 " + card.count + " 条事件" : " · 1 条事件")));
+    const reason = node("div","reason","");
+    reason.append(node("strong","","提醒原因"),document.createTextNode(card.reason));
+    box.append(top,node("p","message",card.summary),reason);
+    if (card.draft) {
+      const preview = document.createElement("details");
+      preview.append(node("summary","","查看建议草稿"),node("p","message",card.draft));
+      box.append(preview);
+    }
+    const tools = node("div","row actions","");
+    if (card.status === "open") {
+      const path = "/proactive/cards/" + encodeURIComponent(card.id);
+      tools.append(
+        button("忽略","ghost",() => confirmAction("忽略","此卡片将移到已处理，不会停用主题。",card.summary,
+          () => mutate(path+"/dismiss","POST",{},"已忽略这张卡片。"))),
+        button("1 小时后提醒","",() => run(() =>
+          mutate(path+"/snooze","POST",{seconds:3600},"已推迟 1 小时。")))
+      );
+      if (card.draft) tools.append(button("转为待审草稿","primary",() => confirmAction(
+        "转为待审草稿","请核对以下建议。草稿仍需审阅，批准后只会放入本地发件箱。",card.draft,
+        () => mutate(path+"/draft","POST",{},"已转为待审草稿，可在会话事项中审阅。"))));
+    } else if (card.status === "snoozed") {
+      tools.append(node("span","muted","再次提醒时间 · " + when(card.snooze_until)));
+    } else if (card.status === "drafted") {
+      tools.append(button("查看草稿列表","",() => {
+        view = "drafts";
+        switchPanel(false);
+        renderList();
+        el("show-work").focus();
+      }));
+    }
+    if (tools.childElementCount) box.append(tools);
+    return box;
+  }
+  function renderWatch(watch) {
+    const box = node("div","watch","");
+    const path = "/proactive/watches/" + encodeURIComponent(watch.id);
+    const top = node("div","row between","");
+    const toggle = button("","switch",() => {
+      if (!watch.enabled) {
+        run(() => mutate(path,"POST",{enabled:true},"已启用观察。"));
+        return;
+      }
+      confirmAction("停用观察","将清除该主题尚未处理的事件。想保留事件时，请使用“暂停观察”。",
+        topicName(watch.topic),() => mutate(path,"POST",{enabled:false},"已停用观察。"));
+    });
+    toggle.setAttribute("role","switch");
+    toggle.setAttribute("aria-checked",String(watch.enabled));
+    toggle.setAttribute("aria-label","观察 " + topicName(watch.topic));
+    top.append(node("strong","",topicName(watch.topic)),toggle);
+    box.append(top);
+    if (topics[watch.topic]) box.append(node("code","topic",watch.topic));
+    box.append(node("p","message",watch.instruction));
+    if (watch.topic === "draft.waiting") {
+      box.append(node("p","muted","仅统计待审数量与等待时长，不读取正文。"));
+    }
+    if (watch.due_at) {
+      const status = {pending:"等待成功信号",satisfied:"已收到成功信号",failed:"未按时收到成功信号"};
+      const color = {pending:"wait",satisfied:"positive",failed:"bad"};
+      const line = node("div","expectation","");
+      line.append(node("span","badge " + color[watch.condition],status[watch.condition] || "等待成功信号"),
+        node("p","muted","截止 " + when(watch.due_at)),
+        node("p","muted","宽限 " + duration(watch.grace_seconds) + " · 最少 " + watch.min_bytes.toLocaleString("zh-CN") + " 字节"));
+      if (Number.isInteger(watch.observed_bytes)) {
+        line.append(node("p","muted","最近收到 " + watch.observed_bytes.toLocaleString("zh-CN") + " 字节"));
+      }
+      box.append(line);
+    }
+    const tools = node("div","row watch-actions","");
+    if (watch.topic.startsWith("external.") && watch.enabled && (!watch.due_at || watch.condition === "pending")) {
+      tools.append(button(watch.topic === demo ? "录入示例事件" : "录入事件","",() => openSignal(watch)));
+    } else tools.append(node("span","muted",watch.enabled ? "已启用" : "已停用"));
+    tools.append(button("删除观察","ghost danger",() => confirmAction(
+      "删除观察","删除后不再观察此主题，并清除尚未处理的相关事件。",topicName(watch.topic),
+      () => mutate(path,"DELETE",undefined,"已删除观察。"))));
+    box.append(tools);
+    return box;
+  }
+  el("pause").addEventListener("click",() => {
+    const paused = !observer.policy.paused;
+    run(() => mutate("/proactive/policy","POST",{paused},
+      paused ? "主动观察已暂停，已安排的提醒和目标不受影响。" : "已恢复主动观察。"));
+  });
+  for (const id of ["from-hour","to-hour"]) {
+    for (let hour=0;hour<24;hour++) el(id).add(new Option(hourLabel(hour),String(hour)));
+    el(id).addEventListener("change",quietRange);
+  }
+  function quietRange() {
+    el("quiet-range").hidden = !el("quiet").checked;
+    const local = id => {
+      const date = new Date();
+      date.setUTCHours(Number(el(id).value),0,0,0);
+      return time(date);
+    };
+    const from = local("from-hour"), to = local("to-hour");
+    set("quiet-preview",from === to ? "请选择不同的开始和结束时间。" :
+      "按今天的本地时区约为 " + from + " 至 " + (to < from ? "次日 " : "") + to + "。");
+  }
+  el("quiet").addEventListener("change",quietRange);
+  el("settings").addEventListener("click",() => {
+    const policy = observer.policy;
+    el("limit").value = policy.daily_limit;
+    el("cooldown").value = policy.cooldown_seconds;
+    el("quiet").checked = policy.quiet_start != null;
+    el("from-hour").value = policy.quiet_start ?? 22;
+    el("to-hour").value = policy.quiet_end ?? 7;
+    quietRange();
+    el("policy-dialog").showModal();
+  });
+  function form(id,submit) {
+    el(id).addEventListener("submit",event => {
+      event.preventDefault();
+      run(submit);
+    });
+  }
+  form("policy-form",() => {
+    const quiet = el("quiet").checked;
+    const from = Number(el("from-hour").value), to = Number(el("to-hour").value);
+    if (quiet && from === to) throw new Problem("请为静默时段选择不同的开始和结束时间。");
+    const settings = {daily_limit:Number(el("limit").value),cooldown_seconds:Number(el("cooldown").value),
+      quiet_start:quiet ? from : null,quiet_end:quiet ? to : null};
+    return mutate("/proactive/policy","POST",settings,"已更新主动观察策略。");
+  });
+  function textInput(id,limit) {
+    const value = el(id).value.trim();
+    if (!value) throw new Problem("请填写内容。");
+    if (new TextEncoder().encode(value).length > limit) throw new Problem("内容超过 " + limit + " 字节，请缩短后重试。");
+    return value;
+  }
+  function expectSignal() {
+    const expect = el("topic").value === "external" && el("expect").checked;
+    el("expect-fields").hidden = !expect;
+    for (const id of ["deadline","grace","min-bytes"]) {
+      el(id).required = expect;
+      el(id).disabled = !expect;
+    }
+    if (expect && !el("deadline").value) el("deadline").value = localInput(new Date(Date.now()+3600000));
+  }
+  el("expect").addEventListener("change",expectSignal);
+  function topicChanged() {
+    const topic = el("topic").value;
+    el("topic-custom").hidden = topic !== "external";
+    el("external").required = topic === "external";
+    expectSignal();
+    set("topic-note",topic === "draft.waiting" ?
+      "定期检查超过 24 小时未审阅的草稿。只提供数量与等待时长，不读取草稿正文。" :
+      topic === "external" ? "添加后可在观察主题下手动录入事件。" : "事件来源 · " + topic);
+  }
+  function openWatch(sample) {
+    el("watch-form").reset();
+    if (sample) {
+      el("topic").value = "external";
+      el("external").value = demo;
+      el("instruction").value = "如果交付有延期风险，请提醒我，说明影响，并建议一段跟进草稿。";
+    }
+    topicChanged();
+    el("watch-dialog").showModal();
+  }
+  el("topic").addEventListener("change",topicChanged);
+  el("add-watch").addEventListener("click",() => openWatch(false));
+  el("demo").addEventListener("click",() => openWatch(true));
+  form("watch-form",() => {
+    const topic = el("topic").value === "external" ? el("external").value.trim() : el("topic").value;
+    if (!Object.hasOwn(topics,topic) && !/^external\.[a-z0-9][a-z0-9._-]{0,54}$/.test(topic)) {
+      throw new Problem("请使用 external. 开头的主题名，后接小写字母或数字，总长度不超过 64 个字符。");
+    }
+    if (observer.watches.some(watch => watch.topic === topic)) {
+      throw new Problem("此主题已有观察，可在主题列表中启用或删除。");
+    }
+    if (observer.watches.length >= 16) throw new Problem("此会话已有 16 个观察，请先删除不再需要的主题。");
+    const body = {topic,instruction:textInput("instruction",1024)};
+    if (topic.startsWith("external.") && el("expect").checked) {
+      const due = new Date(el("deadline").value);
+      if (!Number.isFinite(due.getTime()) || due.getTime() <= Date.now() || localInput(due) !== el("deadline").value) {
+        throw new Problem("请选择有效的未来截止时间。");
+      }
+      body.due_at = Math.floor(due.getTime()/1000);
+      body.grace_seconds = Number(el("grace").value);
+      body.min_bytes = Number(el("min-bytes").value);
+    }
+    return mutate("/proactive/watches","POST",body,
+      topic === demo ? "示例观察已添加。点击“录入示例事件”体验一次研判。" : "已添加观察。");
+  });
+  function openSignal(watch) {
+    const topic = watch.topic;
+    eventTopic = topic;
+    el("bytes-field").hidden = !watch.due_at;
+    el("bytes").required = Boolean(watch.due_at);
+    el("bytes").disabled = !watch.due_at;
+    set("bytes-note",watch.due_at ? "至少 " + watch.min_bytes + " 字节才算成功。空文件请填 0。" : "");
+    eventId = nonce();
+    set("signal-topic","观察主题 · " + topic);
+    el("signal").value = topic === demo && !watch.due_at ? "本周五的交付可能延期两天，测试环境仍未就绪，需要确认新的完成时间。" : "";
+    el("signal-dialog").showModal();
+  }
+  el("signal-form").addEventListener("input",() => {eventId = nonce();});
+  form("signal-form",() => {
+    const payload = {topic:eventTopic,event_id:eventId,text:textInput("signal",2048)};
+    const expected = !el("bytes-field").hidden;
+    if (expected) payload.bytes = Number(el("bytes").value);
+    return mutate("/proactive/signals","POST",payload,expected ? "已录入信号，请查看观察主题中的状态。" :
+      "已录入事件。助理会根据策略研判，新的卡片将自动显示。");
   });
 })();
 </script>
