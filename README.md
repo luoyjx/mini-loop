@@ -21,6 +21,7 @@ orchestration remain explicit choices.
 | Run the opt-in Temporal Task HTTP server | [Task server](deepagents-server/TASK_SERVER.md) |
 | Inspect the optional Temporal experiment | [Temporal fault prototype](deepagents-server/TEMPORAL_PROTOTYPE.md) |
 | Try the proactive personal-assistant demo (Go) | [Go assistant demo](go/assistant/README.md) |
+| Try Proactive on a Mac or in an iPhone browser | [Apple prototype](apple/README.md) |
 | Understand one request | [How one turn works](#how-one-turn-works) |
 | Decide what to enable | [Runtime posture](#runtime-posture) |
 | Integrate over HTTP or Python | [Use the runtime](#use-the-runtime) |
@@ -274,7 +275,14 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-28**, baseline `ac24087`. The
+Architecture review **2026-12-29**, baseline `d7af6d1`. The
+[Proactive prototype](apple/README.md) adds a buildable macOS 14+ app and
+an iOS 17+ target that shares its SwiftUI source. The native iOS build
+remains unverified. The Mac previews the phone page locally in WebKit and
+can also share its static files over the LAN. The existing runtimes and
+their defaults are unchanged.
+
+Previous review **2026-12-28**, baseline `ac24087`. The
 [Proactive code plan](docs/PROACTIVE_CODE_ARCHITECTURE.md) maps the proposed
 Go packages, shared Swift targets and web adapters to the current assistant.
 The [dependency diagram](docs/proactive/modules.html) and
@@ -2016,8 +2024,35 @@ flowchart LR
     GoContractInputs --> GoContractAudit --> GoContractEvidence
     GoCI["Operator GitHub arm64 acceptance job<br/>fixed public images · Source then full / vet / race<br/>3 GiB · two cores · offline test containers"]
     GoContractInputs --> GoCI --> GoContractEvidence
+
+    subgraph Proactive["Proactive prototype · independent of the mini-loop runtimes"]
+        direction LR
+        AppleJSON["Device-local JSON<br/>workspace-v1.json"]
+        AppleDomain["ProactiveDomain<br/>simulated checks · tasks · drafts"]
+        AppleUI["Shared SwiftUI<br/>macOS 14+ · iOS 17+ source unverified"]
+        ApplePreview["Mac phone preview<br/>local WebKit · optional LAN"]
+        PhoneWeb["Phone web demo<br/>separate localStorage"]
+        AppleUI -->|actions| AppleDomain
+        AppleDomain -->|state saved by Workspace| AppleJSON
+        AppleUI -->|open preview| ApplePreview
+        ApplePreview -->|bundled assets only| PhoneWeb
+    end
 ```
 <!-- architecture-map:end -->
+
+**Proactive boundary.** The [Apple app](apple/README.md) runs simulated
+checks while open and checks for due work when it becomes active.
+`ProactiveDomain` updates the conversation, tasks and drafts. SwiftUI's
+`Workspace` saves the resulting state as JSON in Application Support on
+that device. No background daemon runs these checks while the app is closed.
+
+On the Mac, opening the [phone demo](docs/proactive/phone.html) loads the
+bundled page in a 402-point-wide `WKWebView` without starting a network
+listener. Enabling QR preview starts a read-only LAN listener for those
+same static files. WebKit on the Mac and Safari on the iPhone each keep
+their own progress in `localStorage` for the page's origin. Neither can
+read or update the native workspace. The prototype has no cross-device
+sync or connection to the Go assistant, a model provider or a mini-loop server.
 
 **Rust boundary.** `mini-loop` runs independently. Its server and CLI use
 the same runtime, with shared message types in `ml-protocol`. The model
@@ -4456,6 +4491,7 @@ separate acceptance.
 
 | Path | Responsibility |
 |---|---|
+| [`apple/`](apple/README.md) | Proactive SwiftUI prototype, shared Swift domain package and local WebKit phone preview with optional LAN access |
 | [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |

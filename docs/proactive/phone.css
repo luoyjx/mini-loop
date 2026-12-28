@@ -1,0 +1,100 @@
+/* Loaded only by phone.html. Keep the usable surface within Safari's visual
+   viewport when its toolbar or the keyboard moves independently of the page. */
+html { overflow:hidden; -webkit-text-size-adjust:100%; }
+body, body.dark {
+  --visible-top:0px;
+  --visible-height:100dvh;
+  --safe-top:env(safe-area-inset-top, 0px);
+  --safe-bottom:env(safe-area-inset-bottom, 0px);
+  --safe-left:env(safe-area-inset-left, 0px);
+  --safe-right:env(safe-area-inset-right, 0px);
+  position:fixed;
+  inset:var(--visible-top) 0 auto;
+  padding:var(--safe-top) var(--safe-right) 0 var(--safe-left);
+  height:var(--visible-height);
+  background:var(--surface);
+  overflow:hidden;
+}
+body.typing { --safe-bottom:0px; }
+button { touch-action:manipulation; }
+#phone .toolbar { height:62px; }
+#phone .toolbar h2 { font-size:17px; }
+#phone .compact-name { min-height:44px; }
+#phone .compact-name small { font-size:12px; }
+#phone .compact-name img { width:38px; height:38px; }
+#phone .chat, #phone .listing { max-width:640px; }
+#phone .listing { padding-bottom:calc(16px + var(--safe-bottom)); }
+#phone .message .author { height:44px; margin:0 0 2px; padding-left:44px; }
+#phone .message > .by { width:44px; height:44px; left:-5px; }
+#phone .by .milo { width:35px; height:35px; }
+#phone .author .source { display:block; text-overflow:ellipsis; }
+#phone .source, #phone .meta-link, .text-btn, #phone .choices button, .inside .primary, .inside .plain { min-height:44px; }
+#phone .cover { height:clamp(132px,19dvh,190px); }
+#phone .choices { gap:8px; }
+#phone .choices button { padding-inline:clamp(9px,3.2vw,15px); border-radius:22px; }
+#phone .veil { font-size:0; }
+#phone .sidebar { padding-bottom:max(16px,var(--safe-bottom)); overscroll-behavior:contain; }
+#phone .controls { height:58px; gap:0; }
+#phone .controls b { margin-right:auto; }
+#phone .sidebar nav button { font-size:16px; }
+#phone .threads > button { font-size:15px; }
+
+.schedule {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex:none;
+  margin:0 auto;
+  width:min(calc(100% - 32px),608px);
+  gap:14px;
+  font-size:13px;
+}
+.schedule button { min-height:44px; padding:0 4px; gap:6px; }
+.schedule .upcoming { color:var(--sub); min-width:0; justify-content:start; }
+.upcoming span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+[data-act=simulate] { color:var(--accent); flex:none; font-weight:560; }
+.compact #phone .compose {
+  flex:none;
+  max-width:616px;
+  padding:5px 6px;
+  margin:0 auto max(14px,var(--safe-bottom));
+}
+#phone .compose .tool, #phone .submit, #sheet .tool { width:44px; height:44px; }
+#phone .compose textarea::placeholder { font-size:16px; }
+#phone .compose textarea { max-height:min(96px,25dvh); }
+#toast:not(:empty) { bottom:calc(100% - var(--visible-top) - var(--visible-height) + var(--safe-bottom) + 82px); }
+
+#sheet {
+  position:fixed;
+  inset:auto var(--safe-right) calc(100% - var(--visible-top) - var(--visible-height)) var(--safe-left);
+  margin:0 auto;
+  width:min(560px,100% - var(--safe-left) - var(--safe-right));
+  max-height:calc(var(--visible-height) - var(--safe-top) - 12px);
+  border-radius:24px 24px 0 0;
+  border:none;
+  overflow:hidden;
+}
+#sheet header { padding:10px 14px 10px 20px; flex:none; }
+#sheet h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#sheet .inside { padding:18px 20px max(24px,var(--safe-bottom)); scroll-padding:16px; }
+#sheet input, #sheet textarea { font-size:16px; min-height:44px; }
+
+@media (max-height:710px) {
+  #phone .toolbar { height:56px; }
+  #phone .chat { padding-block:8px; }
+  #phone .date { margin-bottom:6px; }
+  #phone .date:not(:first-child) { margin-top:8px; }
+  #phone .user { max-width:96%; }
+  #phone .cover { height:clamp(110px,17dvh,126px); }
+}
+@media (max-height:500px) {
+  #phone .toolbar { height:48px; }
+  #sheet header { padding-block:3px; }
+  #phone .compose textarea { max-height:54px; }
+  .compact #phone .compose { margin-bottom:max(6px,var(--safe-bottom)); }
+}
+@media (max-height:300px) {
+  #phone .schedule { display:none; }
+}
+.typing #phone .schedule { display:none; }
+.typing #phone .compose { margin-block:4px; }

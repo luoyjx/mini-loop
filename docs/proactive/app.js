@@ -5,7 +5,7 @@ const esc = value => String(value).replace(/[<>&"']/g, x => ({
   '<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'
 })[x]);
 const sheet = $('#sheet');
-const side = {mac:{},phone:{}};
+const side = phoneApp ? {phone:{}} : {mac:{},phone:{}};
 const sections = {
   chat:['chat','主对话'], tasks:['layers','跟进任务'], files:['folder','成果库'], memories:['memory','记忆'],
   activity:['activity','活动记录']
@@ -39,6 +39,7 @@ function sidebar(id) {
   const mobile = id === 'phone';
   return `<aside class="sidebar">
     <div class="controls">${mobile ? '<b>Proactive</b>' : '<i class="traffic"></i>'}
+    ${phoneApp ? tool('guide','help','使用指南') : ''}
     ${tool('nav',mobile?'close':'sidebar',mobile?'关闭菜单':'收起侧栏')}</div>
     ${btn('page:activity', `${milo}<strong>Milo</strong>
       <small><i class="dot"></i>${active().length ? '正在跟进 '+active().length+' 件事' : '随时待命'} ${icon('next',13)}</small>`,'identity')}
@@ -70,7 +71,7 @@ function deviceBar(id,s,t) {
     ${mobile && !s.thread && s.page==='chat' ? btn('page:activity', milo + `<span><b>Milo</b>${small('<i class="dot"></i>'+ (active().length?'跟进 '+active().length+' 件事':'随时待命'))}</span>`,'compact-name')
       : `<h2>${s.thread ? title(t) : sections[s.page][1]}</h2>`}
     <div class="tools">${tool('search','search','搜索')}
-    ${s.page==='chat' ? tool('rail','panel','跟进详情') : ''}
+    ${s.page==='chat' ? tool('rail','panel','跟进详情') : phoneApp ? tool('simulate','skip','推进演示') : ''}
     </div>
   </header>`;
 }
@@ -131,10 +132,11 @@ function conversation(s) {
   return chat;
 }
 function composer(s,id) {
+  const draft=phoneApp ? phoneDrafts[s.thread || 'main'] : s.input;
   return `<form class="compose">
     ${tool('add','plus','添加任务或记忆')}
     <textarea aria-label="给 Milo 发消息" maxlength="640" rows="1"
-      placeholder="${s.thread?'在这件事上继续聊…':id==='phone'?'给 Milo 发消息…':'给 Milo 发消息，或交代一件事…'}">${esc(s.input||'')}</textarea>
+      placeholder="${s.thread?'在这件事上继续聊…':id==='phone'?'给 Milo 发消息…':'给 Milo 发消息，或交代一件事…'}">${esc(draft||'')}</textarea>
     <button class="submit" title="发送" aria-label="发送">${icon('arrow')}</button>
   </form>`;
 }
@@ -212,21 +214,26 @@ function render(id, bottom=false) {
   const focus=container.contains(document.activeElement) && document.activeElement.matches('textarea');
   const chat=s.page==='chat';
   const withPanel=chat && id==='mac' && !hiddenRail;
+  const drawer=s.drawer ? btn('nav',phoneApp?'收起菜单':'','veil')+sidebar(id) : '';
+  const navigation=id==='mac' ? (hiddenNav?'':sidebar(id)) : (phoneApp?'':statusBar()) + drawer;
   container.classList.toggle('drawer',Boolean(s.drawer));
   container.innerHTML=`<div class="window">
-    ${id==='mac' ? (hiddenNav?'':sidebar(id)) : statusBar() + (s.drawer ? btn('nav','','veil')+sidebar(id) : '')}
-    <div class="center">${deviceBar(id,s,t)}
+    ${navigation}
+    <div class="center"${phoneApp && s.drawer ? ' inert' : ''}>${deviceBar(id,s,t)}
       <div class="stream"><div class="${chat?'chat':'listing'}">${chat?conversation(s):listPage(s.page)}</div></div>
+      ${phoneApp && chat ? phoneSchedule(s.thread) : ''}
       ${chat?composer(s,id):''}
     </div>
     ${withPanel?rail(t,id):''}</div>`;
+  if (phoneApp && chat) fitComposer();
   const stream=container.querySelector('.stream');
   stream.scrollTop = (bottom || follow) && chat ? stream.scrollHeight : top || 0;
   if (focus) container.querySelector('textarea')?.focus({preventScroll:true});
 }
 function refresh(bottom=false) {
   document.body.classList.toggle('dark',state.dark);
-  $('[data-act=theme]').innerHTML=icon(state.dark?'sun':'moon',18);
+  if (phoneApp) $('meta[name=theme-color]').content=state.dark?'#222321':'#ffffff';
+  else $('[data-act=theme]').innerHTML=icon(state.dark?'sun':'moon',18);
   for (const id in side) render(id,bottom);
 }
 function resetViews() {
@@ -354,11 +361,15 @@ function memoryForm(i,text='') {
   return form('memory:'+i, `<label>希望 Milo 记住什么？<textarea required rows="3" name="memory" maxlength="180">${esc(text||state.memories[i]||'')}</textarea></label>`,'保存记忆')+
     (i!=='new'?btn('forget:'+i,'删除记忆','text-btn danger'):'');
 }
+function scheduled() {
+  return active().filter(t=>t.next).sort((a,b)=>a.next-b.next);
+}
 function simulation() {
-  const pending=active().filter(t=>t.next).sort((a,b)=>a.next-b.next);
+  const pending=scheduled();
   return `<p>现在是 <b>${stamp(now())} ${shortTime(now())}</b>。选择要跳到的检查时间，其他到期任务也会补查一次。</p>
     ${pending.map(t=>row('jump:'+t.id,title(t),when(t.next),sign(t))).join('')||small('没有已安排的检查。')}
-    <blockquote>票价和事件均为本地样例。无新进展时，Milo 只在活动记录里留下一笔。</blockquote>`;
+    <blockquote>票价和事件均为本地样例。无新进展时，Milo 只在活动记录里留下一笔。</blockquote>
+    ${phoneApp ? row('guide','使用指南','添加到主屏幕与接续任务',icon('help')) : ''}`;
 }
 
 function openSheet(id, action, param) {
@@ -368,7 +379,8 @@ function openSheet(id, action, param) {
     case 'simulate': return display('推进演示',simulation());
     case 'guide': return display('关于这个原型',`<div class="about">${milo}<h3>Proactive · Milo</h3></div>
       <p>试着在主对话中说「降到 1700 再提醒我」，再点两次「推进演示」里的东京机票追踪。第一次查价会安静地记下结果，第二次会带着更低的价格来找你。</p>
-      <p>也可以交代新任务，在任务详情补充一条模拟线索。点头像查看历史。切换设备或刷新后，可以接着处理。</p>
+      <p>也可以交代新任务，在任务详情补充一条模拟线索。点头像查看历史。${phoneApp ? '' : '切换设备或刷新后，可以接着处理。'}</p>
+      ${phoneApp ? phoneGuide() : ''}
       <p>此页用预设规则和样例数据演示。${persistent?'操作保存在当前浏览器。':'本地保存不可用，仅保留本页操作。'}关闭后停止运行，重开时模拟一次到期补查。没有接入模型、实时票价或系统通知，也不会预订或发信。</p>
       ${row('settings','演示设置','通知与数据管理',icon('gear'))}
       ${btn('reset','重置演示','plain danger')}`);
@@ -490,6 +502,7 @@ function act(id,value) {
     case 'theme': state.dark=!state.dark; break;
     case 'confirmreset':
       state=newSession();
+      if (phoneApp) savePhoneDrafts({});
       save(); resetViews(); return toast('已恢复初始场景');
     case 'lower':
       if (f.done || f.paused) return;
@@ -568,6 +581,7 @@ function submit(formEl,id) {
 }
 
 function layout() {
+  if (phoneApp) return;
   const w=innerWidth,h=innerHeight;
   const chosen=mode || (w<760?'phone':'mac');
   document.body.dataset.mode=chosen;
@@ -590,9 +604,14 @@ document.addEventListener('click',e=>{
   } else if (button?.dataset.act) act(deviceOf(button),button.dataset.act);
   else if (e.target===sheet) sheet.close();
 });
+function updateInput(id, value) {
+  const s=side[id];
+  if (phoneApp) savePhoneDrafts({...phoneDrafts,[s.thread || 'main']:value});
+  else s.input=value;
+}
 document.addEventListener('input',e=>{
   if (e.target.type==='search') $('#hits').innerHTML=searchHits(e.target.value);
-  if (e.target.closest('.compose')) side[deviceOf(e.target)].input=e.target.value;
+  if (e.target.closest('.compose')) updateInput(deviceOf(e.target),e.target.value);
 });
 document.addEventListener('submit',e=>{
   e.preventDefault();
@@ -601,7 +620,7 @@ document.addEventListener('submit',e=>{
   if (e.target.dataset.form) return submit(e.target,id);
   const text=e.target.querySelector('textarea').value.trim();
   if (!text) return toast('写一句话，告诉 Milo 你想跟进什么。');
-  side[id].input='';
+  updateInput(id,'');
   post(id,text);
   save(); refresh(true);
   if (!sheet.open && id==='mac') $('#mac textarea')?.focus();

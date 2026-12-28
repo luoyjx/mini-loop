@@ -1,0 +1,223 @@
+#if os(macOS)
+import SwiftUI
+import Network
+import WebKit
+import CoreImage.CIFilterBuiltins
+
+/// Only the bundled phone demo is served. There is no application-state endpoint.
+@MainActor @Observable
+final class PhonePreview {
+    private(set) var url: URL?
+    private(set) var error: String?
+    private var listener: NWListener?
+    var starting: Bool { listener != nil && url == nil }
+    private let queue = DispatchQueue(label: "dev.miniloop.proactive.preview", qos: .utility)
+
+    func start() {
+        #if DEBUG
+        if CommandLine.arguments.contains("--ui-check") {
+            listen(on: LocalNetwork(host: .loopback, mask: Data(repeating: 255, count: 4)))
+            return
+        }
+        #endif
+        listen(on: LocalNetwork.find())
+    }
+
+    private func listen(on network: LocalNetwork?) {
+        guard listener == nil else { return }
+        error = nil
+        guard let lan = network, let root = Bundle.main.resourceURL?.appendingPathComponent("Phone") else {
+            error = "未找到局域网地址，请连上与 iPhone 相同的 Wi-Fi。"
+            return
+        }
+        let address = lan.host
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(address), port: 48577)
+        do {
+            let server = try NWListener(using: params)
+            listener = server
+            server.newConnectionHandler = { [queue] connection in
+                guard case .hostPort(.ipv4(let peer), _) = connection.endpoint, lan.contains(peer) else {
+                    connection.cancel()
+                    return
+                }
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + 6) { connection.cancel() }
+                PhoneAssets.read(connection, root: root)
+            }
+            server.stateUpdateHandler = { [weak self, weak server] state in
+                Task { @MainActor in
+                    guard let self, let server, self.listener === server else { return }
+                    switch state {
+                    case .ready:
+                        if let port = server.port {
+                            self.url = URL(string: "http://\(address):\(port.rawValue)/phone.html")
+                        }
+                    case .failed, .waiting:
+                        self.stop()
+                        self.error = "预览无法启动，请检查本地网络权限或端口占用。"
+                    default: break
+                    }
+                }
+            }
+            server.start(queue: queue)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+        url = nil
+    }
+}
+
+private struct LocalNetwork: Sendable {
+    let host: IPv4Address
+    let mask: Data
+
+    func contains(_ peer: IPv4Address) -> Bool {
+        for i in 0..<4 where (peer.rawValue[i] & mask[i]) != (host.rawValue[i] & mask[i]) {
+            return false
+        }
+        return true
+    }
+
+    static func find() -> LocalNetwork? {
+        var info: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&info) == 0, let first = info else { return nil }
+        defer { freeifaddrs(first) }
+        for item in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let interface = item.pointee
+            guard String(cString: interface.ifa_name).hasPrefix("en"),
+                  let socket = interface.ifa_addr, socket.pointee.sa_family == AF_INET,
+                  let netmask = interface.ifa_netmask else { continue }
+            let raw = socket.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                withUnsafeBytes(of: $0.pointee.sin_addr) { Data($0) }
+            }
+            let mask = netmask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
+                withUnsafeBytes(of: $0.pointee.sin_addr) { Data($0) }
+            }
+            guard raw[0] == 10 || (raw[0] == 172 && (16...31).contains(raw[1])) ||
+                    (raw[0] == 192 && raw[1] == 168), let host = IPv4Address(raw) else { continue }
+            return LocalNetwork(host: host, mask: mask)
+        }
+        return nil
+    }
+}
+
+private enum PhoneAssets {
+    static let types = [
+        "phone.html": "text/html; charset=utf-8", "phone.webmanifest": "application/manifest+json",
+        "phone.css": "text/css", "style.css": "text/css", "phone.js": "text/javascript",
+        "session.js": "text/javascript", "icons.js": "text/javascript", "app.js": "text/javascript",
+        "phone-sw.js": "text/javascript", "milo.webp": "image/webp", "tokyo.webp": "image/webp",
+        "apple-touch-icon.png": "image/png", "mark.svg": "image/svg+xml"
+    ]
+
+    static func read(_ client: NWConnection, root: URL, buffered: Data = Data()) {
+        client.receive(minimumIncompleteLength: 1, maximumLength: 8192) { part, _, finished, error in
+            guard error == nil, let part, !part.isEmpty else { client.cancel(); return }
+            let data = buffered + part
+            guard data.count <= 8192 else { client.cancel(); return }
+            guard let end = data.range(of: Data("\r\n\r\n".utf8)) else {
+                if finished { client.cancel() } else { read(client, root: root, buffered: data) }
+                return
+            }
+            let headers = String(decoding: data[..<end.lowerBound], as: UTF8.self)
+            let request = headers.components(separatedBy: "\r\n")[0].split(separator: " ")
+            guard request.count == 3, request[0] == "GET" || request[0] == "HEAD",
+                  request[1].hasPrefix("/") else { reply(client, status: "405 Method Not Allowed"); return }
+            let path = request[1].dropFirst().prefix { $0 != "?" }
+            let name = path.isEmpty ? "phone.html" : String(path)
+            guard let type = types[name], let content = try? Data(contentsOf: root.appendingPathComponent(name)) else {
+                reply(client, status: "404 Not Found")
+                return
+            }
+            reply(client, status: "200 OK", mime: type, content: content, head: request[0] == "HEAD")
+        }
+    }
+
+    static func reply(_ client: NWConnection, status: String, mime: String = "text/plain",
+                      content: Data = Data(), head: Bool = false) {
+        let headers = ["HTTP/1.1 " + status, "Content-Type: " + mime, "Content-Length: \(content.count)",
+                       "Connection: close", "X-Content-Type-Options: nosniff", "Cache-Control: no-cache", "", ""]
+        var response = Data(headers.joined(separator: "\r\n").utf8)
+        if !head { response.append(content) }
+        client.send(content: response, completion: .contentProcessed { _ in client.cancel() })
+    }
+}
+
+// The local web view gets read access only to the packaged phone resources.
+// Loading the page here needs neither a listener nor permission to access the LAN.
+private struct PhonePage: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.preferredContentMode = .mobile
+        let page = WKWebView(frame: .zero, configuration: config)
+        if let root = Bundle.main.resourceURL?.appendingPathComponent("Phone", isDirectory: true) {
+            page.loadFileURL(root.appendingPathComponent("phone.html"), allowingReadAccessTo: root)
+        }
+        return page
+    }
+    func updateNSView(_ page: WKWebView, context: Context) {}
+}
+
+struct PhoneView: View {
+    @Environment(Workspace.self) private var space
+
+    var body: some View {
+        let server = space.preview
+        HStack(spacing: 0) {
+            PhonePage().frame(width: 402).frame(maxHeight: 874)
+            Divider()
+            ScrollView {
+                VStack(spacing: 17) {
+                    Text("iPhone 16 Pro").font(.title2.bold())
+                    Text("左侧是本地手机网页，宽 402 点。可以直接操作，进度与 Mac 主对话分开保存。")
+                        .foregroundStyle(.secondary)
+                    Divider()
+                    if let url = server.url {
+                        Text("用同一局域网的 iPhone 扫码").font(.headline)
+                        if let qr = qrImage(url) {
+                            Image(nsImage: qr).interpolation(.none).resizable().frame(width: 186, height: 186)
+                                .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        Text(url.absoluteString).font(.caption.monospaced()).textSelection(.enabled)
+                        HStack {
+                            Chip("复制网址", "doc.on.doc") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                                space.notify("已复制预览网址")
+                            }
+                            Chip("停止预览", "stop.fill") { server.stop() }
+                        }
+                        Text("Safari 打开后可用分享菜单添加到主屏幕。重新打开需要这台 Mac 和预览保持运行。")
+                        Text("首次连接可能触发 Mac 防火墙提示。只有允许 Proactive 接受传入连接后，手机才能访问。")
+                            .foregroundStyle(.secondary)
+                    } else if server.starting {
+                        ProgressView("正在准备手机预览…")
+                    } else {
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 48)).foregroundStyle(Color.milo)
+                        Text("在手机上继续体验").font(.headline)
+                        if let error = server.error { Text(error) }
+                        Chip("开启扫码预览", "iphone", prominent: true) { server.start() }
+                    }
+                    Text("开启后，同一子网的设备可通过 HTTP 读取示例网页。手机进度仅存于浏览器，无法读取 Mac 对话。请勿输入敏感信息。")
+                        .foregroundStyle(.secondary)
+                }.multilineTextAlignment(.center).padding(22).lineSpacing(4)
+            }
+        }
+    }
+
+    private func qrImage(_ url: URL) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(url.absoluteString.utf8)
+        filter.correctionLevel = "M"
+        guard let result = filter.outputImage?.transformed(by: .init(scaleX: 8, y: 8)),
+              let image = CIContext().createCGImage(result, from: result.extent) else { return nil }
+        return NSImage(cgImage: image, size: result.extent.size)
+    }
+}
+#endif

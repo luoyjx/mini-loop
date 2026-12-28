@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "mini-loop Runtime Architecture",
-    "subtitle": "Python, Go and Rust runtimes, local Rust extensions and independently deployed services",
+    "subtitle": "Python, Go and Rust runtimes, independent services and the local Proactive prototype",
     "output": "mini-loop-system.architecture.html",
     "animation": "none",
     "visual_preset": "blueprint",
     "quality_profile": "showcase",
     "viewBox": [
       2500,
-      7370
+      7665
     ],
     "views": [
       {
@@ -1614,6 +1614,76 @@
         310,
         82
       ]
+    },
+    {
+      "id": "AppleJSON",
+      "type": "database",
+      "label": "Device-local JSON",
+      "sublabel": "workspace-v1.json",
+      "pos": [
+        80,
+        7440
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "AppleDomain",
+      "type": "backend",
+      "label": "ProactiveDomain",
+      "sublabel": "Simulated checks · tasks · drafts",
+      "pos": [
+        550,
+        7440
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "AppleUI",
+      "type": "frontend",
+      "label": "Shared SwiftUI",
+      "sublabel": "macOS 14+ · iOS 17+ unverified",
+      "pos": [
+        1030,
+        7440
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "ApplePreview",
+      "type": "frontend",
+      "label": "Mac phone preview",
+      "sublabel": "Local WebKit · optional LAN",
+      "pos": [
+        1510,
+        7440
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "PhoneWeb",
+      "type": "frontend",
+      "label": "Phone web demo",
+      "sublabel": "Separate localStorage",
+      "pos": [
+        1990,
+        7440
+      ],
+      "size": [
+        310,
+        82
+      ]
     }
   ],
   "boundaries": [
@@ -1768,6 +1838,18 @@
         "rustFlows",
         "rustAssistant",
         "rustInitiative"
+      ],
+      "pad": 45
+    },
+    {
+      "kind": "region",
+      "label": "Proactive prototype · independent of the mini-loop runtimes",
+      "wraps": [
+        "AppleJSON",
+        "AppleDomain",
+        "AppleUI",
+        "ApplePreview",
+        "PhoneWeb"
       ],
       "pad": 45
     }
@@ -3354,9 +3436,44 @@
       "variant": "dashed",
       "fromSide": "top",
       "toSide": "right"
+    },
+    {
+      "id": "proactive-actions",
+      "from": "AppleUI",
+      "to": "AppleDomain",
+      "label": "Actions"
+    },
+    {
+      "id": "proactive-state",
+      "from": "AppleDomain",
+      "to": "AppleJSON",
+      "label": "Workspace saves"
+    },
+    {
+      "id": "proactive-enable",
+      "from": "AppleUI",
+      "to": "ApplePreview",
+      "label": "Open preview"
+    },
+    {
+      "id": "proactive-assets",
+      "from": "ApplePreview",
+      "to": "PhoneWeb",
+      "label": "Bundled assets"
     }
   ],
   "cards": [
+    {
+      "dot": "orange",
+      "title": "Proactive Apple prototype",
+      "items": [
+        "The macOS 14+ app and the iOS 17+ target share SwiftUI source. The Mac app builds locally. The native iOS build remains unverified.",
+        "ProactiveDomain applies simulated checks to the conversation, tasks and drafts. The app checks for due work while open and on activation. Workspace saves the state in Application Support on that device.",
+        "The Mac loads the bundled phone demo locally in a 402-point-wide WKWebView. Enabling QR preview starts a read-only LAN listener for the same static files.",
+        "The Mac web view and iPhone Safari keep separate progress in localStorage for each origin. Neither can read or update the native workspace. There is no cross-device sync.",
+        "Neither client connects to the Go assistant, a model provider or a mini-loop server."
+      ]
+    },
     {
       "dot": "cyan",
       "title": "Rust runtime, extensions and confinement",

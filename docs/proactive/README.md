@@ -6,6 +6,8 @@
 
 用浏览器打开 [index.html](index.html)。默认展示 Mac，可切换到 iPhone 或双端并排。见 [Mac 截图](../audits/proactive-continuity-mac-2026-12-28.png)、[iPhone 截图](../audits/proactive-continuity-ios-2026-12-28.png)和[验收记录](../audits/proactive-continuity-2026-12-28.md)。
 
+2026 年 12 月 29 日已加入 [Apple 客户端第一版](../../apple/README.md)。Mac 原生应用可本地构建，侧栏能打开 402 点宽的手机网页或开启扫码预览。[独立手机入口](phone.html)与原并排演示各自保存进度。iOS 原生工程已有共享 SwiftUI 源码，尚未通过 iOS SDK 构建或真机验证。
+
 ## 先试一次跨天跟进
 
 1. **回看约定。** 在 Mac 主对话看最初的委托和最新报价，再从跟进任务核对航线、价格条件和下次检查。触发前的十二次检查没有打扰用户，打开活动时间线，仍能查到 Milo 做过哪些检查。
@@ -33,7 +35,7 @@
 
 [代码模块规划](../PROACTIVE_CODE_ARCHITECTURE.md)列出两个应用入口、五个 Swift 共享模块、网页适配器和对应的 Go 文件。可从[代码依赖图](modules.html)查看模块引用，再用[改价样例](examples/fare-v1.json)核对命令与同步批次。
 
-[架构与模块设计](../PROACTIVE_AGENT_DESIGN.md)和[交互式架构图](agent.html)给出下一步的接入方案。首版建议由 Go 助理持有长期约定与检查进度。下列 Rust 观察机制供对照，保持独立部署。
+[架构与模块设计](../PROACTIVE_AGENT_DESIGN.md)和[交互式架构图](agent.html)给出下一步的接入方案。首个接入服务端的版本建议由 Go 助理持有长期约定与检查进度。本轮独立原型由本机模拟这些行为。下列 Rust 观察机制供对照，保持独立部署。
 
 - **先接任务和对话。** [Go 助理的持久任务](../../go/assistant/README.md#tasks)已把任务绑定到原对话，保存进展、下次检查和结果，支持催办、取消和停滞后交还用户。建议两端共用任务标识和版本。用 Mac 打开旧报价，在 iPhone 改价，再让旧检查返回，验收它只进入历史，不能覆盖新条件或触发过时的提醒。
 - **再接观察与成果。** 在 Go 助理侧保存每次检查的时间、来源、报价、适用的条件版本和关联成果。没有收到报价时应显示缺少数据，不能推断票价没变。[Rust 主动观察](../RUST_PROACTIVE_AGENT.md#接口契约)默认关闭，提供会话级观察项、建议卡和活动摘要，无法用摘要还原每次报价。

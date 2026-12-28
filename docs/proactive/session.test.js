@@ -12,9 +12,10 @@ function browser() {
     getItem: name => data.get(name) ?? null,
     setItem: (name, value) => data.set(name,value),
   };
-  function open() {
+  function open(app) {
     class Clock extends Date { static now() { return time; } }
-    const tab = vm.createContext({Date:Clock,localStorage,queueMicrotask:()=>{}});
+    const document=app ? {body:{dataset:{app}}} : undefined;
+    const tab = vm.createContext({Date:Clock,document,localStorage,queueMicrotask:()=>{}});
     vm.runInContext(source, tab);
     return expression=>vm.runInContext(expression,tab);
   }
@@ -40,6 +41,18 @@ test('reopening coalesces missed checks and does not replay a check twice',()=>{
   b.hours(48);
   assert.equal(b.open()(count),14);
   assert.equal(b.open()(count),14);
+});
+
+test('the standalone phone keeps its own progress on the same origin as the preview',()=>{
+  const b=browser(), phone=b.open('phone'), preview=b.open();
+  phone("changeLimit(get('fare'),1700);save()");
+  preview("changeLimit(get('fare'),1800);save()");
+  assert.equal(b.open('phone')("get('fare').limit"),1700);
+  assert.equal(b.open()("get('fare').limit"),1800);
+  b.hours(24);
+  assert.equal(b.open('phone')("get('fare').prices.length"),14);
+  assert.equal(b.open('phone')("get('fare').prices.length"),14);
+  assert.equal(preview('syncTab()'),false);
 });
 
 test('muting permits new results, pausing prevents checks even after restart',()=>{

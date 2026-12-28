@@ -1,0 +1,19 @@
+{
+  "id": "./phone.html",
+  "name": "Proactive · Milo",
+  "short_name": "Proactive",
+  "description": "与 Milo 对话，体验持续跟进和主动提醒的本地原型。",
+  "lang": "zh-CN",
+  "start_url": "./phone.html",
+  "scope": "./phone.html",
+  "display": "standalone",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
