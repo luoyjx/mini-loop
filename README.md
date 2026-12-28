@@ -274,7 +274,15 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-28**, baseline `c4d045d`. The
+Architecture review **2026-12-28**, baseline `86b53fb`. The
+[Proactive Agent design](docs/PROACTIVE_AGENT_DESIGN.md) maps the Apple
+prototype to the optional Go assistant. Its [target architecture](docs/proactive/agent.html)
+separates ongoing commitments from bounded tasks and local draft review
+from approval of external actions. Device access, durable change cursors
+and commitment checks are proposed additions. This review leaves the
+runtime map and defaults unchanged. See the [validation record](docs/audits/proactive-design-2026-12-28.md).
+
+Previous review **2026-12-28**, baseline `c4d045d`. The
 [Proactive Apple client prototype](docs/proactive/index.html) now illustrates
 ongoing tasks, scheduled checks, follow-up questions and reusable results in
 a single conversation. It saves simulated progress in browser storage.
@@ -4587,6 +4595,7 @@ Check the Python contract snapshot before extending the Go port:
 | How do typed judgments and Jev integrate? | [Typed decisions](docs/DECISIONS.md) |
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
+| How would Proactive keep working across Apple devices? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
 | What informed the token-efficiency design? | [Token-efficiency components](docs/TOKEN_EFFICIENCY_COMPONENTS.md) |
 | What is the Python-to-Go migration sequence and current parity? | [Go port plan](GO_PORT_PLAN.md), [parity matrix](GO_PARITY_MATRIX.md), [public scope inventory](GO_PUBLIC_SURFACE_INVENTORY.md), and [provider scope audit](GO_PROVIDER_SCOPE_AUDIT.md) |
 | What has been taken from the Codex harness, and what is left? | [Codex parity plan](docs/CODEX_PARITY_PLAN.md) |

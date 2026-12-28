@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Proactive · 从一条委托到下一次主动联系",
+    "subtitle": "目标架构提案  /  一台 Mac 负责调度与持久化，iPhone 和 Mac 共享同一份工作进度",
+    "output": "docs/proactive/agent.html",
+    "visual_preset": "blueprint",
+    "quality_profile": "showcase",
+    "animation": "none",
+    "viewBox": [1280, 640],
+    "views": [
+      {"id":"intent","label":"改价与确认","focus":["apple","access","commitment","scheduler"],"note":"用户把提醒价调到 1,700 元。宿主校验设备和旧版本，保存新约定，沿用原工作线程。"},
+      {"id":"observe","label":"只读查价","focus":["scheduler","router","reads","policy","settle"],"note":"检查到 1,930 元时，只写证据和下一次检查时间。查价走确定性规则，无需模型参与。"},
+      {"id":"deliver","label":"主动回访","focus":["policy","settle","sync","apple"],"note":"查到 1,660 元后再次核对约定。报价、行程、消息与同步记录一并提交，设备按游标补齐。"},
+      {"id":"permission","label":"审阅与发送","focus":["settle","review","effect"],"note":"会议答复只改变提纲。保存本地草稿到此为止。只有独立批准的外部提案可进入 Go 发件箱。"}
+    ]
+  },
+  "components": [
+    {"id":"apple","type":"frontend","label":"iOS 与 macOS","sublabel":"主对话 · 任务 · 成果","tag":"原型","pos":[40,66],"size":[210,84]},
+    {"id":"access","type":"security","label":"设备与命令","sublabel":"身份 · 权限 · 幂等键","tag":"新增","pos":[370,66],"size":[210,84]},
+    {"id":"commitment","type":"backend","label":"长期约定","sublabel":"条件版本 · 时区 · 期限","tag":"新增","pos":[700,66],"size":[210,84]},
+    {"id":"scheduler","type":"messagebus","label":"Scheduler","sublabel":"领取时段 · 触发器入队","tag":"扩展","pos":[1030,66],"size":[210,84]},
+    {"id":"router","type":"backend","label":"Router","sublabel":"按线程派工 · 受限回合","tag":"扩展","pos":[1030,274],"size":[210,84]},
+    {"id":"policy","type":"backend","label":"主动联系策略","sublabel":"证据 · 阈值 · 静音 · 预算","tag":"新增","pos":[700,274],"size":[210,84]},
+    {"id":"settle","type":"database","label":"Store.Settle","sublabel":"assistant.db · 原子提交","tag":"扩展","pos":[370,274],"size":[210,84]},
+    {"id":"sync","type":"messagebus","label":"客户端同步","sublabel":"一致快照 · 增量 · 删除","tag":"新增","pos":[40,274],"size":[210,84]},
+    {"id":"reads","type":"security","label":"ToolGate","sublabel":"只读取证 · MCP 适配","tag":"复用","pos":[1030,482],"size":[210,84]},
+    {"id":"memory","type":"database","label":"个人记忆","sublabel":"偏好来源 · 按需召回","tag":"复用","pos":[700,482],"size":[210,84]},
+    {"id":"review","type":"security","label":"本机人工审阅","sublabel":"区分本地草稿与外部提案","tag":"扩展","pos":[370,482],"size":[210,84]},
+    {"id":"effect","type":"external","label":"Outbox","sublabel":"模拟邮件与日历 · 回执","tag":"复用","pos":[40,482],"size":[210,84]}
+  ],
+  "connections": [
+    {"from":"apple","to":"access","label":"提交","variant":"emphasis"},
+    {"from":"access","to":"commitment","label":"确认","variant":"emphasis"},
+    {"from":"commitment","to":"scheduler","label":"到期","variant":"emphasis"},
+    {"from":"scheduler","to":"router","label":"触发器","labelDy":75,"variant":"emphasis"},
+    {"from":"router","to":"policy","label":"观测结果","variant":"emphasis"},
+    {"from":"policy","to":"settle","label":"复核","variant":"emphasis"},
+    {"from":"settle","to":"sync","label":"变更序号","variant":"emphasis"},
+    {"from":"sync","to":"apple","label":"按需拉取","variant":"emphasis"},
+    {"from":"router","to":"reads","label":"受限工具","labelDy":75,"variant":"security"},
+    {"from":"reads","to":"memory","label":"可选检索","variant":"dashed"},
+    {"from":"settle","to":"review","label":"待审内容","labelDy":75,"variant":"security"},
+    {"from":"review","to":"effect","label":"仅批准后","variant":"security"}
+  ],
+  "cards": [
+    {"dot":"cyan","title":"同一对话，多条工作线程","items":["对话呈现关键变化，线程隔离执行权限。","改价保留历史，旧版结果不能覆盖新条件。"]},
+    {"dot":"emerald","title":"静默时也能验证工作","items":["静音仍积累证据和成果，暂停停止新检查。","宿主重启只补最近的有效时段。"]},
+    {"dot":"amber","title":"外部动作有独立授权","items":["回答问题和确认跟进都不允许对外发送。","原型的本地草稿不会进入外部发件箱。"]}
+  ]
+}
