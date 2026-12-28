@@ -1,0 +1,119 @@
+{
+  "scenario": "fare_change_and_resume",
+  "initial": {
+    "scope": "demo-owner-A",
+    "cursor": "c39",
+    "seq": 39,
+    "commitment": {
+      "id": "C7",
+      "version": 4,
+      "revision": 1,
+      "status": "active",
+      "limit": { "currency": "CNY", "minor": 200000 },
+      "best_minor": 186000
+    },
+    "artifact": { "id": "trip", "version": 1, "price_minor": 186000 }
+  },
+  "change": {
+    "method": "POST",
+    "path": "/api/proactive/v1/commands",
+    "request": {
+      "command_id": "K9",
+      "kind": "commitment.change_limit",
+      "commitment_id": "C7",
+      "expected_version": 4,
+      "expected_revision": 1,
+      "limit": { "currency": "CNY", "minor": 170000 }
+    },
+    "status": 200,
+    "response": {
+      "command_id": "K9",
+      "status": "applied",
+      "commitment_id": "C7",
+      "version": 5,
+      "revision": 2,
+      "committed_seq": 41
+    }
+  },
+  "conflict": {
+    "method": "POST",
+    "path": "/api/proactive/v1/commands",
+    "request": {
+      "command_id": "K10",
+      "kind": "commitment.change_limit",
+      "commitment_id": "C7",
+      "expected_version": 4,
+      "expected_revision": 1,
+      "limit": { "currency": "CNY", "minor": 175000 }
+    },
+    "status": 409,
+    "response": {
+      "command_id": "K10",
+      "code": "version_conflict",
+      "commitment_id": "C7",
+      "current_version": 5,
+      "current_revision": 2
+    }
+  },
+  "checks": [
+    { "id": "R13", "revision": 1, "amount_minor": 160000, "expected": "stale_revision" },
+    { "id": "R14", "revision": 2, "amount_minor": 193000, "expected": "above_limit" },
+    { "id": "R15", "revision": 2, "amount_minor": 166000, "expected": "new_low" }
+  ],
+  "sync": {
+    "method": "GET",
+    "path": "/api/proactive/v1/changes?after=c39",
+    "status": 200,
+    "response": {
+      "from_cursor": "c39",
+      "next_cursor": "c45",
+      "has_more": false,
+      "batches": [
+        {
+          "seq": 40,
+          "changes": [
+            { "kind": "message.add", "id": "M40", "commitment_id": "C8", "text": "今天的晨报已更新。" }
+          ]
+        },
+        {
+          "seq": 41,
+          "changes": [
+            { "kind": "commitment.limit_changed", "id": "C7", "version": 5, "revision": 2, "limit": { "currency": "CNY", "minor": 170000 }, "best_minor": null },
+            { "kind": "command.applied", "command_id": "K9" }
+          ]
+        },
+        {
+          "seq": 42,
+          "changes": [
+            { "kind": "activity.add", "id": "R13", "commitment_id": "C7", "revision": 1, "amount_minor": 160000, "reason": "stale_revision" }
+          ]
+        },
+        {
+          "seq": 43,
+          "changes": [
+            { "kind": "activity.add", "id": "R14", "commitment_id": "C7", "revision": 2, "amount_minor": 193000, "reason": "above_limit" }
+          ]
+        },
+        {
+          "seq": 45,
+          "changes": [
+            { "kind": "activity.add", "id": "R15", "commitment_id": "C7", "revision": 2, "amount_minor": 166000, "reason": "new_low" },
+            { "kind": "commitment.best_changed", "id": "C7", "revision": 2, "best_minor": 166000 },
+            { "kind": "artifact.published", "id": "trip", "version": 2, "commitment_id": "C7", "price_minor": 166000 },
+            { "kind": "message.add", "id": "M45", "commitment_id": "C7", "text": "东京直飞往返降到了 1,660 元。", "artifact_id": "trip", "artifact_version": 2 }
+          ]
+        }
+      ]
+    }
+  },
+  "expect": {
+    "after_replaying_sync_twice": {
+      "cursor": "c45",
+      "new_message_ids": ["M40", "M45"],
+      "new_activity_ids": ["R13", "R14", "R15"],
+      "best_minor": 166000,
+      "artifact_versions": [1, 2],
+      "external_effects": 0
+    }
+  }
+}

@@ -31,6 +31,8 @@
 
 ## SwiftUI 客户端怎样接入
 
+[代码模块规划](../PROACTIVE_CODE_ARCHITECTURE.md)列出两个应用入口、五个 Swift 共享模块、网页适配器和对应的 Go 文件。可从[代码依赖图](modules.html)查看模块引用，再用[改价样例](examples/fare-v1.json)核对命令与同步批次。
+
 [架构与模块设计](../PROACTIVE_AGENT_DESIGN.md)和[交互式架构图](agent.html)给出下一步的接入方案。首版建议由 Go 助理持有长期约定与检查进度。下列 Rust 观察机制供对照，保持独立部署。
 
 - **先接任务和对话。** [Go 助理的持久任务](../../go/assistant/README.md#tasks)已把任务绑定到原对话，保存进展、下次检查和结果，支持催办、取消和停滞后交还用户。建议两端共用任务标识和版本。用 Mac 打开旧报价，在 iPhone 改价，再让旧检查返回，验收它只进入历史，不能覆盖新条件或触发过时的提醒。

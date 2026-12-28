@@ -1,0 +1,269 @@
+# Proactive Agent 代码模块规划
+
+## 摘要
+
+在现有 `go/assistant` 中实现持续跟进。宿主掌握工作线程、工具权限与数据库事务，两个内部包分别负责纯规则和客户端协议。iOS 与 macOS 共享一个含五个模块的 Swift 包，网页保留离线演示并增加可替换的数据接口。三端用同一组样例验证改价、补查、同步和审阅。
+
+本文按代码落点组织，配合[产品与运行时设计](PROACTIVE_AGENT_DESIGN.md)、[双端原型](proactive/index.html)和[当前系统架构](../README.md#architecture)阅读。审阅基线为 2026-12-28 的 `ac24087`。下文未标为“现有”的文件、签名、表、命令和测试均为规划。现有仓库还没有 Apple 工程、设备 API 或机票服务。
+
+[交互式代码依赖图](proactive/modules.html) · [高清图](proactive/modules.png) · [运行时流程图](proactive/agent.html) · [跨端测试样例](proactive/examples/fare-v1.json)
+
+![实线指向主要代码依赖，虚线表示协议样例的测试依赖。](proactive/modules.png)
+
+## 1. 目录和依赖方向
+
+```text
+mini-loop/
+├── go/
+│   ├── cmd/miniloop-assistant/        现有，启动本机或 fleet
+│   ├── assistant/                     现有，按用户装配 App、执行和持久化
+│   │   ├── internal/
+│   │   │   ├── proactive/             约定、时间、证据、决策，无 I/O
+│   │   │   └── wirev1/                v1 请求、响应、错误和解码
+│   │   ├── *_test.go                  宿主集成测试，与实现同包
+│   │   └── web/                       现有的模拟信道页面
+│   ├── agent/                         现有，会话、模型回合与 ToolGate
+│   ├── mcp/                           现有，集成协议与传输
+│   ├── memory/                        现有，用户记忆文件
+│   └── sqlitestate/                   现有，会话持久化
+├── apple/
+│   ├── Proactive.xcodeproj/           iOS、macOS 两个应用目标
+│   ├── Apps/{iOS,macOS,Shared}/        平台入口、窗口、系统能力
+│   └── Packages/ProactiveKit/
+│       ├── Package.swift
+│       ├── Sources/{ProactiveDomain,AssistantClient,LocalStore,SyncEngine,ProactiveUI}/
+│       └── Tests/                     每个目标对应一个测试目标
+└── docs/proactive/
+    ├── index.html、app.js、session.js  现有的离线交互原型
+    ├── adapters/                      同一视图的演示与在线实现
+    └── examples/                      跨语言协议样例，随协议版本维护
+```
+
+**包的选择。** Go 保留同一 `go.mod` 和同一助理进程。`cmd/miniloop-assistant → assistant → {internal/proactive, internal/wirev1}`。两个内部包只依赖标准库，不互相引用，也不导入宿主。Go 的 `internal` 目录限制外部调用，宿主对启动器暴露自己的配置和装配接口。客户端与 Go 不共享源码。
+
+**状态所有权。** 约定、证据、成果、问题、设备回执和变更批次属于 `assistant.db`。会话、动作日志与租约继续由 `agent.db` 管理。用户确认的长期记忆由 `memory/` 管理。设备只持有可重建的投影和本机待提交操作。Rust 观察器、Python 工作区任务、独立 Temporal 服务不参与同一份约定的调度。首版不新增服务或第三方依赖。
+
+### 开发时先找哪个文件
+
+| 要改的行为 | 规则或协议入口 | 宿主入口 | 客户端入口 |
+| --- | --- | --- | --- |
+| 把“低于”改成可选的“低于或等于” | `proactive/fare.go`、`wirev1/commands.go` | `commitments.go`、`command_map.go` | `Commitments/PlanEditor.swift` 与网页表单 |
+| 会议改期时撤下旧问题 | `proactive/meeting.go` | `source_events.go`、`check_settle.go` | `Conversation/QuestionCard.swift` |
+| 调整静音、免打扰和延期通知 | `proactive/attention_policy.go` | `checks.go`、`check_settle.go` | `Settings/NotificationSettings.swift` |
+| 加一个新的只读来源 | `proactive/observation.go` | `evidence.go`、对应来源适配器、`app.go` | 仅在需要新增展示类型时改卡片 |
+| 改行程导出 | `wirev1/views.go` | `artifacts.go` | `Artifacts/ArtifactDetail.swift`、`ArtifactExporter.swift` |
+| 修复重连时漏消息 | `wirev1/changes.go` | `client_sync.go`、`fleet_vault.go` | `SyncCoordinator.swift`、`ProjectionStore.swift` |
+
+## 2. Go 代码怎么拆
+
+### 2.1 纯规则包 `go/assistant/internal/proactive`
+
+这里的函数接收不可变输入和显式时间，返回新值或拒绝原因。禁止读取当前全局用户、网络、模型、数据库和系统时钟。相同输入可以在测试中重放。
+
+| 文件 | 主要类型或函数 | 行为 |
+| --- | --- | --- |
+| `ids.go`、`commitment.go` | `CommitmentID`、`Revision`、`Generation`、`Commitment`、`ApplyEdit` | 业务标识、可编辑版本、状态转换、终态保护。改条件推进 revision，暂停或恢复推进 generation |
+| `plan.go` | `PlanDraft`、`SourceScope`、`ValidatePlan` | 检查目标、可读范围、触发方式、停止条件、必填项及授权上限。候选无执行权 |
+| `schedule.go` | `Schedule`、`SlotKey`、`NextDue`、`CatchUp` | 显式时区、当地时段、截止及补查。每日晨报以当地日期去重，机票允许一天多个时段 |
+| `observation.go` | `CheckRequest`、`Observation`、`Provenance` | 区分有效、无匹配、缺数据、失败。来源账号、来源事件、观测时间与有效期随事实传递 |
+| `fare.go`、`meeting.go`、`brief.go`、`clue.go` | `EvaluateFare`、`EvaluateMeeting`、`BuildBrief`、`ConsumeClue` | 比较同口径含税价，核对会议版本，汇总已验证材料，按稳定线索 ID 去重 |
+| `budget.go`、`attention_policy.go` | `BudgetView`、`History`、`Evaluate`、`Decision` | 先算成果与进度，再独立决定静默、延后、通知、提问或审阅。只计算额度需求，实际扣减在事务里 |
+
+金额用币种和整数最小单位表示。使用命名类型区分约定、检查、尝试和来源 ID。`Observation` 的证据为明确的类型变体，仅允许当前类型对应的有效内容。模型输出缺字段、数据时间倒退或币种不匹配时不能产生新低价。
+
+### 2.2 协议包 `go/assistant/internal/wirev1`
+
+| 文件 | 公开给宿主的能力 |
+| --- | --- |
+| `commands.go`、`decode.go` | `DecodeCommand` 按 `kind` 解为具体命令，如 `ChangeLimit`、`ConfirmPlan`。拒绝未知命令、重复关键字段、未知写字段、超限请求和尾随 JSON |
+| `views.go`、`changes.go` | 定义 `Snapshot`、`Card`、`ArtifactVersion`、`ChangeBatch`、`Tombstone` 与分页响应。只含已允许展示的数据 |
+| `receipts.go`、`errors.go` | `CommandReceipt`、`Conflict`、`ResetRequired`、`APIError`。稳定错误码与用户可读说明分开 |
+
+`assistant/command_map.go` 和 `assistant/view_map.go` 完成两种类型间的显式转换。数据库记录不直接序列化到客户端。解码层不接受来自正文的用户身份、审批人、权限或工作线程。禁止把 `any`、通用字典或未解码的 JSON 传到执行层。新的命令必须同时补解码、权限、映射、结果和反例测试。
+
+### 2.3 宿主包 `go/assistant`
+
+保留 [NewApp](../go/assistant/app.go) 为每个用户的装配入口。[App.Start](../go/assistant/app.go) 已启动 Router、Scheduler、Poller、Outbox 和 Preparer。把新能力挂在这些循环上。时间由现有时钟注入，取消由 App 上下文传播。停机先停止接收新工作，再等待已有执行退出，最后关闭存储。
+
+| 模块与拟新增文件 | 现有接入点 | 谁负责什么 |
+| --- | --- | --- |
+| 装配 `proactive_config.go` | [main.go](../go/cmd/miniloop-assistant/main.go)、[fleet.go](../go/cmd/miniloop-assistant/fleet.go)、[app.go](../go/assistant/app.go) | 显式开关、读来源、成本限制、设备入口。本机和 fleet 共用校验。关闭时保持原有入口和默认行为 |
+| 设备入口 `device_api.go`、`devices.go` | [server.go](../go/assistant/server.go)、[fleet_http.go](../go/assistant/fleet_http.go) | 认证、配对、撤销、范围检查、请求大小和错误映射。传入已核验的 `DevicePrincipal` |
+| 理解与建议 `plan_drafts.go` | [rules.go](../go/assistant/rules.go)、[triage.go](../go/assistant/triage.go) | 明确指令先解析，歧义时提问。读模型提取的候选，验证来源，保存用户看到的确切版本。不可直接激活 |
+| 命令与约定 `device_commands.go`、`commitments.go` | [store.go](../go/assistant/store.go)、[control.go](../go/assistant/control.go) | 幂等回执、确认草案、改价、改节奏、静音、暂停、恢复、终止和手动检查。确认时绑定独立线程 |
+| 时间与事件 `checks.go`、`source_events.go` | [routines.go](../go/assistant/routines.go)、[poller.go](../go/assistant/poller.go)、[standby.go](../go/assistant/standby.go) | 到期、人工、来源事件汇入同一个领取入口。事件去重、来源游标、到期扫描、在途排他、下次唤醒 |
+| 执行 `check_runner.go`、`check_jobs.go` | [router.go](../go/assistant/router.go)、[jobs.go](../go/assistant/jobs.go) | 专用分派，构造只读执行范围。简单检查直读，复杂准备经受限会话。子作业绑定检查、条件版本与尝试 |
+| 取证 `evidence.go`、`fare_source.go`、`mock_fares.go` | [connector.go](../go/assistant/connector.go)、[tools.go](../go/assistant/tools.go) | 首版注入模拟查价源，区分模拟和真实来源。按来源分别定义窄读取接口。外部原文按数据处理 |
+| 上下文 `memory_context.go`、`memory_edits.go` | [retrieval.go](../go/assistant/retrieval.go)、[facts.go](../go/assistant/facts.go)、[nightly.go](../go/assistant/nightly.go) | 读取相关且仍有效的偏好，记录依赖版本。文件写入有意图和对账步骤，更新或删除后清理派生索引 |
+| 结算 `check_settle.go`、`check_recovery.go` | [settle.go](../go/assistant/settle.go)、[store.go](../go/assistant/store.go) | 提交前复核执行资格。成功、过期、失败、重排、恢复统一校验尝试号。Router 决定发布，Store 负责原子落库 |
+| 成果与审阅 `artifacts.go`、`local_drafts.go` | [report.go](../go/assistant/report.go)、[outbox.go](../go/assistant/outbox.go) | 版本化成果、待回答问题、草稿保存或放弃。外部 Proposal 仍由人工另行批准，只有 Outbox 执行 |
+| 读模型与同步 `client_views.go`、`client_sync.go`、`client_changes.go` | [changes.go](../go/assistant/changes.go)、[remote.go](../go/assistant/remote.go) | 生成有权查看的视图、历史分页、快照、增量与删除标记。订阅通知只唤醒读取，数据库持有真实进度 |
+| 迁移与运行状况 `proactive_schema.go`、`proactive_health.go` | [store.go](../go/assistant/store.go)、[health.go](../go/assistant/health.go) | 版本化迁移、约束、启动检查和脱敏指标。持久异常写业务状态，内存健康面板只作汇总 |
+
+名称是文件建议。首版用具体的 Store、Router 和 Scheduler。只在需要替换的来源、模型准备与客户端传输边界引入接口，避免为每张表再造一套接口和实现。
+
+## 3. 接口、事务和故障路径
+
+### 3.1 编排接口草案
+
+以下是 Go 包内接口草案，类型名和签名供实现对齐，省略结构体定义。`DevicePrincipal` 由认证入口创建。`command` 是在宿主内完成协议转换后的有限命令集合。`fareReader` 只提供报价读取，执行者拿不到发送或购买能力。
+
+```go
+// package assistant
+type fareReader interface {
+    Quote(context.Context, proactive.FareQuery) (proactive.FareQuote, error)
+}
+
+type commandHandler interface {
+    ApplyCommand(context.Context, DevicePrincipal, command) (commandReceipt, error)
+}
+
+type checkQueue interface {
+    ClaimCheck(context.Context, checkOrigin, time.Time) (claimResult, error)
+    BeginAttempt(context.Context, Trigger, time.Time) (attempt, error)
+    FinishAttempt(context.Context, attempt, checkOutcome, time.Time) error
+}
+
+type clientReader interface {
+    Snapshot(context.Context, DevicePrincipal) (clientSnapshot, error)
+    Changes(context.Context, DevicePrincipal, cursor, int) (changePage, error)
+}
+```
+
+接口由使用者定义。`commandHandler` 与 `clientReader` 由每用户应用提供，`checkQueue` 可直接由 `*Store` 实现。`ClaimCheck` 只做时段领取与触发器入队，`ClaimBatch` 才负责派工。`BeginAttempt` 绑定已领取的触发器及其尝试号，不再增加一次领取计数。`FinishAttempt` 内部调用事务助手，不能嵌套已开启事务的公开方法。
+
+### 3.2 三条写入路径
+
+[openSQLite](../go/assistant/store.go) 使用 `SetMaxOpenConns(1)`。每次提交只由最外层调用 `Store.inTx`，内部助手接受同一个 `*sql.Tx` 或 `queryer`。若在事务内再经 `s.db` 查询，可能等待自己正在占用的连接。网络、模型、文件和推送均在事务外执行。提交成功后才通过 `changes.signal()` 唤醒等待者。
+
+| 入口和建议调用顺序 | 同一事务内的写入 | 提交之后 |
+| --- | --- | --- |
+| `device_api.go → ApplyCommand → applyCommandTx` | 再验设备及权限，检查回执、期望版本，写业务变更、账本、客户端变更和命令回执 | 返回已提交的版本，必要时唤醒 Scheduler 或 Router。异步只承诺已持久入队 |
+| `Scheduler.Tick / 来源入站 / 手动请求 → claimCheckTx` | 比较状态和时段，写检查、在途占用、预算预留、下一到期及触发器。事件入口同时推进来源游标 | 唤醒 Router。若有在途检查，持久保存尚未消费的新事件，禁止只前移游标 |
+| `Router.dispatch → runCheck → FinishAttempt → settleCheckTx` | 校验尝试，保存证据，按最新条件决定成果、消息和下一步。调用共用 `settleTx` 写触发器终态和账本，再追加变更批次 | 客户端拉取。若有新资料需补做准备，消费事务中已登记的作业 |
+
+将 [Store.Settle](../go/assistant/settle.go) 的事务体抽成 `settleTx`。原入口继续包装 `inTx`，新增入口在同一事务复用其必要部分。提问、成果版次、受众、消息关联必须能取得真实插入 ID。私有结果不走旧公开消息写入分支。任一约束失败，连同触发器终态一起回滚。
+
+### 3.3 表的写入者和查询键
+
+下表是逻辑分组。一个用户的数据目录是隔离边界。新增迁移在 `OpenStore` 内执行，启动恢复和后台循环之前检查版本。只为助理库增加表，不能借共用的 `openSQLite` 顺手改造模拟世界数据库。
+
+| 在 `assistant.db` 中新增 | 负责写入的文件 | 关键约束和索引 |
+| --- | --- | --- |
+| `plan_drafts`、`commitments`、`commitment_revisions` | `plan_drafts.go`、`commitments.go` | 草案版次只确认一次。约定历史唯一键为 ID 与 revision，活跃约定按 `status, next_due_at` 扫描 |
+| `checks`、`check_attempts`、`budget_reservations` | `checks.go`、`check_settle.go` | 时段键按约定、条件版本、触发种类和来源键唯一。每个约定至多一个在途检查。预算预留按尝试和资源种类去重 |
+| `source_offsets`、`source_events`、`observations` | `source_events.go`、`check_settle.go` | 外部事件按账号和来源事件 ID 去重。样本绑定检查与观测时间，活动按约定、时间、ID 稳定分页 |
+| `artifacts`、`artifact_versions`、`local_drafts` | `artifacts.go`、`local_drafts.go` | 成果 ID 与版次唯一。保存输入来源与偏好版本。已审阅内容不可原地替换 |
+| `contact_decisions`、`message_links`、`client_messages` | `check_settle.go`、`client_views.go` | 记录静默原因与联系键。私有消息按联系键去重，关联成果版本。与原 `channel` 使用不同的 ID 命名空间 |
+| `devices`、`device_commands`、`client_changes` | `devices.go`、`device_commands.go`、`client_changes.go` | 设备与命令 ID 唯一。每次业务提交关联一个不可拆分的变更批次，按序号取增量。按授权版本校验游标 |
+| `memory_edit_intents`、`artifact_inputs` | `memory_edits.go`、`artifacts.go` | 按操作 ID 幂等，按偏好 ID 反查依赖的成果。文件写前持久登记，启动时核对未完成写入 |
+
+新页面将可见的旧消息和私有消息映射成一条时间线。新约定从既有聊天创建时可保留 `channel.id`，来自设备专用入口时保留私有源消息 ID。设备专用问题、草稿及失败摘要只进入受众受限的投影，触发器与账本仅存脱敏引用。旧网页、远程桥、搜索、夜间整理和诊断接口都要检查，不能通过另一条读取路径重新暴露正文。
+
+### 3.4 复用现有代码时必须一起改的路径
+
+| 现有行为 | 拟改动与测试断言 |
+| --- | --- |
+| [ClaimBatch](../go/assistant/store.go) 会合并同线程触发器 | 新检查作为首项时单独执行，普通首项也不能带走检查。`Runnable` 与领取条件一致。聊天保留槽只给用户对话 |
+| [Router.dispatch](../go/assistant/router.go) 会执行普通规则、画像预取和会话选择 | 在 `prepare` 前识别专用检查及其回调。未命中条件走确定性分支。受限会话禁止复用权限更宽的旧会话。缺少 report 时不走普通通知兜底 |
+| [settleTrigger](../go/assistant/settle.go) 校验运行中状态，`RetryTrigger` 按 ID 更新 | 专用路径同时比较触发器 ID、尝试号、检查 ID、执行代次和当前占用者。旧尝试不能完成或重排新尝试。旧条件下的合法返回只关闭自己的检查并记录历史 |
+| [ReprocessTrigger](../go/assistant/control.go) 可重置失败任务尝试次数 | 屏蔽旧接口对专用检查的重试。`RequeueInterrupted` 耗尽时解除占用、记失败并交还，不能遗留永久占用或向旧渠道发敏感错误 |
+| [FinishJob](../go/assistant/jobs.go) 入队 `job.done`，[answerQuestion](../go/assistant/report.go) 入队 `user.answer` | 通过关联记录找回旧版次和线程，核对作业、问题、截止与取消。旧路由禁止处理设备专用问题。回答没有外部批准权 |
+| [RemotePending](../go/assistant/remote.go) 扫描旧信道非用户消息 | 私有输出先用独立 `client_messages`。对成功、失败、重试耗尽、取消、恢复分别断言零远程副本 |
+| [Fleet.open](../go/assistant/fleet.go) 直接使用 `app.routes()` | 设备路由自身强制认证，不能只在本机 `App.Handler` 外层检查。设备入口只暴露 v1 子路由，不能凭设备身份访问旧模拟器或提案批准。`chat.post` 复用原有租户配额检查 |
+| [serveStored](../go/assistant/fleet_vault.go) 对 GET 直接放行 | 有远程存储时，新增读取先生成同一快照的响应，确认对应检查点和写入者仍有效后才放行。若无法证明已持久化则返回可重试失败。仅过滤 seq 再读取较新的业务行仍会泄露未确认结果 |
+
+[standby.go](../go/assistant/standby.go) 还要纳入约定下次检查、延期提醒、草稿到期和重试时间。启动时先按数据实例恢复，再启动调度。新能力关闭时，旧的未完成专用触发器不得落入普通 worker。回退前关闭新入口、停止领取并排空或隔离专用触发器。
+
+## 4. 客户端协议和共享样例
+
+`/api/proactive/v1` 的六条业务路由沿用[接入合同](PROACTIVE_AGENT_DESIGN.md)。下表补充原型动作的落点，便于拆分 `device_api.go` 的处理器。客户端读取 `Snapshot.capabilities` 决定可见操作，服务端在执行时独立校验。客户端不能自选生产数据源或授予权限。
+
+| 原型行为 | v1 请求或命令 | 必要的保护 |
+| --- | --- | --- |
+| 首屏、刷新、增量、活动、导出 | `GET /snapshot`、`/changes`、`/commitments/{id}/activity`、`/artifacts/{id}/versions/{n}` | 活动稳定分页。导出指定版次，不混用较新的报价或偏好 |
+| 发送文字、确认或忽略建议 | `POST /commands` 的 `chat.post`、`plan.confirm`、`plan.dismiss` | 消息和草案使用永久 ID。确认携带草案版次和选定来源，缺必填项时仅回到编辑 |
+| 改价、改时间、立即检查、补线索 | `commitment.change_limit`、`commitment.edit_schedule`、`commitment.check_now`、`clue.add` | 对照目标 ID 与版本。立即检查也遵守在途占用和额度。线索带独立 ID |
+| 暂停、恢复、单项静音、全局静音和结束 | `commitment.pause`、`commitment.resume`、`commitment.mute`、`settings.mute_all`、`commitment.end` | 静音写明确布尔值，防止重试翻转。恢复不续期已截止约定 |
+| 编辑偏好与重算 | `memory.add`、`memory.edit`、`memory.delete`、`artifact.regenerate` | 绑定偏好 ID、所见版次和来源。新成果另建版次 |
+| 回答问题、保存或放弃开场白 | `question.answer`，另用 `POST /local-drafts/{id}/review` | 回答携带问题 ID，审阅另验草稿版本、权限和时限。只接受 `save_local` 或 `discard`，没有外发选项 |
+| 推进演示、重置、导航、外观 | 无在线写入 | 模拟时钟与重置只存在于演示适配器。选中项、滚动位置和外观留在当前窗口 |
+
+### 一条改价命令怎样穿过模块
+
+[可解析的场景样例](proactive/examples/fare-v1.json)包含请求、回执、冲突、检查结果和增量响应。它是拟议合同的测试输入。`initial`、`checks` 和 `expect` 是测试数据，只有相应的请求与响应对象会进入 HTTP。时间统一用带时区的时间串，价格按分传递，业务 ID 为不透明字符串。序号在协议允许的安全整数范围内比较，游标本身不由客户端拼接。
+
+1. iPhone 的 `FareCard` 绑定 C7 的版本 4、条件版本 1。`CommandQueue` 为改价 1,700 元生成 K9，先保存待提交操作。Mac 继续显示尚未刷新的旧卡。
+2. `AssistantClient` 编码请求，`wirev1.DecodeCommand` 解析，`command_map.go` 转换业务类型。`ApplyCommand` 先查回执，再比较版本，提交新条件和批次。K9 重发返回首次结果，旧版本的 K10 返回 409。
+3. 回执中的 `committed_seq=41` 仅标识这次写入。若设备还在 39，须从已有游标取回 40、41，不能直接推进。`Changes` 先通过 `changeFeed.next()` 订阅再查持久变更，无结果才等待。权限变更、超时或唤醒后重新校验身份。
+4. `EvaluateFare` 排除旧版迟到的 1,600 元。1,930 元只写活动，1,660 元写行程 v2 和一条主动消息。`ProjectionStore` 在一个本地事务中安装同一批次的所有变化和游标，失败时两者都回滚。
+5. Mac 刷新后旧卡只读，当前卡打开行程 v2。重复投递同一批次不会增加消息数。下一次重算产生 v3 时，已经打开的 v2 仍按 v2 导出。
+
+样例中 40 是另一件事的晨报，41 是改价。44 模拟当前设备不可见的提交，服务端没有返回它的内容。客户端检查 `from_cursor` 是否等于本地游标，并核对批次严格递增。序号不要求连续。`next_cursor` 只在本页所有完整批次成功落库后保存，失败可从旧游标重读。已应用的整页重复到达时直接忽略。客户端不主动索取被过滤的序号。
+
+## 5. iOS 与 macOS 的工程边界
+
+建议建一个本地 Swift Package，五个库目标各有独立测试。两个应用目标负责装配和系统入口，导入共享包的必要产品。下表列出库目标间完整的直接依赖，图里只画主路径。
+
+| 目标 | 直接依赖 | 主要文件与职责 |
+| --- | --- | --- |
+| `ProactiveDomain` | 无其他包内依赖 | `IDs.swift`、`Commitment.swift`、`Observation.swift`、`Message.swift`、`Artifact.swift`、`LocalDraft.swift`、`Memory.swift`、`ClientCommand.swift`、`ChangeBatch.swift`。值类型、展示状态和命令，不复制宿主的主动联系规则 |
+| `AssistantClient` | `ProactiveDomain` | `Transport.swift`、`WireDTO.swift`、`CommandCodec.swift`、`APIError.swift`、`DeviceSession.swift`。认证请求、解码和域类型转换。凭据由应用注入 |
+| `LocalStore` | `ProactiveDomain` | `ProjectionStore.swift`、`ChangeReducer.swift`、`PendingCommandStore.swift`、`Migration.swift`。设备私有缓存、更新与删除、待提交命令、实例及游标。首选本机 SQLite，不打开宿主数据库 |
+| `SyncEngine` | `ProactiveDomain`、`AssistantClient`、`LocalStore` | `SyncCoordinator.swift`、`CommandQueue.swift`、`SessionScope.swift`、`AssistantSession.swift`。协调登录实例、快照、增量、前后台和冲突。为界面提供订阅与命令接口 |
+| `ProactiveUI` | `ProactiveDomain`、`SyncEngine` | `Features/`、`Components/`、`Navigation/`。从共享会话读取状态，发出用户意图，不直接访问网络、数据库或密钥 |
+
+### 视图与平台装配
+
+| 路径 | 组件 | 管理的状态 |
+| --- | --- | --- |
+| `Apps/Shared/` | `AppContainer`、`CredentialStore`、`NotificationRouter`、`ArtifactExporter` | 每登录实例装配一次依赖。凭据存 Keychain。通知只提供定位信息，先同步再打开。导出按成果 ID 与版次 |
+| `Apps/iOS/` | `ProactivePhoneApp`、`PhoneRoot`、`TaskSheet` | 导航栈、头像入口、单列详情、底部操作表单 |
+| `Apps/macOS/` | `ProactiveMacApp`、`MacRoot`、`TaskInspector`、`MenuCommands` | 侧栏、对话、检查记录、多窗口选中项与快捷键。窗口不启动第二套调度 |
+| `Features/Conversation/` | `ConversationView`、`Composer`、`FareCard`、`QuestionCard` | 消息 ID、所见条件版本、未发送输入和发送进度 |
+| `Features/Commitments/`、`Features/Activity/` | `TaskList`、`PlanEditor`、`TaskDetail`、`ActivityTimeline` | 目标、下次检查、数据时效、静默原因、历史分页与冲突选择 |
+| `Features/Artifacts/`、`Features/DraftReview/` | `ArtifactLibrary`、`ArtifactDetail`、`DraftReview` | 指定成果版次、来源、审阅过期与本地回执 |
+| `Features/Memory/`、`Features/Settings/`、`Features/Search/` | `PreferenceEditor`、`NotificationSettings`、`DeviceList`、`SearchView` | 偏好来源、设备权限、静音、删除确认和有权查看的结果 |
+
+### 并发与离线规则
+
+- 用 `@MainActor` 隔离界面可观察状态和导航。`SyncCoordinator` 作为 actor 协调每个登录实例的一条同步循环。`ProjectionStore` 串行执行本地事务。跨隔离边界传递不可变的 `Sendable` 值，不能传数据库连接或 SwiftUI 对象。
+- 每次异步返回先核对用户、数据实例、登录代次与授权版本。登出、切换用户或撤销配对时取消旧请求，拒收迟到响应。Mac 关闭一个窗口不影响其他窗口的共享同步。
+- 待提交操作按实体排队。断网或 503 用同一命令 ID 重试。409 暂停该实体的后续写入，给用户显示差异。旧游标失效时重建缓存，保留并重新校验未完成命令。审批和恢复授权不进入离线重放队列。
+- 数据保留按用户和实例分区。收到删除标记后同步删除搜索项、预览和可重建的文件缓存。撤权后不展示旧缓存。系统通知只触发补拉，不携带敏感正文或当成执行成功的依据。
+
+## 6. 网页原型如何迁移
+
+[docs/proactive](proactive/README.md) 是设计原型，[go/assistant/web](../go/assistant/web/index.html) 是现有助理模拟信道。保留两个入口的职责。第一步在网页视图和当前内存状态之间加窄接口，先用现有测试固定行为，再换数据源。
+
+| 现有代码 | 拟拆文件 | 迁移规则 |
+| --- | --- | --- |
+| [app.js](proactive/app.js) 的 `render`、`conversation`、`rail`、`listPage` | `views.js`、`view-state.js` | 只消费投影。选中任务、导航和输入焦点独立于宿主状态 |
+| `post`、`act`、`submit` | `commands.js` | 明确动作生成类型化命令。自然语言交给宿主理解。用实体 ID 和版本替代数组下标、焦点推断及按钮翻转 |
+| `options`、`flightSheet`、`docSheet`、`exportTrip` | `cards.js`、`artifacts.js` | 历史卡只读，按指定版本取回成果。在线导出不能用当前偏好临时重算已打开的旧行程 |
+| [session.js](proactive/session.js) 的 `newSession`、`wake`、`checkFare`、`reviewDraft` | `adapters/demo.js` | 封装现有内存、模拟时钟和本地存储。模拟报价、固定晨报及行程生成器仅在演示模式加载 |
+| 新增真实宿主入口 | `adapters/http.js`、`sync.js` | 实现 `snapshot()`、`changes(cursor)`、`submit(command)`、`review(id, decision)` 和版本化查询。鉴权失败显示断开，不自动切到演示数据 |
+
+离线入口继续支持直接打开 `index.html`，以经典脚本加载本地资源。在线走宿主同源、受限的开发入口，不能为了让 `file://` 直连而放宽跨域或回环防护。两种模式使用不同的存储命名空间。原型的“推进演示”和“重置”不可映射为线上命令。
+
+## 7. 按提交拆分的实施计划
+
+先交付一条完全可测试的路径，再逐步增加来源和设备。每个步骤都包含对应的失败用例。新逻辑在现有入口默认关闭。
+
+| 顺序 | 首批文件或改动 | 完成条件与建议测试 |
+| --- | --- | --- |
+| 1. 固定合同和规则 | `internal/proactive/{commitment,fare,schedule,attention_policy}.go`、`internal/wirev1/{commands,decode,changes}.go` | `fare_test.go`、`schedule_test.go`、`codec_test.go`。使用固定时间重放样例。等于限价不提醒，改价后清空旧基线，未知写命令拒绝。规则包不导入宿主 |
+| 2. 持久接纳 | `proactive_schema.go`、`commitments.go`、`device_commands.go`、`client_changes.go` | `command_store_test.go`、`migration_test.go`。升级旧库后原任务可用，同键同文返回相同回执，异文拒绝。两个设备只能成功改价一次 |
+| 3. 查价与恢复 | `checks.go`、`check_runner.go`、`mock_fares.go`、`check_settle.go`，接入 Router 与 Scheduler | `check_recovery_test.go`、`check_settle_test.go`。覆盖 13 次检查，领取、读完、结算各处中断。旧结果不影响最新条件。静默路径不调用模型、不产生远端消息 |
+| 4. 宿主到网页 | `device_api.go`、`client_sync.go`、网页适配器 | `device_api_test.go`、`sync.test.js`。从 39 恢复到 45，晨报和降价消息各出现一次。覆盖无权限、撤销、旧游标、重复页、提交失败和离线演示 |
+| 5. 会议、晨报、线索与偏好 | `check_jobs.go`、`artifacts.go`、`local_drafts.go`、`memory_edits.go` | `meeting_test.go`、`draft_test.go`、`memory_edits_test.go`。会议改期撤销旧问题。每日只发一期。删除偏好不再被重建。保存草稿绝不调用 Outbox |
+| 6. 原生应用 | `ProactiveKit` 五个目标、两个平台装配根 | `CommandCodecTests`、`ProjectionStoreTests`、`SyncCoordinatorTests`、双端界面测试。覆盖两窗口共享会话、切换账号时迟到响应、旧卡导出、离线冲突和推送丢失 |
+| 7. 常在线部署 | `standby.go`、`fleet_http.go`、`fleet_vault.go`、真实只读适配器 | `fleet_proactive_test.go`。验证休眠唤醒、写入者更替、旧节点拒绝提交、未确认检查点不可见、设备范围和额度不被绕过 |
+
+### 测试数据如何共享
+
+- 把 [fare-v1.json](proactive/examples/fare-v1.json) 当作语言无关的场景数据。Go 对照请求和回执、JS 重放变更页、Swift 同时测试解码和本地状态。测试读取同一个仓库文件或在测试构建时复制，禁止在生产包中嵌入测试报价。
+- 后续按同一格式补充 `meeting-expired-v1.json`、`revoked-device-v1.json`、`cursor-reset-v1.json`、`delete-memory-v1.json`。兼容新增的只读展示字段，无法理解的状态变更不能静默跳过并推进游标。破坏性变更另起协议版本。
+- 将结构检查放在测试中。Go 用导入关系检查两个内部包无反向依赖，Swift 用包目标依赖检查界面不直接触达数据库。旧版合同、数据库迁移及回退测试要和新实现同批提交。
+
+[设计审阅与验证记录](audits/proactive-modules-2026-12-28.md)标明本次实际运行的检查。上表是后续编码的验收计划。

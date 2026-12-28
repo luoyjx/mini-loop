@@ -274,7 +274,15 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-28**, baseline `86b53fb`. The
+Architecture review **2026-12-28**, baseline `ac24087`. The
+[Proactive code plan](docs/PROACTIVE_CODE_ARCHITECTURE.md) maps the proposed
+Go packages, shared Swift targets and web adapters to the current assistant.
+The [dependency diagram](docs/proactive/modules.html) and
+[contract example](docs/proactive/examples/fare-v1.json) are design artifacts.
+This review leaves runtime ownership, entry points and defaults unchanged.
+See the [checks](docs/audits/proactive-modules-2026-12-28.md).
+
+Previous review **2026-12-28**, baseline `86b53fb`. The
 [Proactive Agent design](docs/PROACTIVE_AGENT_DESIGN.md) maps the Apple
 prototype to the optional Go assistant. Its [target architecture](docs/proactive/agent.html)
 separates ongoing commitments from bounded tasks and local draft review
@@ -4596,6 +4604,7 @@ Check the Python contract snapshot before extending the Go port:
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
 | How would Proactive keep working across Apple devices? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
+| Where would each Proactive feature live in code? | [Packages, interfaces and tests](docs/PROACTIVE_CODE_ARCHITECTURE.md) · [Dependency diagram](docs/proactive/modules.html) |
 | What informed the token-efficiency design? | [Token-efficiency components](docs/TOKEN_EFFICIENCY_COMPONENTS.md) |
 | What is the Python-to-Go migration sequence and current parity? | [Go port plan](GO_PORT_PLAN.md), [parity matrix](GO_PARITY_MATRIX.md), [public scope inventory](GO_PUBLIC_SURFACE_INVENTORY.md), and [provider scope audit](GO_PROVIDER_SCOPE_AUDIT.md) |
 | What has been taken from the Codex harness, and what is left? | [Codex parity plan](docs/CODEX_PARITY_PLAN.md) |

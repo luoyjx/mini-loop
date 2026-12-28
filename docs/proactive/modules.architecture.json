@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Proactive · 代码模块与依赖方向",
+    "subtitle": "规划稿  /  实线指向主要依赖，虚线指向三端共同验证的协议样例。运行时仅通过版本化 API 交互。",
+    "output": "docs/proactive/modules.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "animation": "none",
+    "viewBox": [1460, 620],
+    "views": [
+      {"id":"host","label":"Go 宿主","focus":["launch","assistant","rules","wire"],"note":"进程负责装配。assistant 保留调度、工作线程和数据库事务。两个内部包不依赖宿主，也不互相引用。"},
+      {"id":"contract","label":"协议兼容","focus":["wire","examples","web","transport"],"note":"Go、网页和 Swift 从同一组样例验证字段、版本冲突、变更批次和本地草稿。虚线仅表示测试依赖。"},
+      {"id":"apple","label":"Swift 共享包","focus":["apps","ui","sync","cache","transport","domain"],"note":"两端装配相同的同步与缓存能力。窗口导航各自独立，一个登录实例只保留一个同步循环。"},
+      {"id":"price","label":"修改提醒价","focus":["ui","sync","transport","examples","wire","assistant","rules"],"note":"界面提交带版本的命令。网络层负责协议转换，宿主校验目标与版本，纯规则计算新条件，事务提交后客户端按游标拉取。"}
+    ]
+  },
+  "components": [
+    {"id":"rules","type":"backend","label":"internal/proactive","sublabel":"约定 · 时段 · 证据 · 判定","tag":"拟新增","pos":[30,52],"size":[216,84]},
+    {"id":"assistant","type":"backend","label":"go/assistant","sublabel":"用例编排 · 调度 · 事务","tag":"扩展现有包","pos":[326,52],"size":[216,84]},
+    {"id":"wire","type":"backend","label":"internal/wirev1","sublabel":"命令解码 · 视图 · 错误","tag":"拟新增","pos":[622,52],"size":[216,84]},
+    {"id":"examples","type":"external","label":"v1 协议样例","sublabel":"请求 · 回执 · 同步批次","tag":"测试输入","pos":[918,52],"size":[216,84]},
+    {"id":"web","type":"frontend","label":"网页适配器","sublabel":"演示与在线模式分离","tag":"拟扩展","pos":[1214,52],"size":[216,84]},
+    {"id":"launch","type":"backend","label":"miniloop-assistant","sublabel":"本机或 fleet 装配","tag":"现有入口","pos":[326,250],"size":[216,84]},
+    {"id":"transport","type":"frontend","label":"AssistantClient","sublabel":"认证 · 请求与响应映射","tag":"Swift 规划","pos":[918,250],"size":[216,84]},
+    {"id":"domain","type":"frontend","label":"ProactiveDomain","sublabel":"值类型 · 业务标识 · 命令","tag":"Swift 规划","pos":[1214,250],"size":[216,84]},
+    {"id":"apps","type":"frontend","label":"iOS 与 macOS","sublabel":"双端装配 · 窗口导航","tag":"App 规划","pos":[30,448],"size":[216,84]},
+    {"id":"ui","type":"frontend","label":"ProactiveUI","sublabel":"视图 · 表单 · 交互状态","tag":"Swift 规划","pos":[474,448],"size":[216,84]},
+    {"id":"sync","type":"frontend","label":"SyncEngine","sublabel":"唯一同步循环 · 命令队列","tag":"Swift 规划","pos":[918,448],"size":[216,84]},
+    {"id":"cache","type":"database","label":"LocalStore","sublabel":"本地投影 · 游标 · 待提交","tag":"Swift 规划","pos":[1214,448],"size":[216,84]}
+  ],
+  "connections": [
+    {"from":"launch","to":"assistant","variant":"emphasis"},
+    {"from":"assistant","to":"rules","variant":"emphasis"},
+    {"from":"assistant","to":"wire","variant":"emphasis"},
+    {"from":"wire","to":"examples","variant":"dashed"},
+    {"from":"web","to":"examples","variant":"dashed"},
+    {"from":"transport","to":"examples","variant":"dashed"},
+    {"from":"apps","to":"ui","variant":"emphasis","label":"界面装配"},
+    {"from":"ui","to":"sync","variant":"emphasis","label":"读取与提交"},
+    {"from":"sync","to":"transport","variant":"emphasis"},
+    {"from":"sync","to":"cache","variant":"emphasis"},
+    {"from":"transport","to":"domain"},
+    {"from":"cache","to":"domain"}
+  ],
+  "cards": [
+    {"dot":"emerald","title":"宿主决定做什么","items":["业务规则不持有数据库、设备或模型。","检查、成果、消息与同步批次由宿主结算。"]},
+    {"dot":"amber","title":"协议决定怎样交换","items":["同一份请求在三端表达同一项操作。","设备认证与授权由宿主执行。"]},
+    {"dot":"cyan","title":"客户端呈现已确认的事实","items":["待提交与已生效分开显示。","只有完整批次入库后才推进本地游标。"]}
+  ]
+}
