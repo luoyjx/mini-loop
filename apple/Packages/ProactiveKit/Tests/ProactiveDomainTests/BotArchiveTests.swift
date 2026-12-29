@@ -106,6 +106,78 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func correctingARememberedDatePreservesNoteOrderAndOriginalHistory() throws {
+    try withBotDirectory { folder in
+        let first = "Remember that the release date is October 14."
+        let id: String
+        let original: [BotMessage]
+        do {
+            let archive = try BotArchive(directory: folder)
+            id = try archive.create(named: "Launch")
+            original = try archive.send(first, to: id)
+            try archive.send("Remember that Maya owns the launch notes.", to: id)
+            for index in 0..<31 { try archive.send("Entry \(index)", to: id) }
+            try archive.send("Remember that the release date is December 3.", to: Bot.originalID)
+            try archive.send("Actually, the release date is October 21.", to: id)
+            try archive.rename(id, to: "Release")
+        }
+        let archive = try BotArchive(directory: folder)
+        let history = try archive.messages(for: id, limit: 120)
+        #expect(Array(history.prefix(2)) == original)
+        let earliest = try archive.send("What was my first message?", to: id)
+        #expect(earliest.last?.text == "Your first message was “\(first)”")
+        let answer = try archive.send("What is the release date?", to: id)
+        let date = try #require(answer.last?.text)
+        #expect(date.contains("October 21") && !date.contains("October 14"))
+        let notes = try archive.send("What do you remember?", to: id)
+        #expect(notes.last?.text == "• the release date is October 21.\n• Maya owns the launch notes.")
+        try archive.send("Remember that the release date is October 22.", to: id)
+        let updated = try archive.send("What do you remember?", to: id)
+        #expect(updated.last?.text == "• the release date is October 22.\n• Maya owns the launch notes.")
+        let other = try archive.send("What do you remember?", to: Bot.originalID)
+        #expect(other.last?.text == "• the release date is December 3.")
+    }
+}
+
+@Test func dateCorrectionsAndQuestionsRequireAnExistingNote() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = Bot.originalID
+        try archive.send("The release date is October 14.", to: id)
+        try archive.send("October 17.", to: id)
+        try archive.send("Actually, the release date is October 21.", to: id)
+        try archive.send("What is the release date?", to: id)
+        let notes = try archive.send("What do you remember?", to: id)
+        #expect(notes.last?.text.contains("haven’t asked") == true)
+    }
+}
+
+@Test func correctionsOnlyReplaceTheExactNamedDateAndIgnoreLegacyChat() throws {
+    try withBotDirectory { folder in
+        let id = Bot.originalID
+        var seed = try legacyBotSample()
+        for text in ["Remember that the release date is April 15.",
+                     "Actually, the release date is May 1."] {
+            seed = try seed.preview(InboxCommand(.chat, "main", revision: seed.revision, text: text), at: 12345)
+        }
+        try JSONEncoder().encode(seed).write(to: folder.appendingPathComponent("office-v1.json"))
+        let archive = try BotArchive(directory: folder)
+        func ask(_ message: String) throws -> String {
+            try archive.send(message, to: id).last?.text ?? ""
+        }
+        #expect(try ask("What’s the release date?") == "The release date is April 15.")
+        _ = try ask("Remember that the beta release date is March 19.")
+        _ = try ask("Actually, the release date is February 29, 2027.")
+        _ = try ask("Actually, the release date is May 5?")
+        _ = try ask("Actually, the release date is July 1 and reviews start now.")
+        _ = try ask("Correction: the release date is 04/05.")
+        #expect(try ask("When is the release date?") == "The release date is April 15.")
+        #expect(try ask("Correction: the Release date is now February 29, 2028.").contains("Updated"))
+        #expect(try ask("What's release date?") == "The Release date is February 29, 2028.")
+        #expect(try ask("When is the beta release date?") == "The beta release date is March 19.")
+    }
+}
+
 @Test func botNamesTrimAndRejectCanonicalDuplicatesWithoutChangingFocus() throws {
     try withBotDirectory { folder in
         let archive = try BotArchive(directory: folder)

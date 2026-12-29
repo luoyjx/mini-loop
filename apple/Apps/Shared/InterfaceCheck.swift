@@ -48,6 +48,12 @@ func runInterfaceCheck(_ space: BotStore) {
             say("What do you remember?")
             guard let answer = space.messages.last?.text, answer.contains("October 14"), answer.contains("Maya"),
                   !answer.contains("Wednesdays") else { throw BotError.storage }
+            say("Actually, the release date is October 21.")
+            say("What do you remember?")
+            try await capture("corrected")
+            guard space.messages.last?.text == "• the release date is October 21.\n• Maya owns the launch notes."
+            else { throw BotError.storage }
+            print("PASS: updated date in the same conversation")
             space.updateDraft("Can we move the date?", for: launch)
             try await capture("bots")
             let before = space.messages

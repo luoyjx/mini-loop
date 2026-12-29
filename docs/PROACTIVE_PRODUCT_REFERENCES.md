@@ -2,7 +2,7 @@
 
 ## 结论先行
 
-Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 解决改名时的连续性，0.4.2 让用户切换 Bot 后能回到刚才读的消息。只有需要隔离新主题时才创建新 Bot。
+Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 解决改名时的连续性，0.4.2 让用户切换 Bot 后能回到刚才读的消息，0.4.3 支持在同一段对话中更正已记下的日期。只有需要隔离新主题时才创建新 Bot。
 
 [打开原图对照图册](proactive/product-gallery.html)，通过左右方向键切换场景，点图可查看原尺寸。图册从发布方网站加载原图，需联网。
 
@@ -15,7 +15,9 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 
 官方说明每个 Bot 有自己的对话和长期职责，部分用户资料和云电脑仍共享。聊天顶部的名称可以进入详情并改名。 [Bot 身份与改名](https://docs.grok.com/grok-bot/bots) · [共享范围](https://docs.grok.com/grok-bot/faq)
 
-**本项目的选择**　Proactive 以 Bot ID 绑定消息和草稿。新主题建独立 Bot，本轮只提供改名，列表里不增加文件夹或频道。
+2026-12-30 复核 [Grok Bot 的记忆说明](https://docs.grok.com/grok-bot/bots#see-correct-or-remove-a-memory)。官方说明个人 Bot 可以在对话里查询、更正或删除记忆，部分事实可共享。上面两张图只展示对话与 Bot 详情，无法验证更正后的存储方式。
+
+**本项目的选择**　Proactive 以 Bot ID 绑定消息、草稿和记忆。在同一段对话里更正日期，不增加记忆管理页。新主题建独立 Bot，记忆保持隔离。尚不支持删除记忆。
 
 ## Meta Muse · 在对话里建立身份
 
@@ -28,12 +30,14 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 
 ## OpenAI ChatGPT dot · 把身份编辑放在名字旁边
 
-- [桌面端 · 企业提案](https://images.ctfassets.net/kftzwdyauwt9/6FLrjxbFjTxYrhc6wKch43/85e34bf667a7837764568873e39a21b7/introducing-dots-carousel-proposal.png?w=3840&q=90&fm=webp)（官方场景展示图，[OpenAI · Introducing dots 原文](https://openai.com/index/introducing-dots/)）。左边 Alfred 在对话里确认新席位数、金额和负责人，右边是对应的提案。结果链接留在原消息里。
+- [桌面端 · 企业提案](https://images.ctfassets.net/kftzwdyauwt9/6FLrjxbFjTxYrhc6wKch43/85e34bf667a7837764568873e39a21b7/introducing-dots-carousel-proposal.png?w=3840&q=90&fm=webp)（官方场景展示图，[OpenAI · Introducing dots 原文](https://openai.com/index/introducing-dots/)）。左侧 Alfred 告知用户席位从 500 增至 750。右侧提案显示同样的变更和 36 万美元年费。对话里保留了下一步的链接。
 - [桌面端 · 身份编辑](https://cdn.openai.com/devhub/tracks/chatgpt-101/images/examples/dot-ginger.webp)（官方教程视频封面，[OpenAI · Personalize your dot 原文](https://developers.openai.com/training/walkthroughs/personalize-your-dot)）。左侧是外观选项，右侧显示 ginger、头像预览和 Save。铅笔入口的操作来自教程文字。
 
 官方教程在桌面端演示了悬停后用铅笔编辑身份。帮助中心说明可以在名称或头像入口改名。 [身份编辑教程](https://developers.openai.com/training/walkthroughs/personalize-your-dot) · [使用说明](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) · [跨设备演示](https://developers.openai.com/training/walkthroughs/dots/get-started)
 
-**本项目的选择**　Mac 顶栏支持悬停和按下反馈，手机端直接点名称或头像。只编辑名称，省去装扮和资料页。
+2026-12-30 复核[官方教程](https://developers.openai.com/training/walkthroughs/personalize-your-dot)。教程建议明确指出错误细节，再通过后续结果验证。提案图能看到 Alfred 给出更新后的席位等信息，无法据此判断它如何保存更正。
+
+**本项目的选择**　Mac 顶栏支持悬停和按下反馈，手机端直接点名称或头像。只编辑名称，省去装扮和资料页。日期更正后在原对话里确认，允许用户另问一次发布日期核对结果。
 
 ## Anthropic Claude Duet · 把需要判断的事带回对话
 
@@ -52,7 +56,7 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 | --- | --- | --- |
 | 项目正式定名 | 0.4.0 只允许新建，换名容易留下两个 Bot 和分散的历史 | 0.4.1 点顶部名称或头像即可改名。保留原 ID、草稿、历史、已加载页和列表顺序。见[实测记录](audits/proactive-rename-2026-12-30.md) |
 | 回看十天前的讨论 | 0.4.1 缩小 Mac 窗口后滚到了末尾。手机网页切回工作 Bot 后从第 14 条跳到了第 87 条 | 0.4.2 同一次打开期间按 Bot 恢复位置。点箭头或发消息回到底部。见[复现与截图](audits/proactive-reading-2026-12-30.md) |
-| 纠正已记下的日期 | 本地规则可读取指定 Bot 明确记录的笔记，尚不能辨认新值替代旧值 | 用同一个项目改期、另一个项目日期不动的对话测试。保留原始消息，限制有效记忆的作用域 |
+| 纠正已记下的日期 | 0.4.2 在改期后仍回答旧日期，重复明确保存会同时列出两天 | 0.4.3 在同一 Bot 里按名称更新英文日期。重开后仅回答新值，原文和其他 Bot 的日期保持不变。见[对比截图与测试](audits/proactive-corrections-2026-12-30.md) |
 | 长任务结束后接着聊 | 当前客户端没有接入独立 Router，也没有跨端同步。外部截图不能证明客户端已经具备这些能力 | 将来接入时按固定 Bot ID 归还结果，改名后仍回原对话。切换到另一 Bot 时，不能把结果插进当前窗口 |
 
 ### 每小时如何复查

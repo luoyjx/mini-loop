@@ -2,7 +2,7 @@
 
 ## 摘要
 
-Proactive 0.4.2 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
+Proactive 0.4.3 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
 
 ## 当前代码入口
 
@@ -13,7 +13,7 @@ Proactive 0.4.2 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 | [BotStore](../apple/Apps/Shared/BotStore.swift) | 恢复上次选择和草稿，切换时替换消息列表，拒绝旧输入框的迟到事件 |
 | [BotArchive](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | 持久化 Bot、消息、草稿和当前选择，首次导入旧版主对话 |
 | [BotDatabase](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | 系统 SQLite 连接、参数绑定和事务 |
-| [BotReply](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | 判断需要首条、末条、明确记录或无需历史，只接收当前 Bot 的用户文本 |
+| [BotReply](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | 按需读取首条、末条或当前 Bot 的显式记录，按日期名称应用已接受的更正 |
 | [手机网页](proactive/phone.js) | 独立的 Bot 状态、旧样例读取、浏览器本地保存及同源标签页变动处理 |
 
 ### 一次发送
@@ -21,6 +21,14 @@ Proactive 0.4.2 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 1. 从输入框捕获 Bot 标识，核对它仍然被选中。名称经过规范化并检查重复。数据库查询只用标识选择对应历史。
 2. 在同一写事务内获取需要的上下文，生成规则回复，顺序写入两条消息并清空当前 Bot 草稿。写入失败则回滚，其他 Bot 不变。
 3. 视图追加新消息。默认按序号取最近 60 条。更早页以最早可见序号为游标，时间相同也能稳定翻页。读取范围不限制存储历史长度。
+
+### 同一 Bot 内更正已记下的日期
+
+[0.4.3 的实测](audits/proactive-corrections-2026-12-30.md)区分两个问题。问发布日期时返回最新有效值，问第一条消息时返回原文。两项查询都使用当前 Bot 的稳定 ID。
+
+- `BotArchive.send` 复用 `messages(bot, seq) WHERE note = 1` 索引。只有明确的记忆指令和已匹配的日期更正进入索引。更正和回复随当前事务追加，无需新表或迁移。网页在用户消息上添加可选的 `dateCorrection: true`，旧版普通对话不会被当成新指令。
+- `BotReply` 和网页按追加顺序读取记录。首次出现的日期名称决定它在摘要中的位置，后续同名值只替换该位置的内容。名称忽略大小写、重复空格和前置 the。其他笔记仍按原顺序列出。无需先加载旧消息页。
+- 明确记下日期后，用户可以用 “Actually, …” 或 “Correction: …” 指定同名日期。只处理英文月份全称和日，可带四位年份。缺少原记录会提示先明确保存。规则不推断代词、相对日期或跨项目同义词，也不会自动理解任意事实。
 
 ### 恢复阅读位置
 

@@ -6055,15 +6055,15 @@
         <text data-detail="context" x="617.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">bots-v1.sqlite · ordered history</text>
         </g>
 
-        <g id="node-AppleDomain" data-node-id="AppleDomain" data-node-label="Offline replies" tabindex="0" role="button" aria-label="Focus Offline replies, Only the selected bot’s history, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Only the selected bot’s history" data-node-context="Proactive · one continuous conversation per bot">
-          <title>Offline replies · Only the selected bot’s history · Proactive · one continuous conversation per bot</title>
+        <g id="node-AppleDomain" data-node-id="AppleDomain" data-node-label="Offline replies" tabindex="0" role="button" aria-label="Focus Offline replies, Per-bot history and date corrections, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Per-bot history and date corrections" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Offline replies · Per-bot history and date corrections · Proactive · one continuous conversation per bot</title>
           <rect x="890" y="7440" width="265" height="82" rx="6" class="c-mask"/>
           <rect x="890" y="7440" width="265" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(896 7446) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-detail-anchor x="1022.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Offline replies</text>
-        <text data-detail="context" x="1022.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Only the selected bot’s history</text>
+        <text data-detail="context" x="1022.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Per-bot history and date corrections</text>
         </g>
 
         <g id="node-AppleUI" data-node-id="AppleUI" data-node-label="SwiftUI bot list and chat" tabindex="0" role="button" aria-label="Focus SwiftUI bot list and chat, macOS 14+ · iOS 17+ unverified, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="macOS 14+ · iOS 17+ unverified" data-node-context="Proactive · one continuous conversation per bot">
@@ -6776,7 +6776,7 @@
         <ul>
           <li>&bull; The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.</li>
           <li>&bull; Reading positions are per bot, in memory only. SwiftUI restores a message ID, loading older pages as needed. The web demo uses a message index and offset. Restarting or refreshing opens the latest message.</li>
-          <li>&bull; The macOS 14+ and unverified iOS 17+ targets share local logic. Replies use fixed rules and only the selected bot’s history. The client works independently of mini-loop and the Router Agent.</li>
+          <li>&bull; The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot recalls its latest saved date by name, including corrections made in chat. The original messages stay intact. No notes cross bots.</li>
           <li>&bull; On each device, bots-v1.sqlite stores the bots, selection, drafts and ordered messages with no 80-message cutoff. The first import reads the chat in office-v1.json if present and leaves the original file intact.</li>
           <li>&bull; The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.</li>
           <li>&bull; The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services.</li>

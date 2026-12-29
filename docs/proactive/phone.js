@@ -62,9 +62,43 @@ function selectBot(state, id) {
 // Keep the local reply rules aligned with ProactiveDomain/BotReply.swift.
 // The only context supplied is the selected bot's previous user messages.
 const note = text => text.match(/^(?:remember that |记住[：:])(.+)$/is)?.[1].trim();
-function reply(text, name, previous) {
+
+const months = 'january february march april may june july august september october november december'.split(' ');
+const dateKey = subject => subject.toLowerCase().replace(/ +/g, ' ').replace(/^the /, '');
+
+// Only a single, named US date is replaceable. Numeric dates and ordinary
+// free-form notes stay out of this rule.
+function namedDate(detail) {
+  const match = detail?.match(/^([a-z0-9][a-z0-9 -]* date) is (?:now )?(([a-z]+) ([0-9]{1,2})(?:, ([0-9]{4}))?)\.?$/i);
+  if (!match) return null;
+  const [, subject, value, month, day, year = '2000'] = match;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (!(year > 0 && day > 0 && day <= days[months.indexOf(month.toLowerCase())])) return null;
+  return {key:dateKey(subject), subject, value, detail:subject + ' is ' + value + '.'};
+}
+
+const correction = text => namedDate(text.trim().match(/^(?:actually, |correction: )(.+)$/i)?.[1]);
+
+function memory(previous) {
+  const notes = [], dates = new Map();
+  for (const message of previous) {
+    const explicit = note(message.text.trim());
+    const fact = message.dateCorrection === true ? correction(message.text) : namedDate(explicit);
+    if (fact && dates.has(fact.key)) {
+      notes[dates.get(fact.key)] = fact.detail;
+    } else if (explicit) {
+      if (fact) dates.set(fact.key, notes.length);
+      notes.push(explicit);
+    }
+  }
+  return {notes, dates};
+}
+
+function reply(message, name, previous) {
+  const text = message.text;
   const words = text.toLowerCase().replaceAll('’', "'").replace(/^[.,!?。，！？ ]+|[.,!?。，！？ ]+$/g, '');
-  const last = previous.at(-1);
+  const last = previous.at(-1)?.text;
   const excerpt = value => {
     const characters = Array.from(value);
     return characters.length > 120 ? characters.slice(0,120).join('') + '…' : value;
@@ -80,9 +114,9 @@ function reply(text, name, previous) {
     case 'what did i say': case 'what did i say last': case 'what was my last message':
       return last ? 'You said “' + last + '”' : 'This is your first message here.';
     case 'what was my first message': case 'what did i say first':
-      return previous.length ? 'Your first message was “' + previous[0] + '”' : 'This is your first message here.';
+      return previous.length ? 'Your first message was “' + previous[0].text + '”' : 'This is your first message here.';
     case 'what do you remember': case '你记得什么': {
-      const notes = previous.map(note).filter(Boolean);
+      const {notes} = memory(previous);
       if (notes.length) return notes.map(n => '• ' + n).join('\n');
       return words === '你记得什么' ? '你还没有让我记住什么。' : 'You haven’t asked me to remember anything in this chat yet.';
     }
@@ -93,6 +127,19 @@ function reply(text, name, previous) {
         'What would you like to think through?';
     case '': return 'What’s on your mind?';
     default: {
+      const change = correction(text);
+      const query = words.match(/^(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)$/);
+      if (change || query) {
+        const {notes, dates} = memory(previous);
+        const index = dates.get(change ? change.key : dateKey(query[1]));
+        if (index === undefined) {
+          return 'I don’t have that date saved here.' + (change ? ' To save it, say “Remember that ' + change.detail + '”' : '');
+        }
+        if (!change) return notes[index][0].toUpperCase() + notes[index].slice(1);
+        // Do not reinterpret pre-upgrade chat or rejected updates on reload.
+        message.dateCorrection = true;
+        return 'Updated. I’ll use ' + change.value + ' for ' + change.subject + '.';
+      }
       const detail = note(text);
       if (detail) return text.startsWith('记住') ? '我会在这段对话里记住「' + detail + '」。' : 'I’ll remember “' + detail + '” in this chat.';
       if (text.endsWith('?')) return 'Let’s take your question one step at a time. What have you tried so far?';
@@ -105,9 +152,9 @@ function send(state, at = now()) {
   const bot = selected(state);
   const text = bot.draft.trim();
   if (!text || bot.draft.length > 4000) return false;
-  const previous = bot.messages.filter(m => m.role === 'user').map(m => m.text);
-  const answer = reply(text, bot.name, previous);
-  bot.messages.push({role:'user', text, at}, {role:'bot', text:answer, at});
+  const message = {role:'user', text, at};
+  const answer = reply(message, bot.name, bot.messages.filter(m => m.role === 'user'));
+  bot.messages.push(message, {role:'bot', text:answer, at});
   bot.draft = '';
   state.bots.splice(state.bots.indexOf(bot), 1);
   state.bots.unshift(bot);

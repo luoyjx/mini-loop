@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `818504e`. The
+Architecture review **2026-12-30**, baseline `79b5ad6`. In the
+[Proactive client](apple/README.md) and phone preview, users can correct
+a named date in chat. Recall returns the latest accepted value for this
+bot while the transcript keeps the original exchange. See the
+[reproduction and checks](docs/audits/proactive-corrections-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `818504e`. The
 [Proactive client](apple/README.md) keeps a reading position per bot in
 memory across switches and layout changes. Jumping to the latest message
 or sending a message ends history review. See the
@@ -2072,7 +2078,7 @@ flowchart LR
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
         AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
-        AppleDomain["Offline replies<br/>only the selected bot’s history"]
+        AppleDomain["Offline replies<br/>per-bot history and date corrections"]
         AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>in-memory reading positions"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
         PhoneWeb["Phone web demo<br/>separate browser storage<br/>in-page reading positions"]
@@ -2105,6 +2111,11 @@ bot and reopens earlier pages as needed. The web preview tracks an index
 and offset per bot in the current page. Neither writes the reading position
 to disk. On relaunch or refresh the conversation opens at the latest message.
 Replies use local rules and draw only on the selected bot’s history.
+A named date must first be saved explicitly. Accepted corrections enter
+the same bot’s note index. Recall reads those messages in order and
+keeps the newest matching date in the original note’s place. Ordinary
+chat and older messages stay intact. The browser marks accepted updates
+in its own local transcript. No notes cross devices or bots.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.
 On each device, `bots-v1.sqlite` stores the bot list, selected bot, drafts

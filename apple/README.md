@@ -9,12 +9,15 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 1. Tell Proactive “Remember that the team meets on Wednesdays.” Leave a draft in the composer.
 2. Choose **New bot** on Mac or **Bots → New bot** on iPhone. Name it “Product launch”. The new conversation opens empty.
 3. Type “Remember that Maya owns the launch notes.” Then ask “What do you remember?” Only the launch note appears.
-4. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
-5. Switch back to Proactive. The first draft is still there. Ask the same question and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
+4. Say “Remember that the release date is October 14.” Then send “Actually, the release date is October 21.” Ask “What’s the release date?” to check the update. The original message stays in the transcript.
+5. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
+6. Switch back to Proactive. The first draft is still there. Ask “What do you remember?” and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
 
 On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat initially reads the latest 60 messages. Use **Earlier messages** to page back through older history. Scroll up, switch bots, and return to the earlier message. Use the down arrow above the composer (**Jump to latest**) to return to the end. Sending a message also returns you to the end. Reading positions are held in memory while the app or browser page stays open. Restarting or reloading restores the bot and draft at the latest message.
 
 The prototype uses a small offline reply grammar and readable local storage. Use sample data.
+
+[Date corrections](../docs/audits/proactive-corrections-2026-12-30.md) apply to dates saved with “Remember that” in this bot. Use the same name, such as “the release date”, and a full month and day, optionally followed by a year. “Actually,” and “Correction:” update an existing date. Repeating “Remember that” with a new date works too. The bot leaves ordinary comments and other projects’ dates alone. A question about your first message will still return the original words.
 
 ## Build and test
 
@@ -51,7 +54,7 @@ xcodebuild -project apple/Proactive.xcodeproj -scheme Proactive-iOS \
 | [BotStore.swift](Apps/Shared/BotStore.swift) | Selection, independent drafts, page loading and stale input protection |
 | [BotArchive.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | Schema, ordered messages, per-bot queries, atomic turns and one-time migration |
 | [BotDatabase.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | Prepared statements and transactions over Apple's built-in SQLite |
-| [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes and questions about previous messages |
+| [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, named date corrections and questions about previous messages |
 
 On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. There is no account sync, remote model, Router connection or background work in the bot client. The [independent Router example](../proactive-router/README.md) remains available for research.
 

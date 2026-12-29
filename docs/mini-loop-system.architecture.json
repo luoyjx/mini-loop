@@ -1647,7 +1647,7 @@
       "id": "AppleDomain",
       "type": "backend",
       "label": "Offline replies",
-      "sublabel": "Only the selected bot’s history",
+      "sublabel": "Per-bot history and date corrections",
       "pos": [
         890,
         7440
@@ -3554,7 +3554,7 @@
       "items": [
         "The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.",
         "Reading positions are per bot, in memory only. SwiftUI restores a message ID, loading older pages as needed. The web demo uses a message index and offset. Restarting or refreshing opens the latest message.",
-        "The macOS 14+ and unverified iOS 17+ targets share local logic. Replies use fixed rules and only the selected bot’s history. The client works independently of mini-loop and the Router Agent.",
+        "The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot recalls its latest saved date by name, including corrections made in chat. The original messages stay intact. No notes cross bots.",
         "On each device, bots-v1.sqlite stores the bots, selection, drafts and ordered messages with no 80-message cutoff. The first import reads the chat in office-v1.json if present and leaves the original file intact.",
         "The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.",
         "The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services."

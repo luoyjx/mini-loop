@@ -128,6 +128,59 @@ test('long transcripts retain the earliest turn, all notes, and ordering even wi
   assert.equal(say(saved, 'What did I say?'), 'You said “What do you remember?”');
 });
 
+test('correcting a date preserves note order and history across equal timestamps, rename and reload', () => {
+  let state = fresh();
+  const first = 'Remember that the release date is October 14.';
+  assert.ok(createBot(state, 'Launch'));
+  const id = state.selectedID;
+  say(state, first);
+  const original = selected(state).messages.map(message => ({...message}));
+  say(state, 'Remember that Maya owns the launch notes.');
+  for (let i = 0; i < 31; i++) say(state, 'Entry ' + i);
+  assert.ok(selectBot(state, 'proactive'));
+  say(state, 'Remember that the release date is December 3.');
+  assert.ok(selectBot(state, id));
+  say(state, 'Actually, the release date is October 21.');
+  assert.ok(renameBot(state, id, 'Release'));
+  state = reopen(state);
+  assert.deepEqual(selected(state).messages.slice(0, 2), original);
+  assert.equal(say(state, 'What was my first message?'), `Your first message was “${first}”`);
+  const date = say(state, 'What is the release date?');
+  assert.match(date, /October 21/);
+  assert.doesNotMatch(date, /October 14/);
+  assert.equal(say(state, 'What do you remember?'), '• the release date is October 21.\n• Maya owns the launch notes.');
+  say(state, 'Remember that the release date is October 22.');
+  assert.equal(say(state, 'What do you remember?'), '• the release date is October 22.\n• Maya owns the launch notes.');
+  assert.ok(selectBot(state, 'proactive'));
+  assert.equal(say(state, 'What do you remember?'), '• the release date is December 3.');
+});
+
+test('dates, corrections and questions do not create unrequested notes', () => {
+  const state = fresh();
+  say(state, 'The release date is October 14.');
+  say(state, 'October 17.');
+  say(state, 'Actually, the release date is October 21.');
+  say(state, 'What is the release date?');
+  assert.match(say(state, 'What do you remember?'), /haven’t asked/);
+});
+
+test('only matching named dates change, without treating old conversation as new corrections', () => {
+  let state = fresh();
+  say(state, 'Remember that the release date is April 15.');
+  selected(state).messages.push({role:'user', text:'Actually, the release date is May 1.', at:1200});
+  state = reopen(state);
+  assert.equal(say(state, 'What’s the release date?'), 'The release date is April 15.');
+  say(state, 'Remember that the beta release date is March 19.');
+  say(state, 'Actually, the release date is February 29, 2027.');
+  say(state, 'Actually, the release date is May 5?');
+  say(state, 'Actually, the release date is July 1 and reviews start now.');
+  say(state, 'Correction: the release date is 04/05.');
+  assert.equal(say(state, 'When is the release date?'), 'The release date is April 15.');
+  assert.match(say(state, 'Correction: the Release date is now February 29, 2028.'), /Updated/);
+  assert.equal(say(state, "What's release date?"), 'The Release date is February 29, 2028.');
+  assert.equal(say(state, 'When is the beta release date?'), 'The beta release date is March 19.');
+});
+
 test('reading resumes on the same bubble after switching bots, reflow and an appended turn', () => {
   let height = 80, y = 0;
   const latest = {};

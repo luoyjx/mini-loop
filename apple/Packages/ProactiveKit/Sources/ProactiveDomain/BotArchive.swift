@@ -203,18 +203,19 @@ public final class BotArchive {
                 previous = try db.read("SELECT body FROM messages WHERE bot=? AND note=1 ORDER BY seq",
                                        [.string(id)]) { $0.text(0) }
             }
-            let response = BotReply.answer(to: text, botName: name, previous: previous)
+            let response = BotReply.response(to: text, botName: name, previous: previous, context: context)
             let now = Date.now
-            try append(text, to: id, user: true, at: now)
-            try append(response, to: id, user: false, at: now)
+            try append(text, to: id, user: true, at: now, corrected: response.corrected)
+            try append(response.text, to: id, user: false, at: now)
             try db.run("UPDATE bots SET draft='', updated=? WHERE id=?", [.date(now), .string(id)])
             return try messages(for: id, limit: 2)
         }
     }
 
-    private func append(_ text: String, to id: String, user: Bool, at date: Date, stamp: String? = nil) throws {
+    private func append(_ text: String, to id: String, user: Bool, at date: Date,
+                        stamp: String? = nil, corrected: Bool = false) throws {
         try db.run("INSERT INTO messages(bot,is_user,body,sent,original_stamp,note) VALUES (?,?,?,?,?,?)",
                    [.string(id), .number(user ? 1 : 0), .string(text), .date(date),
-                    stamp.map(BotValue.string) ?? .null, .number(user && BotReply.isNote(text) ? 1 : 0)])
+                    stamp.map(BotValue.string) ?? .null, .number(user && (corrected || BotReply.isNote(text)) ? 1 : 0)])
     }
 }
