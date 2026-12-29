@@ -108,7 +108,8 @@ private struct Timeline: View {
         let snapshot = store.messages
         ScrollViewReader { proxy in
             GeometryReader { viewport in
-                let height = viewport.size.height
+                let returnInset: CGFloat = store.sourceVisit == nil ? 0 : 52
+                let height = viewport.size.height - returnInset
                 ScrollView {
                     LazyVStack(spacing: spacing) {
                         if store.hasEarlier {
@@ -142,8 +143,21 @@ private struct Timeline: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
+                .padding(.bottom, returnInset)
                 .overlay(alignment: .bottom) {
-                    if reviewing && ready {
+                    if let visit = store.sourceVisit, ready {
+                        Button { store.backToAnswer(visit) } label: {
+                            Label("Back to answer", systemImage: "arrow.uturn.backward")
+                                .font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 15).frame(minHeight: 36)
+                                .background(Color.paper, in: Capsule())
+                                .overlay(Capsule().stroke(Color.rule))
+                                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+                                .frame(minHeight: 44).contentShape(Capsule())
+                        }
+                        .interactive(.send).help("Back to answer")
+                        .padding(.bottom, 4)
+                    } else if reviewing && ready {
                         Button { jumpToLatest(proxy) } label: {
                             Image(systemName: "arrow.down").font(.body.weight(.semibold))
                                 .frame(width: 36, height: 36)
@@ -179,13 +193,16 @@ private struct Timeline: View {
                     }
                 }
                 .onChange(of: snapshot.last?.id) { jumpToLatest(proxy) }
+                .onChange(of: store.sourceVisit) { previous, visit in
+                    guard store.current.id == bot.id, let target = visit ?? previous,
+                          store.expandedSourceID == target.answerID else { return }
+                    // Keep the question above the answer, or room for the next message after a note.
+                    proxy.scrollTo(visit?.sourceID ?? target.answerID, anchor: UnitPoint(x: 0.5, y: 0.28))
+                }
                 .onChange(of: store.expandedSourceID) { _, id in
                     guard let id, store.current.id == bot.id else { return }
-                    if id == snapshot.last?.id {
-                        proxy.scrollTo("tail", anchor: .bottom)
-                    } else {
-                        proxy.scrollTo(id)
-                    }
+                    // Start at the answer even if several long quotes exceed one screen.
+                    proxy.scrollTo(id, anchor: .top)
                 }
             }
         }
@@ -266,8 +283,23 @@ private struct ConversationLine: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(line.sources, id: \.id) { source in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("You · \(timestamp(source.time, source.originalStamp))")
-                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                Text("You · \(timestamp(source.time, source.originalStamp))")
+                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                Button { store.viewInChat(source, from: line) } label: {
+                                    Text("View in chat")
+                                        .font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
+                                        .padding(.horizontal, 5)
+                                        #if os(iOS)
+                                        .frame(minHeight: 44)
+                                        #else
+                                        .frame(minHeight: 26)
+                                        #endif
+                                        .contentShape(Rectangle())
+                                }
+                                .interactive(.link).help("Read this message in context")
+                                .accessibilityHint(Text(verbatim: source.text))
+                            }
                             Text(verbatim: source.text)
                                 .font(.callout).lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -277,7 +309,7 @@ private struct ConversationLine: View {
                             Capsule().fill(Color.accentColor.opacity(0.5)).frame(width: 3)
                         }
                         .padding(.leading, 9).frame(maxWidth: 520, alignment: .leading)
-                        .accessibilityElement(children: .combine)
+                        .accessibilityElement(children: .contain)
                     }
                 }
             }
@@ -304,6 +336,13 @@ private struct ConversationLine: View {
                     .padding(.horizontal, 15).padding(.vertical, 11)
                     .background(line.isUser ? Color.violet : Color.primary.opacity(0.055),
                                 in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                    .overlay {
+                        if store.sourceVisit?.sourceID == line.id {
+                            RoundedRectangle(cornerRadius: 21, style: .continuous)
+                                .stroke(Color.accentColor, lineWidth: 2).padding(-4)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }.help(stamp).frame(maxWidth: 545, alignment: line.isUser ? .trailing : .leading)
             if !line.isUser { Spacer(minLength: 25) }
         }.accessibilityElement(children: .combine)

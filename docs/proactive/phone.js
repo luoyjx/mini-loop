@@ -258,14 +258,16 @@ function send(state, at = now()) {
 
 // Positions belong to this page only. Message indices are stable in the
 // append-only transcript, even when two messages have identical timestamps.
-function readingPositions(stream, latest) {
+function readingPositions(stream, latest, back) {
   const anchors = new Map();
   const lines = stream.getElementsByClassName('message');
+  let visit = null;
 
   function remember(id) {
     const remaining = stream.scrollHeight - stream.clientHeight - Math.max(0, stream.scrollTop);
-    latest.hidden = remaining <= 48 || !lines.length;
-    if (latest.hidden) {
+    const atEnd = remaining <= 48 || !lines.length;
+    latest.hidden = atEnd || !!visit;
+    if (atEnd) {
       anchors.delete(id);
       return;
     }
@@ -297,7 +299,41 @@ function readingPositions(stream, latest) {
     remember(id);
   }
 
-  return {remember, resume, jump};
+  function clearVisit() {
+    if (!visit) return;
+    visit.target.classList.remove('context-target');
+    back.hidden = true;
+    visit = null;
+  }
+
+  function reveal(line, id) {
+    line.tabIndex = -1;
+    line.focus({preventScroll:true});
+    const tall = line.getBoundingClientRect().height > stream.clientHeight - 64;
+    line.scrollIntoView({block:tall ? 'start' : 'center'});
+    remember(id);
+  }
+
+  function viewSource(bot, index, source) {
+    // Resolve the exact cited object on demand. Text and timestamps can repeat.
+    const i = bot.messages.indexOf(source);
+    if (i < 0 || i >= index || source.role !== 'user' || bot.messages[index]?.role !== 'bot' ||
+        !lines[i] || !lines[index]) return;
+    clearVisit();
+    visit = {bot, target:lines[i], answer:lines[index]};
+    visit.target.classList.add('context-target');
+    back.hidden = false;
+    reveal(visit.target, bot.id);
+  }
+
+  function backToAnswer(bot) {
+    if (!visit) return;
+    const {bot:origin, answer} = visit;
+    clearVisit();
+    if (bot === origin && stream.contains(answer)) reveal(answer, bot.id);
+  }
+
+  return {remember, resume, jump, viewSource, backToAnswer, clearVisit};
 }
 
 if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, isSendKey, draftOverflow};
@@ -309,7 +345,8 @@ function startPhone() {
   const field = $('textarea'), sendButton = $('#composer button');
   const limitNote = $('#draft-limit');
   const latest = $('#latest');
-  const reading = readingPositions(stream, latest);
+  const back = $('#back-answer');
+  const reading = readingPositions(stream, latest, back);
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
     node.className = className;
@@ -397,7 +434,14 @@ function startPhone() {
     button.setAttribute('aria-controls', group.id);
     for (const source of sources) {
       const quote = element('blockquote', '');
-      quote.append(element('small', '', ['You', timestamp(source)].filter(Boolean).join(' · ')), source.text);
+      const header = element('small', '', ['You', timestamp(source)].filter(Boolean).join(' · '));
+      const view = element('button', '', 'View in chat');
+      view.dataset.go = 'context';
+      view.addEventListener('click', () => {
+        if (!group.hidden && stream.contains(view)) reading.viewSource(selected(state), index, source);
+      });
+      header.append(view);
+      quote.append(header, source.text);
       group.append(quote);
     }
     box.append(button, group);
@@ -414,6 +458,7 @@ function startPhone() {
   }
 
   function closeSource() {
+    reading.clearVisit();
     const open = $('#log [data-go="source"][aria-expanded="true"]');
     if (open) setSource(open, false);
   }
@@ -480,6 +525,7 @@ function startPhone() {
   }
 
   function render() {
+    reading.clearVisit();
     const bot = selected(state);
     $('#phone').classList.toggle('listing', listing);
     $('#identity').hidden = listing;
@@ -526,13 +572,22 @@ function startPhone() {
         closeSource();
         if (opening) {
           setSource(button, true);
-          if (button.parentElement.nextElementSibling) button.parentElement.scrollIntoView({block:'nearest'});
+          const box = button.parentElement;
+          const answer = box.previousElementSibling;
+          if (box.offsetHeight + answer.offsetHeight > stream.clientHeight) {
+            // Leave the first source and its controls reachable for a long answer.
+            button.scrollIntoView({block:'start'});
+          } else if (box.nextElementSibling) box.scrollIntoView({block:'nearest'});
           else stream.scrollTop = stream.scrollHeight;
         }
         reading.remember(state.selectedID);
         break;
       }
+      case 'answer':
+        reading.backToAnswer(selected(state));
+        break;
       case 'latest':
+        if (latest.hidden) return;
         if (document.activeElement === latest) stream.focus({preventScroll:true});
         reading.jump(state.selectedID);
         break;
@@ -560,6 +615,13 @@ function startPhone() {
         if (editingID) name.select();
         break;
       case 'cancel': sheet.close(); break;
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented &&
+        !back.hidden && !sheet.open && event.target !== field) {
+      event.preventDefault();
+      reading.backToAnswer(selected(state));
     }
   });
   name.addEventListener('input', validateName);

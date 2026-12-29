@@ -6,6 +6,8 @@
 
 在[手机网页](phone.html)依次发送 “Remember that Atlas wants a one-page brief.” 和 “Remember that Maya owns Atlas.”，再问 “What do you remember about Atlas?”。点 **Show 2 sources** 核对两条原话。查询只在这个 Bot 明确保存的笔记中匹配连续词组，最多显示最近三条。详见[跨页查询与交接验证](../audits/proactive-recall-2026-12-30.md)。
 
+要查看笔记前后的讨论，点引用旁的 **View in chat**。目标消息出现描边，点输入框上方的 **Back to answer** 可回到刚才的回答。切换 Bot 或发送消息会清除返回位置。见[上下文实测](../audits/proactive-context-2026-12-30.md)。
+
 将一份超过 4,000 个英文字符的简报粘贴到输入框。末尾文字会保留，发送按钮停用，提示显示超出量。切换 Bot 后回来可以继续修改。Mac 和网页允许用 Shift-Return 换行。详见[长草稿验证](../audits/proactive-input-2026-12-30.md)。
 
 在[手机网页](phone.html)先发 “Remember that the release date is October 14.”，再发 “Actually, the release date is October 21.”。问 “What’s the release date?” 会得到 10 月 21 日。点回答下的 **Show source** 查看更正原文和时间。换到一个新 Bot，重复同一个问题，检查它没有带入日期。本地规则只访问当前 Bot 的历史。浏览器与原生客户端各自保存数据，不互相同步。Mac 版可以从 Window 菜单打开 iPhone Preview。参见 [Apple 客户端](../../apple/README.md)、[四款产品截图与设计取舍](../PROACTIVE_PRODUCT_REFERENCES.md)和[回答来源验证](../audits/proactive-sources-2026-12-30.md)。

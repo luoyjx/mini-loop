@@ -369,6 +369,60 @@ test('reading resumes on the same bubble after switching bots, reflow and an app
   assert.equal(y, end());
 });
 
+test('View in chat and Back to answer use the cited turn, even with duplicate notes and newer replies', () => {
+  const state = fresh(), bot = selected(state);
+  const note = 'Remember that Maya owns Atlas.';
+  say(state, note);
+  const second = bot.messages.length;
+  say(state, note);
+  for (let i = 0; i < 32; i++) say(state, 'Entry ' + i);
+  say(state, 'Who owns Atlas?');
+  const index = bot.messages.length - 1;
+  say(state, 'Thanks!');
+  bot.draft = 'Leave this draft in place';
+  const original = JSON.stringify(state);
+  const [source] = memorySources(bot.messages).get(index);
+  let focused, visible;
+  const marks = new Set();
+  const lines = bot.messages.map((_, i) => ({
+    classList:{add:() => marks.add(i), remove:() => marks.delete(i)},
+    getBoundingClientRect:() => ({top:i * 50, bottom:i * 50 + 50, height:50}),
+    focus() { focused = i; },
+    scrollIntoView() { visible = i; }
+  }));
+  const stream = {
+    clientHeight:350, scrollTop:0, scrollHeight:lines.length * 50,
+    getBoundingClientRect:() => ({top:0}),
+    getElementsByClassName:() => lines,
+    contains:line => lines.includes(line)
+  };
+  const latest = {}, back = {hidden:true};
+  const reading = readingPositions(stream, latest, back);
+  reading.viewSource(bot, index, source);
+  assert.deepEqual([focused, visible], [second, second]);
+  assert.deepEqual([...marks], [second]);
+  assert.ok(latest.hidden && !back.hidden);
+  reading.backToAnswer(bot);
+  assert.deepEqual([focused, visible], [index, index]);
+  assert.equal(marks.size, 0);
+  assert.ok(!latest.hidden && back.hidden);
+  assert.equal(JSON.stringify(state), original);
+
+  // A reload replaces every message object, even when the IDs and words are the same.
+  const refreshed = selected(reopen(state));
+  reading.viewSource(refreshed, index, source);
+  assert.ok(back.hidden);
+  reading.viewSource(bot, index, source);
+  reading.backToAnswer(refreshed);
+  assert.ok(back.hidden);
+  assert.equal(focused, second);
+  reading.viewSource(bot, index, source);
+  reading.clearVisit();
+  reading.backToAnswer(bot);
+  assert.ok(back.hidden);
+  assert.equal(focused, second);
+});
+
 test('only plain Enter triggers a send shortcut, never an IME confirmation', () => {
   const enter = {key:'Enter', keyCode:13, isComposing:false};
   assert.ok(isSendKey(enter));

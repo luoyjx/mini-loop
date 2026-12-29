@@ -25,6 +25,8 @@ The prototype uses a small offline reply grammar and readable local storage. Use
 
 [Recall a project](../docs/audits/proactive-recall-2026-12-30.md) by asking “What do you remember about Atlas?” after saving “Remember that Atlas wants a one-page brief.” and “Remember that Maya owns Atlas.” Choose **Show 2 sources** to see both messages. This question finds up to three recent saved notes in this bot that contain the phrase. It uses the latest saved owner and date at the time of the question.
 
+To [check the surrounding conversation](../docs/audits/proactive-context-2026-12-30.md), choose **View in chat** beside a quote. The original message is outlined, even if the app needs to load earlier pages. Choose **Back to answer** above the composer to return to the reply you were reading. Your draft and the expanded quote stay in place. Switching bots, sending or closing the quote clears the return point.
+
 [Show source](../docs/audits/proactive-sources-2026-12-30.md) is available on direct answers about a saved date or owner. It shows the user message behind that particular answer, even if it is older than the latest 60 messages. Later corrections leave earlier answers and their sources intact. The quote stays in the conversation and does not create a new message. Only one answer shows its sources at a time. Switching bots or sending a message closes it.
 
 ## Build and test

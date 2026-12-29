@@ -286,6 +286,67 @@ func runInterfaceCheck(_ space: BotStore) {
             space.toggleSource(for: result)
             precondition(space.expandedSourceID == nil)
             print("PASS: three cited Atlas notes outside the loaded page, unchanged draft and stale toggle rejected")
+            try space.create("Field marketing")
+            let account = space.current.id
+            let terms = "Remember that Atlas needs a one-page brief."
+            let exception = "Keep pricing internal until Legal signs off."
+            say("The customer workshop is next Thursday.")
+            say(terms)
+            say(exception)
+            say("Jordan will bring the latest product mockups.")
+            for i in 1...62 { say("Workshop follow-up \(i)") }
+            say("Thanks!")
+            say("What do you remember about Atlas?")
+            guard let answer = space.messages.last, let cited = answer.source else { throw BotError.storage }
+            say("Please use the same template as last quarter.")
+            say("Thanks!")
+            for i in 1...8 { say("Design review \(i)") }
+            let pending = "Draft the customer brief for Jordan"
+            space.updateDraft(pending, for: account)
+            try switchTo(original)
+            try switchTo(account)
+            try await Task.sleep(for: .milliseconds(350))
+            guard space.hasEarlier, space.messages.count == 60,
+                  !space.messages.contains(where: { $0.id == cited.id }) else { throw BotError.storage }
+            space.toggleSource(for: answer)
+            try await capture("context-answer")
+            space.viewInChat(cited, from: answer)
+            try await capture("context-original")
+            guard let visit = space.sourceVisit, visit.sourceID == cited.id, visit.answerID == answer.id,
+                  space.messages.count == 156, !space.hasEarlier, space.messages[2].id == cited.id,
+                  space.messages[4].text == exception, space.draft == pending,
+                  let firstNote = space.readingPosition(for: account), firstNote <= cited.id
+            else { throw BotError.storage }
+            try space.rename(account, to: "Customer workshop")
+            space.backToAnswer(visit)
+            try await capture("context-return")
+            guard space.sourceVisit == nil, space.expandedSourceID == answer.id, space.draft == pending,
+                  let firstAnswer = space.readingPosition(for: account),
+                  firstAnswer <= answer.id, firstAnswer >= answer.id - 7 else { throw BotError.storage }
+            // A different bot's source must never navigate this chat.
+            space.viewInChat(source, from: answer)
+            precondition(space.sourceVisit == nil)
+            space.viewInChat(cited, from: answer)
+            guard let repeated = space.sourceVisit else { throw BotError.missing }
+            space.backToAnswer(visit)
+            precondition(space.sourceVisit == repeated && repeated.sourceID == cited.id && space.messages.count == 156)
+            space.toggleSource(for: answer)
+            space.viewInChat(cited, from: answer)
+            precondition(space.sourceVisit == nil)
+            space.toggleSource(for: answer)
+            space.viewInChat(cited, from: answer)
+            try switchTo(original)
+            space.backToAnswer(visit)
+            space.viewInChat(cited, from: answer)
+            precondition(space.sourceVisit == nil && space.expandedSourceID == nil)
+            try switchTo(account)
+            precondition(space.draft == pending)
+            space.toggleSource(for: answer)
+            space.viewInChat(cited, from: answer)
+            precondition(space.sourceVisit?.answerID == answer.id)
+            say("Thanks!")
+            precondition(space.sourceVisit == nil && space.expandedSourceID == nil)
+            print("PASS: original note across two older pages, adjacent context, return to earlier answer, rename, draft, send and stale requests")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

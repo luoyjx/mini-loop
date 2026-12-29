@@ -16,6 +16,13 @@ final class BotStore {
     private(set) var draft: String
     private(set) var hasEarlier: Bool
     private(set) var expandedSourceID: Int64?
+    struct SourceVisit: Equatable {
+        // A second click on the same quote still needs to scroll to it.
+        private let request = UUID()
+        let sourceID: Int64
+        let answerID: Int64
+    }
+    private(set) var sourceVisit: SourceVisit?
     private static let pageSize = 60
     // The viewport is local to this run. Save IDs only, never retain inactive transcripts.
     @ObservationIgnored private var reading: [String: Int64] = [:]
@@ -79,7 +86,29 @@ final class BotStore {
 
     func toggleSource(for answer: BotMessage) {
         guard answer.botID == current.id, !answer.sources.isEmpty else { return }
+        sourceVisit = nil
         expandedSourceID = expandedSourceID == answer.id ? nil : answer.id
+    }
+
+    func viewInChat(_ source: BotMessage.Source, from answer: BotMessage) {
+        guard answer.botID == current.id, expandedSourceID == answer.id,
+              let reply = messages.last(where: { $0.id == answer.id }),
+              reply.sources.contains(source), let first = messages.first else { return }
+        do {
+            if source.id < first.id {
+                // Publish older pages only after we prove the original is among them.
+                let older = try history(for: current.id, before: first.id, through: source.id)
+                guard older.lines.contains(where: { $0.id == source.id }) else { throw BotError.missing }
+                messages.insert(contentsOf: older.lines, at: 0)
+                hasEarlier = older.hasEarlier
+            }
+            sourceVisit = SourceVisit(sourceID: source.id, answerID: answer.id)
+        } catch { notify("Couldn’t open the original message.", warning: true) }
+    }
+
+    func backToAnswer(_ visit: SourceVisit) {
+        guard sourceVisit == visit else { return }
+        sourceVisit = nil
     }
 
     func readingPosition(for id: String) -> Int64? { reading[id] }
@@ -89,6 +118,19 @@ final class BotStore {
         reading[id] = position
     }
 
+    // The sequence, not a timestamp or the message text, identifies a row.
+    // Each query is scoped to this bot and moves strictly toward older rows.
+    private func history(for id: String, before cursor: Int64 = .max, through anchor: Int64? = nil)
+        throws -> (lines: [BotMessage], hasEarlier: Bool) {
+        var page = try archive.messages(for: id, before: cursor, limit: Self.pageSize + 1)
+        var pages = [page.suffix(Self.pageSize)]
+        while let anchor, page.count > Self.pageSize, let first = pages.last?.first, anchor < first.id {
+            page = try archive.messages(for: id, before: first.id, limit: Self.pageSize + 1)
+            pages.append(page.suffix(Self.pageSize))
+        }
+        return (pages.reversed().flatMap { $0 }, page.count > Self.pageSize)
+    }
+
     func open(_ bot: Bot) {
         guard let bot = bots.first(where: { $0.id == bot.id }) else { return }
         if bot.id == current.id {
@@ -96,21 +138,15 @@ final class BotStore {
             return
         }
         do {
-            let anchor = reading[bot.id]
-            var page = try archive.messages(for: bot.id, limit: Self.pageSize + 1)
-            var pages = [page.suffix(Self.pageSize)]
-            // Reopen only as far back as the reading point, even beyond the first page.
-            while let anchor, page.count > Self.pageSize, let first = pages.last?.first, anchor < first.id {
-                page = try archive.messages(for: bot.id, before: first.id, limit: Self.pageSize + 1)
-                pages.append(page.suffix(Self.pageSize))
-            }
+            let page = try history(for: bot.id, through: reading[bot.id])
             try archive.select(bot.id)
-            show(bot, history: pages.reversed().flatMap { $0 }, hasEarlier: page.count > Self.pageSize)
+            show(bot, history: page.lines, hasEarlier: page.hasEarlier)
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
     private func show(_ bot: Bot, history: [BotMessage], hasEarlier: Bool) {
         current = bot
+        sourceVisit = nil
         expandedSourceID = nil
         draft = bot.draft
         messages = history
@@ -122,9 +158,9 @@ final class BotStore {
     func loadEarlier() {
         guard hasEarlier, let first = messages.first else { return }
         do {
-            let older = try archive.messages(for: current.id, before: first.id, limit: Self.pageSize + 1)
-            messages.insert(contentsOf: older.suffix(Self.pageSize), at: 0)
-            hasEarlier = older.count > Self.pageSize
+            let older = try history(for: current.id, before: first.id)
+            messages.insert(contentsOf: older.lines, at: 0)
+            hasEarlier = older.hasEarlier
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
@@ -146,6 +182,7 @@ final class BotStore {
             let pair = try archive.send(draft, to: id)
             draft = ""
             reading[id] = nil
+            sourceVisit = nil
             expandedSourceID = nil
             messages.append(contentsOf: pair)
             bots = try archive.bots()

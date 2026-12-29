@@ -275,7 +275,12 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `94295e7`. In the
+Architecture review **2026-12-30**, baseline `09ed1a3`. The
+[Proactive client](apple/README.md) can jump from a cited note to its
+surrounding conversation and back to that particular answer. See the
+[156-message test](docs/audits/proactive-context-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `94295e7`. In the
 [Proactive client](apple/README.md) and phone preview, ask about a
 project to find earlier saved notes in the current bot. Each result
 has a source from the time of the question. See the
@@ -2103,9 +2108,9 @@ flowchart LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
         AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
         AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>ordered sources"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · in-memory reading positions"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · in-memory reading positions<br/>view cited message and return"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · in-page reading positions"]
+        PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · in-page reading positions<br/>view cited message and return"]
         AppleUI -->|select or rename| AppleDomain
         AppleDomain -->|load and save| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2156,9 +2161,12 @@ note summary keeps its original order. Ordinary chat stays out of both.
 For date, owner and topic questions, the client reconstructs the answer from
 notes that preceded the question. If it matches the stored reply, a single
 disclosure reveals the original messages and times in answer order.
-One indexed note query covers
-a page of answers, including notes outside the visible history. This adds
-no stored copies or indexes. The expanded state lasts only in the view.
+One indexed note query covers a page of answers, including notes outside
+the visible history. **View in chat** locates a cited message by sequence
+in the selected bot's earlier pages or by its exact position in the browser.
+**Back to answer** returns to the specific reply with the quote still open.
+Switching bots, changing the disclosure or sending clears this temporary
+return point. No new stored copies or indexes are needed.
 A handoff updates the local note. It does not notify anyone or assign work in
 an external system.
 

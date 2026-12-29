@@ -63,11 +63,12 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 .message+.date { margin-top:23px; }
 .message { max-width:85%; width:fit-content; white-space:pre-wrap; padding:10px 15px; font-size:1.0625rem; line-height:1.38; }
 .message+.message { margin-top:13px; }
+.message.context-target { outline:2px solid var(--accent); outline-offset:3px; }
 .bot { background:var(--bubble); border-radius:20px 20px 20px 5px; }
 .user { align-self:flex-end; background:var(--send); color:white; border-radius:20px 20px 5px 20px; }
 .source { max-width:85%; margin-left:9px; }
 .source button { font-size:.88rem; font-weight:550; gap:7px; }
-.source button::after {
+.source>button::after {
   content:""; width:9px; height:6px; background:currentColor;
   clip-path:polygon(0 20%,12% 0,50% 67%,88% 0,100% 20%,50% 100%);
 }
@@ -78,7 +79,11 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
   margin:0; padding:2px 0 2px 11px; border-left:3px solid color-mix(in srgb,var(--accent) 50%,transparent);
   font-size:.94rem; white-space:pre-wrap;
 }
-.source small { white-space:normal; margin-bottom:4px; font-weight:500; }
+.source small {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  white-space:normal; margin:-2px 0 -5px; font-weight:500;
+}
+.source small button { flex:none; font-size:.81rem; }
 .source blockquote+blockquote { margin-top:10px; }
 .source:has(.quotes:not([hidden]))+.message { margin-top:13px; }
 @media (hover:hover) { .source button:hover { text-decoration:underline; } }
@@ -87,11 +92,15 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 .empty h2 { font-size:1.28rem; }
 .empty p { margin-top:5px; color:var(--muted); font-size:.94rem; }
 #bottom { position:relative; flex:none; padding:7px 14px max(12px,var(--bottom)); }
-#latest {
-  position:absolute; bottom:calc(100% + 4px); left:calc(50% - 22px); width:44px; height:44px;
-  color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:50%;
+#latest,#back-answer {
+  margin-inline:auto; background:var(--paper); border:1px solid var(--line); border-radius:24px;
   box-shadow:0 2px 9px #0b0a291f;
 }
+#latest {
+  position:absolute; bottom:calc(100% + 4px); inset-inline:0;
+  width:44px; height:44px; color:var(--ink);
+}
+#back-answer { width:max-content; margin-bottom:8px; gap:7px; padding:0 16px; font-size:.9rem; font-weight:600; }
 #composer { border:1px solid var(--line); display:flex; align-items:flex-end; border-radius:26px; gap:5px; padding:2px 2px 2px 16px; }
 #composer:focus-within { border-color:var(--accent); }
 #composer:has([aria-invalid="true"]) { border-color:var(--error); }
