@@ -6,7 +6,7 @@
 
 用浏览器打开 [index.html](index.html)。默认展示 Mac，可切换到 iPhone 或双端并排。见 [Mac 截图](../audits/proactive-continuity-mac-2026-12-28.png)、[iPhone 截图](../audits/proactive-continuity-ios-2026-12-28.png)和[验收记录](../audits/proactive-continuity-2026-12-28.md)。
 
-2026 年 12 月 29 日已加入 [Apple 客户端第一版](../../apple/README.md)。Mac 原生应用可本地构建，侧栏能打开 402 点宽的手机网页或开启扫码预览。[独立手机入口](phone.html)与原并排演示各自保存进度。iOS 原生工程已有共享 SwiftUI 源码，尚未通过 iOS SDK 构建或真机验证。
+2026 年 12 月 29 日已加入 [Apple 客户端第一版](../../apple/README.md)。Mac 原生应用可本地构建，侧栏能打开 402 点宽的手机网页或开启扫码预览。[独立手机入口](phone.html)与原并排演示各自保存进度。iOS 原生工程已有共享 SwiftUI 源码，尚未通过 iOS SDK 构建或真机验证。当前双端设计判断见[客户端设计审阅](../audits/proactive-apple-client-design-2026-12-29.md)。
 
 ## 先试一次跨天跟进
 

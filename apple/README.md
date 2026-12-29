@@ -68,4 +68,4 @@ xcodebuild -project apple/Proactive.xcodeproj -scheme Proactive-iOS \
 
 原生演示从设备所在时区的 2027 年 3 月 19 日 09:41 开始，按真实经过时间推进。窗口运行时约每 30 秒检查一次，重新打开时每个到期任务至多补查一次。应用关闭期间没有常驻服务。Mac 存档为 `~/Library/Application Support/dev.miniloop.proactive/workspace-v1.json`，使用原子替换，读取失败时保留原文件并在界面提示。文件是本地明文，未发送的输入只在当前进程中按对话保存。
 
-首版使用预设规则、样例报价和手工线索，未接入真实模型、Go 助理、航班、邮箱、日历、系统推送或跨设备同步，不能订票或发信。后续服务端和模块拆分见[代码模块规划](../docs/PROACTIVE_CODE_ARCHITECTURE.md)。本轮实测范围见[验收记录](../docs/audits/proactive-apple-v1-2026-12-29.md)。
+首版使用预设规则、样例报价和手工线索，未接入真实模型、Go 助理、航班、邮箱、日历、系统推送或跨设备同步，不能订票或发信。后续服务端和模块拆分见[代码模块规划](../docs/PROACTIVE_CODE_ARCHITECTURE.md)。本轮实测范围见[验收记录](../docs/audits/proactive-apple-v1-2026-12-29.md)。当前 Mac、手机网页和原生 iOS 源码的设计判断见[客户端设计审阅](../docs/audits/proactive-apple-client-design-2026-12-29.md)。

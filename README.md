@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-29**, baseline `e44c301`. The
+Architecture review **2026-12-29**, baseline `9ebb802`. The
+[Apple client design review](docs/audits/proactive-apple-client-design-2026-12-29.md)
+checks the Mac app, the iPhone web preview and the unverified iOS source
+against the current prototype boundary. Native iOS remains unbuilt. The
+system map, runtime entry points and defaults are unchanged.
+
+Previous review **2026-12-29**, baseline `e44c301`. The
 [Mac interaction update](docs/audits/proactive-mac-interactions-2026-12-29.md)
 keeps pointer, keyboard and selection feedback in SwiftUI. The prototype
 still uses the same local domain actions and snapshot format. The system
@@ -4647,6 +4653,7 @@ Check the Python contract snapshot before extending the Go port:
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
 | How would Proactive keep working across Apple devices? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
 | Where would each Proactive feature live in code? | [Packages, interfaces and tests](docs/PROACTIVE_CODE_ARCHITECTURE.md) · [Dependency diagram](docs/proactive/modules.html) |
+| How does the current Mac and iOS client design hold up? | [Apple client design review](docs/audits/proactive-apple-client-design-2026-12-29.md) |
 | What informed the token-efficiency design? | [Token-efficiency components](docs/TOKEN_EFFICIENCY_COMPONENTS.md) |
 | What is the Python-to-Go migration sequence and current parity? | [Go port plan](GO_PORT_PLAN.md), [parity matrix](GO_PARITY_MATRIX.md), [public scope inventory](GO_PUBLIC_SURFACE_INVENTORY.md), and [provider scope audit](GO_PROVIDER_SCOPE_AUDIT.md) |
 | What has been taken from the Codex harness, and what is left? | [Codex parity plan](docs/CODEX_PARITY_PLAN.md) |
