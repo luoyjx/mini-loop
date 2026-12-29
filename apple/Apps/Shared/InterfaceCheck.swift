@@ -27,9 +27,9 @@ func runInterfaceCheck(_ space: BotStore) {
             }
             guard space.current.id == Bot.originalID, space.bots.count == 1 else { throw BotError.missing }
             try await capture("welcome")
-            space.creating = true
+            space.nameEditor = .create
             try await capture("create", sheet: true)
-            space.creating = false
+            space.nameEditor = nil
             try await Task.sleep(for: .milliseconds(380))
             @MainActor func say(_ message: String) {
                 space.updateDraft(message, for: space.current.id)
@@ -50,6 +50,14 @@ func runInterfaceCheck(_ space: BotStore) {
                   !answer.contains("Wednesdays") else { throw BotError.storage }
             space.updateDraft("Can we move the date?", for: launch)
             try await capture("bots")
+            let before = space.messages
+            let order = space.bots.map(\.id)
+            space.nameEditor = BotNameEditor(bot: space.current)
+            try await capture("rename", sheet: true)
+            try space.rename(launch, to: "October launch")
+            precondition(space.current.id == launch && space.current.name == "October launch")
+            precondition(space.messages == before && space.bots.map(\.id) == order && space.draft == "Can we move the date?")
+            try await capture("renamed")
             try space.create("Hiring")
             let hiring = space.current.id
             say("What do you remember?")
@@ -79,8 +87,15 @@ func runInterfaceCheck(_ space: BotStore) {
             try await capture("long")
             space.loadEarlier()
             precondition(!space.hasEarlier && space.messages.count == 96 && space.messages.allSatisfy { $0.botID == hiring })
+            try space.rename(hiring, to: "Hiring plan")
+            precondition(!space.hasEarlier && space.messages.count == 96)
+            do {
+                try space.rename(launch, to: "Wrong bot")
+                throw BotError.storage
+            } catch BotError.missing {}
             try switchTo(launch)
-            print("PASS: creation, drafts, isolated recall, stale composer and paginated history")
+            precondition(space.current.name == "October launch")
+            print("PASS: rename in place, stale rename rejected, creation, drafts, isolated recall, stale composer and paginated history")
             if CommandLine.arguments.contains("--phone-preview") {
                 space.preview.start()
                 space.previewOpen = true
@@ -121,7 +136,9 @@ func runInterfaceCheck(_ space: BotStore) {
             let local = try BotStore(directory: folder)
             try local.create("Private notes")
             local.updateDraft("Keep for later", for: local.current.id)
+            try local.rename(local.current.id, to: "Personal notes")
             let reopened = try BotStore(directory: folder)
+            precondition(reopened.current.name == "Personal notes")
             precondition(reopened.current.id == local.current.id && reopened.draft == "Keep for later")
             print("PASS: selection and draft recovery")
             exit(EXIT_SUCCESS)

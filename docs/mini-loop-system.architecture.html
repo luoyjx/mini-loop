@@ -4739,7 +4739,7 @@
         <path data-edge-from="rustHarness" data-edge-to="rustAssistant" data-edge-key="129" data-edge-id="rust-rustAssistant" data-composition-points="726,6932;726,7038.5;1665,7038.5;1665,7145" d="M 726 6932 L 726 7030.5 Q 726 7038.5 734 7038.5 L 1657 7038.5 Q 1665 7038.5 1665 7046.5 L 1665 7145" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustAssistant" data-edge-to="rustInitiative" data-edge-key="130" data-edge-id="rust-watches" data-composition-points="1820,7186;1990,7186" d="M 1820 7186 L 1990 7186" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustInitiative" data-edge-to="rustProvider" data-edge-key="131" data-edge-id="rust-review" data-composition-points="2145,7145;2145,7121;1844,7121;1844,6891;1820,6891" d="M 2145 7145 L 2145 7129 Q 2145 7121 2137 7121 L 1852 7121 Q 1844 7121 1844 7113 L 1844 6899 Q 1844 6891 1836 6891 L 1820 6891" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Select bot" data-edge-key="132" data-edge-id="proactive-actions" data-composition-points="1295,7481;1155,7481" d="M 1295 7481 L 1155 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Select or rename" data-edge-key="132" data-edge-id="proactive-actions" data-composition-points="1295,7481;1155,7481" d="M 1295 7481 L 1155 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="AppleDomain" data-edge-to="AppleStore" data-edge-label="Load and save" data-edge-key="133" data-edge-id="proactive-state" data-composition-points="890,7481;750,7481" d="M 890 7481 L 750 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="AppleUI" data-edge-to="ApplePreview" data-edge-label="Mac menu" data-edge-key="134" data-edge-id="proactive-enable" data-composition-points="1560,7481;1700,7481" d="M 1560 7481 L 1700 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="ApplePreview" data-edge-to="PhoneWeb" data-edge-label="Static files" data-edge-key="135" data-edge-id="proactive-assets" data-composition-points="1965,7481;2105,7481" d="M 1965 7481 L 2105 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
@@ -6524,9 +6524,9 @@
 
 
 
-        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Select bot" data-edge-key="132" data-edge-id="proactive-actions">
-          <rect x="1196" y="7461" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="1225" y="7471" class="t-muted" font-size="8" text-anchor="middle">Select bot</text>
+        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Select or rename" data-edge-key="132" data-edge-id="proactive-actions">
+          <rect x="1181.6" y="7461" width="86.8" height="14" rx="3" class="c-mask"/>
+          <text x="1225" y="7471" class="t-muted" font-size="8" text-anchor="middle">Select or rename</text>
         </g>
         <g data-detail="context" data-edge-from="AppleDomain" data-edge-to="AppleStore" data-edge-label="Load and save" data-edge-key="133" data-edge-id="proactive-state">
           <rect x="783.8" y="7461" width="72.4" height="14" rx="3" class="c-mask"/>
@@ -6774,7 +6774,7 @@
           <h3>Proactive · one conversation per bot</h3>
         </div>
         <ul>
-          <li>&bull; The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Creating another bot starts a separate topic with its own history and draft.</li>
+          <li>&bull; The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.</li>
           <li>&bull; The macOS 14+ and unverified iOS 17+ targets share local logic. Replies use fixed rules and only the selected bot’s history. The client works independently of mini-loop and the Router Agent.</li>
           <li>&bull; On each device, bots-v1.sqlite stores the bots, selection, drafts and ordered messages with no 80-message cutoff. The first import reads the chat in office-v1.json if present and leaves the original file intact.</li>
           <li>&bull; The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.</li>

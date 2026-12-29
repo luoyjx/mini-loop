@@ -14,18 +14,17 @@ struct ChatView: View {
         VStack(spacing: 0) {
             #if os(macOS)
             HStack(spacing: 12) {
-                BotAvatar(name: bot.name, original: bot.id == Bot.originalID, size: 36)
-                Text(verbatim: bot.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                identity.padding(.leading, -8)
                 Spacer()
                 Text("Local demo").font(.callout).foregroundStyle(.secondary)
             }.padding(.horizontal, inset).frame(height: 74)
             Divider()
             #endif
             if store.messages.isEmpty {
-                welcome(nil)
+                welcome(showGreeting: false)
             } else if store.messages.count == 1, let first = store.messages.first, !store.hasEarlier, !first.isUser,
                       first.text == BotArchive.greeting {
-                welcome(first)
+                welcome(showGreeting: true)
             } else {
                 Timeline(bot: bot, inset: inset)
             }
@@ -41,24 +40,40 @@ struct ChatView: View {
         #if os(iOS)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    BotAvatar(name: bot.name, original: bot.id == Bot.originalID, size: 31)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(verbatim: bot.name).font(.headline).lineLimit(1)
-                        Text("Local demo").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
+                identity
             }
         }
         #endif
     }
 
-    private func welcome(_ line: BotMessage?) -> some View {
+    private var identity: some View {
+        Button { store.nameEditor = BotNameEditor(bot: bot) } label: {
+            HStack(spacing: 9) {
+                #if os(macOS)
+                BotAvatar(name: bot.name, botID: bot.id, size: 36)
+                Text(verbatim: bot.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                #else
+                BotAvatar(name: bot.name, botID: bot.id, size: 31)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: bot.name).font(.headline).lineLimit(1)
+                    Text("Local demo").font(.caption2).foregroundStyle(.secondary)
+                }
+                #endif
+                Image(systemName: "pencil").font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
+        }
+        .interactive(.link).help("Rename bot")
+        .accessibilityLabel("Rename bot, \(bot.name)")
+    }
+
+    private func welcome(showGreeting: Bool) -> some View {
         VStack(spacing: 22) {
-            BotAvatar(name: bot.name, original: bot.id == Bot.originalID, size: 72)
+            BotAvatar(name: bot.name, botID: bot.id, size: 72)
                 .shadow(color: Color.accentColor.opacity(0.10), radius: 22, y: 8)
-            if let line {
-                Text(verbatim: line.text).textSelection(.enabled)
+            if showGreeting {
+                Text(verbatim: "Hi, I’m \(bot.name). What are we working on?")
+                    .textSelection(.enabled)
                     .font(.title2.weight(.medium)).multilineTextAlignment(.center)
             } else {
                 Text("Start a conversation with \(bot.name)")
@@ -122,6 +137,13 @@ private struct ConversationLine: View {
     let bot: Bot
     let previous: BotMessage?
 
+    private var text: String {
+        // Only the bundled welcome is a template. Keep all conversation text verbatim.
+        guard bot.id == Bot.originalID, line.id == 1, !line.isUser,
+              line.originalStamp == nil, line.text == BotArchive.greeting else { return line.text }
+        return "Hi, I’m \(bot.name). What are we working on?"
+    }
+
     private var startsGroup: Bool {
         guard let previous else { return true }
         return !Calendar.current.isDate(line.time, inSameDayAs: previous.time) ||
@@ -147,10 +169,10 @@ private struct ConversationLine: View {
             if line.isUser {
                 Spacer(minLength: 50)
             } else {
-                BotAvatar(name: bot.name, original: bot.id == Bot.originalID, size: 28)
+                BotAvatar(name: bot.name, botID: bot.id, size: 28)
             }
             VStack(alignment: line.isUser ? .trailing : .leading, spacing: 5) {
-                Text(verbatim: line.text)
+                Text(verbatim: text)
                     #if os(macOS)
                     .font(.system(size: 15.5))
                     #else
@@ -165,7 +187,7 @@ private struct ConversationLine: View {
             }.help(stamp).frame(maxWidth: 545, alignment: line.isUser ? .trailing : .leading)
             if !line.isUser { Spacer(minLength: 25) }
         }.accessibilityElement(children: .combine)
-            .accessibilityLabel((line.isUser ? "You" : bot.name) + ", " + line.text + ", " + stamp)
+            .accessibilityLabel((line.isUser ? "You" : bot.name) + ", " + text + ", " + stamp)
     }
 }
 

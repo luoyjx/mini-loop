@@ -4,7 +4,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {load, nameError, createBot, selectBot, selected, send} = require('./phone.js');
+const {load, nameError, createBot, renameBot, selectBot, selected, send} = require('./phone.js');
 
 const fixture = {};
 vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
@@ -48,6 +48,42 @@ test('names trim, normalize, and reject duplicates, controls and overlong UTF-16
   assert.ok(createBot(state, '🦊'.repeat(24)));
   assert.equal(state.bots.length, 3);
   assert.deepEqual(reopen(state), state);
+});
+
+test('renaming updates only the name, persists through reload, and keeps the same conversation', () => {
+  const state = fresh();
+  say(state, 'Remember that Atlas is due Friday.');
+  selected(state).draft = 'Unsent Atlas question';
+  createBot(state, 'Design team');
+  say(state, 'A separate conversation');
+  selected(state).draft = 'Another draft';
+  selectBot(state, 'proactive');
+  const expected = reopen(state);
+  const bot = selected(state);
+  const messages = bot.messages;
+  assert.ok(renameBot(state, bot.id, '  PROACTIVE  '));
+  assert.equal(bot.name, 'PROACTIVE');
+  assert.ok(renameBot(state, bot.id, '  Atlas  '));
+  assert.equal(selected(state), bot);
+  assert.equal(bot.messages, messages);
+  selected(expected).name = 'Atlas';
+  assert.deepEqual(reopen(state), expected);
+  assert.equal(say(state, 'What do you remember?'), '• Atlas is due Friday.');
+  assert.match(say(state, 'Who are you?'), /I’m Atlas/);
+});
+
+test('invalid, unchanged, missing and duplicate rename targets leave all bot data intact', () => {
+  const state = fresh();
+  createBot(state, 'Café');
+  createBot(state, 'Delta');
+  const before = reopen(state);
+  for (const input of ['  ', ' Delta ', 'a\nb', 'a'.repeat(49), '🦊'.repeat(25), ' CAFE\u0301 ', 'proACTIVE']) {
+    assert.equal(renameBot(state, state.selectedID, input), false);
+  }
+  assert.equal(renameBot(state, 'missing', 'Test'), false);
+  assert.deepEqual(state, before);
+  assert.ok(renameBot(state, state.selectedID, '🦊'.repeat(24)));
+  assert.ok(createBot(state, 'DELTA'));
 });
 
 test('switches and reloads isolate drafts, history and contextual replies by bot', () => {

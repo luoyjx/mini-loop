@@ -19,12 +19,12 @@ struct ProactiveApp: App {
         .defaultSize(width: 1060, height: 730)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Bot…") { store?.creating = true }
+                Button("New Bot…") { store?.nameEditor = .create }
                     .keyboardShortcut("n")
-                    .disabled(store == nil || store?.creating == true || store?.previewOpen == true)
+                    .disabled(store == nil || store?.nameEditor != nil || store?.previewOpen == true)
             }
             CommandGroup(after: .windowList) {
-                Button("iPhone Preview") { store?.previewOpen = true }.disabled(store == nil || store?.creating == true)
+                Button("iPhone Preview") { store?.previewOpen = true }.disabled(store == nil || store?.nameEditor != nil)
             }
         }
         #else

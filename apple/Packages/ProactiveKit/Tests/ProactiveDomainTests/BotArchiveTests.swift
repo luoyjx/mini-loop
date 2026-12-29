@@ -126,6 +126,70 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func renamingPreservesConversationIdentityOrderAndFocusAfterReopening() throws {
+    try withBotDirectory { folder in
+        let original = Bot.originalID
+        let other: String
+        let before: [Bot]
+        let history: [BotMessage]
+        let otherHistory: [BotMessage]
+        do {
+            let archive = try BotArchive(directory: folder)
+            try archive.send("Remember that room A is booked", to: original)
+            try archive.saveDraft("Unfinished text", for: original)
+            other = try archive.create(named: "Design")
+            try archive.send("Remember that room B is booked", to: other)
+            try archive.saveDraft("Separate draft", for: other)
+            before = try archive.bots()
+            history = try archive.messages(for: original)
+            otherHistory = try archive.messages(for: other)
+            try archive.rename(original, to: "  O'Brien’s notes\n")
+            try archive.rename(original, to: "O'Brien’s Notes")
+            try archive.rename(original, to: "O'Brien’s Notes")
+            #expect(try archive.selectedID() == other)
+        }
+        let reopened = try BotArchive(directory: folder)
+        let after = try reopened.bots()
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(after.map(\.updatedAt) == before.map(\.updatedAt))
+        #expect(after.map(\.draft) == before.map(\.draft))
+        #expect(after.map(\.lastMessage) == before.map(\.lastMessage))
+        #expect(after.first { $0.id == original }?.name == "O'Brien’s Notes")
+        #expect(after.first { $0.id == other } == before.first { $0.id == other })
+        #expect(try reopened.selectedID() == other)
+        #expect(try reopened.messages(for: original) == history)
+        #expect(try reopened.messages(for: other) == otherHistory)
+        let remembered = try reopened.send("What do you remember?", to: original)
+        #expect(remembered.last?.text == "• room A is booked")
+        let identity = try reopened.send("Who are you?", to: original)
+        #expect(identity.last?.text.contains("O'Brien’s Notes") == true)
+        #expect(try reopened.messages(for: other) == otherHistory)
+        #expect(throws: BotError.duplicate) { try reopened.create(named: "O'BRIEN’S NOTES") }
+        let reused = try reopened.create(named: "Proactive")
+        #expect(reused != original)
+        #expect(try reopened.messages(for: reused).isEmpty)
+    }
+}
+
+@Test func invalidRenamesPreserveBothBotsAndAllowCaseOnlyChanges() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = try archive.create(named: "Café")
+        try archive.saveDraft("Unsent", for: id)
+        try archive.rename(id, to: " \tCAFÉ  ")
+        let before = try archive.bots()
+        #expect(before.first { $0.id == id }?.name == "CAFÉ")
+        for invalid in [" \n ", "A\nB", "A\u{0}B", String(repeating: "🌱", count: 25)] {
+            #expect(throws: BotError.name) { try archive.rename(id, to: invalid) }
+        }
+        #expect(throws: BotError.duplicate) { try archive.rename(id, to: " proactive ") }
+        #expect(throws: BotError.duplicate) { try archive.rename(Bot.originalID, to: "Cafe\u{301}") }
+        #expect(throws: BotError.missing) { try archive.rename("absent", to: "Café") }
+        #expect(try archive.bots() == before)
+        #expect(try archive.selectedID() == id)
+    }
+}
+
 @Test func rejectedOperationsKeepHistoryAndDraftsAndBoundTextRoundTrips() throws {
     try withBotDirectory { folder in
         let archive = try BotArchive(directory: folder)

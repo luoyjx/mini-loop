@@ -2,9 +2,9 @@
 
 ## 摘要
 
-一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。对话中只保留消息和输入框。
+一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。点聊天顶部的名称或头像可以改名，原 Bot 的历史与草稿继续保留。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。对话中只保留消息和输入框。
 
-在[手机网页](phone.html)用 “Remember that Maya owns the launch notes.” 留下一条记录，换一个 Bot 后再问 “What do you remember?”。本地规则只访问当前 Bot 的历史。浏览器与原生客户端各自保存数据，不互相同步。Mac 版可以从 Window 菜单打开 iPhone Preview。参见 [Apple 客户端](../../apple/README.md)和[本轮交互验证](../audits/proactive-bots-2026-12-29.md)。
+在[手机网页](phone.html)用 “Remember that Maya owns the launch notes.” 留下一条记录，换一个 Bot 后再问 “What do you remember?”。本地规则只访问当前 Bot 的历史。浏览器与原生客户端各自保存数据，不互相同步。Mac 版可以从 Window 菜单打开 iPhone Preview。参见 [Apple 客户端](../../apple/README.md)、[四款产品截图与设计取舍](../PROACTIVE_PRODUCT_REFERENCES.md)和[本轮交互验证](../audits/proactive-rename-2026-12-30.md)。
 
 ## 历史个人版网页原型
 

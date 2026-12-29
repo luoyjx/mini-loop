@@ -1,6 +1,7 @@
 'use strict';
 
 const storageKey = 'proactive:phone:bots:v1';
+const greeting = 'Hi, I’m Proactive. What are we working on?';
 const legacyKey = 'proactive:phone:work:v1';
 const now = () => Math.floor(Date.now() / 1000);
 const selected = state => state.bots.find(bot => bot.id === state.selectedID);
@@ -26,14 +27,14 @@ function load(raw, legacy, sample, at = now()) {
     return state;
   }
   const messages = legacy && sample ? legacyHistory(legacy, sample) : [];
-  if (!messages.length) messages.push({role:'bot', text:'Hi, I’m Proactive. What are we working on?', at});
+  if (!messages.length) messages.push({role:'bot', text:greeting, at});
   return {version:1, selectedID:'proactive', bots:[{id:'proactive', name:'Proactive', messages, draft:''}]};
 }
 
-function nameError(state, input) {
+function nameError(state, input, editingID = null) {
   const name = input.trim();
   if (!validName(name)) return 'Choose a name of up to 48 characters.';
-  if (state.bots.some(bot => folded(bot.name) === folded(name))) return 'A bot already has this name.';
+  if (state.bots.some(bot => bot.id !== editingID && folded(bot.name) === folded(name))) return 'A bot already has this name.';
   return '';
 }
 
@@ -42,6 +43,13 @@ function createBot(state, input) {
   const id = 'bot-' + state.bots.length;
   state.bots.unshift({id, name:input.trim(), messages:[], draft:''});
   state.selectedID = id;
+  return true;
+}
+
+function renameBot(state, id, input) {
+  const bot = state.bots.find(bot => bot.id === id);
+  if (!bot || bot.name === input.trim() || nameError(state, input, id)) return false;
+  bot.name = input.trim();
   return true;
 }
 
@@ -106,7 +114,7 @@ function send(state, at = now()) {
   return true;
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, selectBot, selected, send};
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
@@ -119,7 +127,7 @@ function startPhone() {
     if (text !== undefined) node.textContent = text;
     return node;
   };
-  let state, stored, listing = false, persistent = true;
+  let state, stored, listing = false, persistent = true, editingID = null;
   function warn(message) {
     persistent = false;
     $('#warning').hidden = false;
@@ -216,44 +224,66 @@ function startPhone() {
     sendButton.disabled = !field.value.trim();
   }
 
+  function updateIdentity(bot) {
+    document.title = bot.name + ' · Local demo';
+    $('#title').textContent = bot.name;
+    const button = $('[data-go="rename"]');
+    button.setAttribute('aria-label', bot.name + ', local demo. Rename bot');
+    button.querySelector('.avatar')?.remove();
+    button.prepend(avatar(bot));
+    $('#log').setAttribute('aria-label', 'Chat with ' + bot.name);
+    // Personalize only the initial welcome. Never edit the stored transcript.
+    if (bot.id === 'proactive' && bot.messages[0]?.role === 'bot' && !bot.messages[0].stamp && bot.messages[0].text === greeting) {
+      const welcome = $('#log .message.bot');
+      if (welcome) {
+        welcome.textContent = 'Hi, I’m ' + bot.name + '. What are we working on?';
+        welcome.setAttribute('aria-label', bot.name + ' · ' + welcome.textContent);
+      }
+    }
+    const empty = $('#log .empty');
+    if (empty) {
+      empty.querySelector('.avatar')?.remove();
+      empty.prepend(avatar(bot));
+      empty.querySelector('h2').textContent = bot.name;
+    }
+    field.placeholder = 'Message ' + bot.name + '…';
+    field.setAttribute('aria-label', 'Message ' + bot.name);
+  }
+
   function render() {
     const bot = selected(state);
-    const title = listing ? 'Bots' : bot.name;
-    document.title = title + ' · Local demo';
-    $('#title').textContent = title;
-    $('#identity .avatar')?.remove();
     $('#phone').classList.toggle('listing', listing);
+    $('#identity').hidden = listing;
+    $('#bots-heading').hidden = !listing;
     $('[data-go="bots"]').hidden = listing;
     $('[data-go="new"]').hidden = !listing;
     $('#bottom').hidden = listing;
     if (listing) {
+      document.title = 'Bots · Local demo';
       stream.replaceChildren(...state.bots.map(row));
       stream.scrollTop = 0;
       return;
     }
-    $('#identity').prepend(avatar(bot));
     const log = element('section', '');
     log.id = 'log';
     log.setAttribute('role', 'log');
-    log.setAttribute('aria-label', 'Chat with ' + bot.name);
     stream.replaceChildren(log);
     if (bot.messages.length) appendMessages(bot, 0);
     else {
       const empty = element('div', 'empty');
-      empty.append(avatar(bot), element('h2', '', bot.name), element('p', '', 'Send a message to start the conversation.'));
+      empty.append(element('h2', ''), element('p', '', 'Send a message to start the conversation.'));
       log.append(empty);
     }
-    field.placeholder = 'Message ' + bot.name + '…';
-    field.setAttribute('aria-label', 'Message ' + bot.name);
+    updateIdentity(bot);
     field.value = bot.draft;
     resizeField();
     stream.scrollTop = stream.scrollHeight;
   }
 
   function validateName() {
-    const error = nameError(state, name.value);
+    const error = nameError(state, name.value, editingID);
     $('#error').textContent = name.value ? error : '';
-    $('#create').disabled = !!error;
+    $('#create').disabled = !!error || (editingID !== null && selected(state).name === name.value.trim());
     name.setAttribute('aria-invalid', String(!!name.value && !!error));
   }
 
@@ -271,11 +301,17 @@ function startPhone() {
         save();
         render();
         break;
-      case 'new':
-        name.value = '';
+      case 'new': case 'rename':
+        editingID = button.dataset.go === 'rename' ? state.selectedID : null;
+        $('#sheet-title').textContent = editingID ? 'Rename bot' : 'New bot';
+        $('#create').textContent = editingID ? 'Save' : 'Create';
+        $('#rename-note').hidden = !editingID;
+        name.setAttribute('aria-describedby', editingID ? 'rename-note error' : 'error');
+        name.value = editingID ? selected(state).name : '';
         validateName();
         sheet.showModal();
         name.focus();
+        if (editingID) name.select();
         break;
       case 'cancel': sheet.close(); break;
     }
@@ -283,6 +319,19 @@ function startPhone() {
   name.addEventListener('input', validateName);
   $('#new-bot').addEventListener('submit', event => {
     event.preventDefault();
+    if (editingID) {
+      if (!renameBot(state, editingID, name.value)) return validateName();
+      save();
+      // Keep the transcript, reading position and unsent draft in place.
+      const bot = selected(state);
+      updateIdentity(bot);
+      for (const line of stream.querySelectorAll('.message.bot')) {
+        line.setAttribute('aria-label', bot.name + ' · ' + line.textContent);
+      }
+      sheet.close();
+      $('[data-go="rename"]').focus({preventScroll:true});
+      return;
+    }
     if (!createBot(state, name.value)) return validateName();
     sheet.close();
     listing = false;
@@ -319,7 +368,7 @@ function startPhone() {
     document.body.style.setProperty('--height', viewport.height + 'px');
     document.body.style.setProperty('--offset', viewport.offsetTop + 'px');
     document.body.classList.toggle('typing', innerHeight - viewport.height > 100);
-    if (!listing && atEnd) stream.scrollTop = stream.scrollHeight;
+    if (!listing && !sheet.open && atEnd) stream.scrollTop = stream.scrollHeight;
   }
   render();
   fit();

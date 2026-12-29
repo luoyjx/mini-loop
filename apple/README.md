@@ -9,7 +9,8 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 1. Tell Proactive “Remember that the team meets on Wednesdays.” Leave a draft in the composer.
 2. Choose **New bot** on Mac or **Bots → New bot** on iPhone. Name it “Product launch”. The new conversation opens empty.
 3. Type “Remember that Maya owns the launch notes.” Then ask “What do you remember?” Only the launch note appears.
-4. Switch back to Proactive. The first draft is still there. Ask the same question and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
+4. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
+5. Switch back to Proactive. The first draft is still there. Ask the same question and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
 
 On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat initially reads the latest 60 messages. Use **Earlier messages** to page back through older history. The prototype uses a small offline reply grammar and readable local storage. Use sample data.
 

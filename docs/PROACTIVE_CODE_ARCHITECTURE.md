@@ -2,13 +2,13 @@
 
 ## 摘要
 
-Proactive 0.4.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
+Proactive 0.4.1 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
 
 ## 当前代码入口
 
 | 模块 | 职责 |
 | --- | --- |
-| [WorkspaceView](../apple/Apps/Shared/WorkspaceView.swift) | 两栏或单栏导航，用名称新建 Bot |
+| [WorkspaceView](../apple/Apps/Shared/WorkspaceView.swift) | 两栏或单栏导航，复用名称表单创建或重命名 Bot |
 | [ChatView](../apple/Apps/Shared/ChatView.swift) | 只渲染当前 Bot 的消息，按页回看历史，发送时绑定 Bot 标识 |
 | [BotStore](../apple/Apps/Shared/BotStore.swift) | 恢复上次选择和草稿，切换时替换消息列表，拒绝旧输入框的迟到事件 |
 | [BotArchive](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | 持久化 Bot、消息、草稿和当前选择，首次导入旧版主对话 |
@@ -21,6 +21,10 @@ Proactive 0.4.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 1. 从输入框捕获 Bot 标识，核对它仍然被选中。名称经过规范化并检查重复。数据库查询只用标识选择对应历史。
 2. 在同一写事务内获取需要的上下文，生成规则回复，顺序写入两条消息并清空当前 Bot 草稿。写入失败则回滚，其他 Bot 不变。
 3. 视图追加新消息。重开或切换时按序号取最近 60 条。更早页以最早可见序号为游标，时间相同也能稳定翻页。读取范围不限制存储历史长度。
+
+### 只变更显示名
+
+聊天顶部以当前 Bot 的固定 ID 打开名称表单。保存时 `BotStore` 拒绝已切换的目标，`BotArchive.rename` 在写事务里校验占用情况，只更新 `bots.name` 和 `name_key`。允许仅改变大小写。选中项、活动时间、消息、草稿和记忆查询的键保持原值。SwiftUI 使用同一 ID 继续展示已加载的消息，网页直接更新标题、头像和辅助功能标签。系统的初始问候按当前名称展示，存档里的原文不被重写。见[验证记录](audits/proactive-rename-2026-12-30.md)。
 
 ### 持久化和迁移
 

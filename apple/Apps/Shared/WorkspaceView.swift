@@ -46,8 +46,8 @@ struct WorkspaceView: View {
         }
         .background(Color.paper)
         .notice(store.toast)
-        .sheet(isPresented: $store.creating) {
-            NewBotForm().environment(store).tint(tint).accentColor(tint)
+        .sheet(item: $store.nameEditor) { editor in
+            BotNameForm(bot: editor.bot).environment(store).tint(tint).accentColor(tint)
         }
         .tint(tint).accentColor(tint)
     }
@@ -55,11 +55,11 @@ struct WorkspaceView: View {
 
 struct BotAvatar: View {
     let name: String
-    var original = false
+    let botID: String?
     let size: CGFloat
     private var tint: Color {
         let colors: [Color] = [.teal, .indigo, .pink, .blue, .orange, .purple, .cyan]
-        let tone = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % colors.count }
+        let tone = (botID ?? name).utf8.reduce(0) { ($0 * 31 + Int($1)) % colors.count }
         return colors[tone]
     }
     private var letters: String {
@@ -67,7 +67,7 @@ struct BotAvatar: View {
     }
 
     var body: some View {
-        if original {
+        if botID == Bot.originalID {
             Brand(size: size)
         } else {
             Text(letters)
@@ -124,7 +124,7 @@ private struct BotRow: View {
     var body: some View {
         Button { store.open(bot) } label: {
             HStack(spacing: 12) {
-                BotAvatar(name: bot.name, original: bot.id == Bot.originalID, size: 42)
+                BotAvatar(name: bot.name, botID: bot.id, size: 42)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Text(verbatim: bot.name).font(.headline).lineLimit(1)
@@ -155,7 +155,7 @@ private struct BotRow: View {
 private struct NewBotButton: View {
     @Environment(BotStore.self) private var store
     var body: some View {
-        Button { store.creating = true } label: {
+        Button { store.nameEditor = .create } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus").fontWeight(.semibold)
                 Text("New bot").fontWeight(.medium)
@@ -171,44 +171,61 @@ private struct NewBotButton: View {
     }
 }
 
-private struct NewBotForm: View {
+private struct BotNameForm: View {
+    let bot: Bot?
     @Environment(BotStore.self) private var store
-    @ViewState private var name = ""
+    @ViewState private var name: String
     @ViewState private var failure: String?
     @FocusState private var focused: Bool
+
+    init(bot: Bot?) {
+        self.bot = bot
+        _name = ViewState(initialValue: bot?.name ?? "")
+    }
 
     private var issue: String? {
         if let failure { return failure }
         guard !name.isEmpty else { return nil }
         guard let cleaned = Bot.cleanName(name) else { return BotError.name.localizedDescription }
         let key = Bot.key(cleaned)
-        return store.bots.contains(where: { Bot.key($0.name) == key }) ? BotError.duplicate.localizedDescription : nil
+        return store.bots.contains(where: { $0.id != bot?.id && Bot.key($0.name) == key }) ? BotError.duplicate.localizedDescription : nil
     }
 
-    private func create() {
-        guard store.creating, issue == nil, !name.isEmpty else { return }
-        do { try store.create(name) } catch { failure = error.localizedDescription }
+    private var canSave: Bool {
+        issue == nil && !name.isEmpty && Bot.cleanName(name) != bot?.name
+    }
+
+    private func save() {
+        guard let editor = store.nameEditor, editor.id == bot?.id, canSave else { return }
+        do {
+            if let bot {
+                try store.rename(bot.id, to: name)
+            } else {
+                try store.create(name)
+            }
+        } catch { failure = error.localizedDescription }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("New bot").font(.title2.bold())
+            Text(bot == nil ? "New bot" : "Rename bot").font(.title2.bold())
             HStack(spacing: 12) {
-                BotAvatar(name: Bot.cleanName(name) ?? "?", size: 42)
+                BotAvatar(name: Bot.cleanName(name) ?? "?", botID: bot?.id, size: 42)
                 TextField("Bot name", text: $name)
                     .textFieldStyle(.plain).focused($focused)
                     .autocorrectionDisabled().font(.title3).padding(12)
                     .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .fieldOutline($focused, invalid: issue != nil).onSubmit(create)
+                    .fieldOutline($focused, invalid: issue != nil).onSubmit(save)
                     .onChange(of: name) { failure = nil }
             }
-            Text(issue ?? "This bot will have its own conversation history.")
+            Text(issue ?? (bot == nil ? "This bot will have its own conversation history."
+                                      : "Your conversation and draft stay with this bot."))
                 .font(.callout).foregroundStyle(issue == nil ? Color.secondary : .red)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Chip("Cancel") { store.creating = false }.keyboardShortcut(.cancelAction)
-                Chip("Create", prominent: true, action: create).disabled(name.isEmpty || issue != nil)
+                Chip("Cancel") { store.nameEditor = nil }.keyboardShortcut(.cancelAction)
+                Chip(bot == nil ? "Create" : "Save", prominent: true, action: save).disabled(!canSave)
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(24).background(Color.paper)

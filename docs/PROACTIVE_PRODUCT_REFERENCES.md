@@ -1,0 +1,60 @@
+# Proactive 对照研究 · 四款产品如何延续一段工作对话
+
+## 结论先行
+
+Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 先解决改名时的连续性。已有工作换名字，保留原 Bot。需要隔离新主题，才创建新 Bot。
+
+[打开原图对照图册](proactive/product-gallery.html)，通过左右方向键切换场景，点图可查看原尺寸。图册从发布方网站加载原图，需联网。
+
+2026-12-30 核对了以下 8 张公开原图和对应说明。每张图均在浏览器里打开查看，包含媒体实测、厂商演示和商店宣传三类。未登录这些产品做端到端测试。原图链接指向发布方，图片可能随版本调整。下文把画面可见的行为、公开文档和本项目的选择分开记录。截图无法证明私有存储格式或内部调度方案。
+
+## xAI Grok Bot · 让人一眼知道在和谁说话
+
+- [桌面端 · 协作对话](https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D720%2Cheight%3D415%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-for-mobile-app-development-bots-handoff-chat-a5851460.jpg)（官方指南截图，[xAI · App development 原文](https://grok.com/guides/bot/grok-bot-for-mobile-app-development)）。左侧选中 Mobile Orchestrator，右侧消息之间穿插向其他 Bot 发信的简短记录。人可以继续输入。
+- [桌面端 · Bot 详情](https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D800%2Cheight%3D500%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-101-anatomy-2135357a.jpg)（官方指南截图，[xAI · Grok Bot 101 原文](https://grok.com/guides/bot/grok-bot-101)）。左栏的不同 Bot 各自显示头像和最后一行消息。中间是 Grocery 的对话，右栏展示日程等信息。
+
+官方说明每个 Bot 有自己的对话和长期职责，部分用户资料和云电脑仍共享。聊天顶部的名称可以进入详情并改名。 [Bot 身份与改名](https://docs.grok.com/grok-bot/bots) · [共享范围](https://docs.grok.com/grok-bot/faq)
+
+**本项目的选择**　Proactive 以 Bot ID 绑定消息和草稿。新主题建独立 Bot，本轮只提供改名，列表里不增加文件夹或频道。
+
+## Meta Muse · 在对话里建立身份
+
+- [桌面端 · 给助手取名](https://images.ctfassets.net/lzny33ho1g45/weoolgKKqCEKth1WbotL6/eef3aea9952d59779447e43837d150a7/image2.png)（Zapier 实测截图，[Zapier 原文](https://zapier.com/blog/muse-ai/)）。助手在消息里提供名称选项。选中的 Rumi 同时出现在回复和顶部头像下方，输入框上方还有新消息提示。
+- [iPhone · 深色对话](https://img-cdn.inc.com/image/upload/f_webp%2Cq_auto%2Cc_fit%2Cw_1024/vip/2026/09/CleanShot-2026-09-19-at-16.12.13%402x.png)（Inc. 实测截图，[Inc. · Jason Aten 原文](https://www.inc.com/jason-aten/metas-new-muse-ai-agent-read-my-private-messages-i-never-asked-it-to/91408202)）。三张手机画面中，顶部保留助手身份。屏幕下方有蓝色下箭头和常驻输入框。
+
+官方设计文章说明主聊天允许连续发出多条消息，支持打断与旁聊。记忆可以跨聊天延续。 [官方设计过程](https://muse.ai/blog/how-we-designed-muse) · [官方技术说明](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+
+**本项目的选择**　保留主聊天和顶部身份入口。长历史可以借鉴回到最新消息的按钮，暂不引入旁聊。
+
+## OpenAI ChatGPT dot · 把身份编辑放在名字旁边
+
+- [桌面端 · 企业提案](https://images.ctfassets.net/kftzwdyauwt9/6FLrjxbFjTxYrhc6wKch43/85e34bf667a7837764568873e39a21b7/introducing-dots-carousel-proposal.png?w=3840&q=90&fm=webp)（官方场景展示图，[OpenAI · Introducing dots 原文](https://openai.com/index/introducing-dots/)）。左边 Alfred 在对话里确认新席位数、金额和负责人，右边是对应的提案。结果链接留在原消息里。
+- [桌面端 · 身份编辑](https://cdn.openai.com/devhub/tracks/chatgpt-101/images/examples/dot-ginger.webp)（官方教程视频封面，[OpenAI · Personalize your dot 原文](https://developers.openai.com/training/walkthroughs/personalize-your-dot)）。左侧是外观选项，右侧显示 ginger、头像预览和 Save。铅笔入口的操作来自教程文字。
+
+官方教程在桌面端演示了悬停后用铅笔编辑身份。帮助中心说明可以在名称或头像入口改名。 [身份编辑教程](https://developers.openai.com/training/walkthroughs/personalize-your-dot) · [使用说明](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) · [跨设备演示](https://developers.openai.com/training/walkthroughs/dots/get-started)
+
+**本项目的选择**　Mac 顶栏支持悬停和按下反馈，手机端直接点名称或头像。只编辑名称，省去装扮和资料页。
+
+## Anthropic Claude Duet · 把需要判断的事带回对话
+
+- [手机端 · 晨间简报](https://claude.com/static/duet/phone-0.png)（官方产品界面图，[Anthropic · Claude Duet 原文](https://claude.com/product/claude-duet)）。一条 Morning brief 列出四项工作，合同需要确认，回复已起草，议程和报销已经处理。底部能看到 Chat、Tasks 和 Make。
+- [iPhone · 会前提醒](https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/00/fe/4b/00fe4b6a-bcc7-c144-4b54-628f4dc815d7/medium_2_start.png/460x998bb.jpg)（美国 App Store 宣传图，[Anthropic · App Store 原文](https://apps.apple.com/us/app/claude-duet-by-anthropic/id6803276000)）。通知将晨报和十点会议的准备材料放在一起。画面是商店宣传合成图，不能据此判断真实通知频率。
+
+官方帮助明确主会话持续存在，话题频道共享记忆。任务完成或需要决定时会回到主会话。 [主会话与频道](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) · [产品演示](https://claude.com/product/claude-duet)
+
+**本项目的选择**　保留在原对话中给出结果的方向。新 Bot 仍隔离上下文，暂不加共享频道、任务页或推送。
+
+## 当前差距与落地顺序
+
+| 工作场景 | 当前行为与差距 | 处理与验证方式 |
+| --- | --- | --- |
+| 项目正式定名 | 0.4.0 只允许新建，换名容易留下两个 Bot 和分散的历史 | 0.4.1 点顶部名称或头像即可改名。保留原 ID、草稿、历史、已加载页和列表顺序。见[实测记录](audits/proactive-rename-2026-12-30.md) |
+| 回看十天前的讨论 | SwiftUI 在视口尺寸变化时会滚到末尾，网页切换后也重回末尾。Muse 截图中有向下入口 | 下一轮先复现。向上翻阅后改变窗口大小或切换 Bot，核对原消息位置，再判断是否需要回到最新消息的按钮 |
+| 纠正已记下的日期 | 本地规则可读取指定 Bot 明确记录的笔记，尚不能辨认新值替代旧值 | 用同一个项目改期、另一个项目日期不动的对话测试。保留原始消息，限制有效记忆的作用域 |
+| 长任务结束后接着聊 | 当前客户端没有接入独立 Router，也没有跨端同步。外部截图不能证明客户端已经具备这些能力 | 将来接入时按固定 Bot ID 归还结果，改名后仍回原对话。切换到另一 Bot 时，不能把结果插进当前窗口 |
+
+### 每小时如何复查
+
+先读上轮验证和本轮代码，选一个能在真实对话里复现的问题。遇到矛盾时复核原图、产品版本和官方行为说明。使用独立样本验证改动，包括切换、重开和跨 Bot 隔离。没有新证据就记录观察结果，避免为了定时任务给聊天界面加入口。自动评估由本机 Codex 调度，客户端自身不运行评估定时器。
+
+参见[当前客户端架构](PROACTIVE_AGENT_DESIGN.md)和[代码模块](PROACTIVE_CODE_ARCHITECTURE.md)。

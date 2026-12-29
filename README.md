@@ -275,7 +275,14 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-29**, baseline `833ea8f`. The
+Architecture review **2026-12-30**, baseline `2fd235a`. The
+[Proactive client](apple/README.md) and its browser preview can rename
+the selected bot without changing its ID, draft, history or place in the
+bot list. The existing storage schema and runtime boundaries are unchanged.
+See the [product screenshots](docs/PROACTIVE_PRODUCT_REFERENCES.md) and
+[validation record](docs/audits/proactive-rename-2026-12-30.md).
+
+Previous review **2026-12-29**, baseline `833ea8f`. The
 [Proactive client](apple/README.md) now has a bot list and one continuous
 conversation per bot. SQLite stores messages and drafts locally. The
 [Router Agent research sample](proactive-router/README.md) runs separately
@@ -2063,7 +2070,7 @@ flowchart LR
         AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
         PhoneWeb["Phone web demo<br/>separate browser storage"]
-        AppleUI -->|select bot| AppleDomain
+        AppleUI -->|select or rename| AppleDomain
         AppleDomain -->|load and save| AppleStore
         AppleJSON -->|import once| AppleStore
         AppleUI -->|Mac menu| ApplePreview
@@ -2083,7 +2090,9 @@ flowchart LR
 
 **Proactive boundary.** The [Apple client](apple/README.md) starts with one
 bot named Proactive. Selecting a bot resumes its single conversation and
-restores its draft. Create another bot to keep a new topic separate.
+restores its draft. Renaming it updates the display name and its uniqueness
+key. Messages, notes and drafts remain associated with the same bot ID.
+Create another bot to keep a new topic separate.
 Replies use local rules and draw only on the selected bot’s history.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.

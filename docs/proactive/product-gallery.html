@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Proactive · 四款产品的持续对话</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#1c2727;background:#fbfaf6;font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(93%,1390px);margin:auto;padding:24px 1.2vw 18px}
+button,a{font:inherit;color:inherit;cursor:pointer}
+button{border:0;background:none;padding:0}
+button:focus-visible,a:focus-visible{outline:3px solid #339a85;outline-offset:4px}
+a{text-underline-offset:4px;text-decoration-color:#a7afaa}
+button:hover,a:hover{color:#00634f;text-decoration-color:currentColor}
+button:active{transform:translateY(1px)}
+header,nav,footer,.caption,.picker,.brand,.count,.tools{display:flex;align-items:center;gap:13px}
+header,footer,.caption{justify-content:space-between}
+header{padding:0 0 14px;border-bottom:1px solid #c6cec8}
+header,footer,.count,.tag,.eyebrow{font:12px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.04em;color:#596562}
+.brand{gap:9px;color:#213935;letter-spacing:.14em;font-weight:700}
+.brand:before{content:"";width:15px;height:15px;border:4px double #fbfaf6;background:#0c715e;outline:1px solid #0c715e;border-radius:50%}
+h1{font-size:clamp(26px,3vw,44px);margin:22px 0 16px;line-height:1.27;letter-spacing:-.03em;font-weight:650}
+nav{border-bottom:1px solid #d6dad4;gap:clamp(20px,3vw,52px);overflow:auto;scrollbar-width:none}
+nav button{white-space:nowrap;display:flex;align-items:center;gap:8px;padding:13px 0;font-weight:590;font-size:16px;color:#66726f;border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{color:#095c4e;border-color:currentColor}
+nav small{font:11px ui-monospace,monospace;color:#798680}
+.count{margin-left:auto;flex-shrink:0}
+section{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(292px,1fr);gap:clamp(26px,3.8vw,64px);margin:26px 0 20px;align-items:start}
+figure{margin:0;min-width:0}
+.frame{height:clamp(380px,52vh,660px);display:grid;place-items:center;padding:3%;background:#e9ece9;border-radius:10px;border:1px solid #dde2de;overflow:hidden;position:relative}
+img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 4px 11px #19392c16)}
+.frame img{width:100%;height:100%;min-height:0;position:absolute;inset:0;padding:2.8%}
+.frame:hover{border-color:#74a293}
+.frame.loading img{visibility:hidden}
+.frame.loading:after{content:"正在打开发布方原图…";color:#4d625d}
+.frame span{display:none}
+.frame.failed span{display:block}
+.frame.failed img{display:none}
+.caption{margin-top:14px;font-size:13px}
+.caption strong{font-size:15px}
+.picker button,.tools button{border:1px solid #cbd3ce;min-width:40px;height:40px;border-radius:24px;font-size:19px;background:#fff}
+.picker button:hover,.tools button:hover{background:#0b6656;color:white}
+.picker{gap:9px;flex-shrink:0}
+.picker output{font:12px ui-monospace,monospace;white-space:nowrap}
+.tag{color:#116656;font-weight:600;display:flex;gap:9px;align-items:center}
+.tag:before{content:"";background:currentColor;border-radius:3px;width:7px;height:7px}
+h2{margin:9px 0 12px;font-size:clamp(22px,1.85vw,29px);letter-spacing:-.02em;line-height:1.35}
+p{margin:6px 0 13px}
+.sub{margin:18px 0 5px;color:#006550;font-weight:650;font-size:13px}
+aside{font-size:14px;line-height:1.72}
+aside a{font-size:13px}
+aside .refs{display:flex;flex-wrap:wrap;gap:6px 15px;border-top:1px solid #d6dad4;margin-top:19px;padding-top:13px}
+.credit{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:#50605e}
+footer{font:12px/1.6 -apple-system,sans-serif;align-items:baseline;flex-wrap:wrap;border-top:1px solid #d6dad4;padding:14px 0 6px}
+footer span:last-child{white-space:nowrap}
+@media(max-width:850px){main{width:92%;padding:16px 0}
+section{grid-template-columns:1fr;gap:24px;margin:18px 0}
+.frame{height:clamp(240px,54vw,440px)}
+.frame.phone{height:55vh}
+nav button{font-size:14px;gap:0}
+nav small,.count{display:none}
+nav{gap:20px}
+header{font-size:10px}
+header span.extra{display:none}
+.caption{gap:6px}
+.caption strong{font-size:14px}
+.picker{gap:5px}
+.picker button{height:40px;min-width:40px}
+aside{font-size:15px}
+h1{margin:20px 0 10px}
+.credit{margin-top:7px}
+footer{gap:6px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">PROACTIVE<span class="extra"> / PRODUCT RESEARCH</span></div><time>2026.12.30</time></header>
+<h1>一段工作对话，怎样延续下去？</h1>
+<nav aria-label="选择产品"><span class="count">04 PRODUCTS　/　08 IMAGES</span></nav>
+<section>
+<figure>
+<a class="frame" id="original" target="_blank" rel="noreferrer" title="在新标签页打开原图"><img id="screen" alt=""><span>图片加载失败，点击打开发布方原图 ↗</span></a>
+<figcaption>
+<div class="caption"><strong id="scene"></strong><div class="picker"><button id="previous" aria-label="上一张">←</button><output id="position" aria-live="polite"></output><button id="next" aria-label="下一张">→</button></div></div>
+<div class="credit"><a id="owner" target="_blank" rel="noreferrer"></a><a id="large" target="_blank" rel="noreferrer">查看原图 ↗</a></div>
+</figcaption>
+</figure>
+<aside><div class="tag" id="kind"></div><h2 id="title"></h2><p id="visible"></p>
+<div class="sub">官方说明</div><p id="docs"></p>
+<div class="sub">Proactive 的取舍</div><p id="decision"></p>
+<div class="refs"></div>
+</aside>
+</section>
+<footer><span>图像由发布方原站提供，需联网查看。已逐张核对公开画面，未登录各产品实测。</span><span>←　→　切换原图</span></footer>
+</main>
+<script>
+const list=[
+  {
+    "product": "Grok Bot",
+    "company": "xAI",
+    "kicker": "让人一眼知道在和谁说话",
+    "insight": "一个 Bot 长期负责一种工作。换 Bot 时，对话、名字和最近的进展一起切换。",
+    "fact": "官方说明每个 Bot 有自己的对话和长期职责，部分用户资料和云电脑仍共享。聊天顶部的名称可以进入详情并改名。",
+    "choice": "Proactive 以 Bot ID 绑定消息和草稿。新主题建独立 Bot，本轮只提供改名，列表里不增加文件夹或频道。",
+    "guides": [
+      [
+        "Bot 身份与改名",
+        "https://docs.grok.com/grok-bot/bots"
+      ],
+      [
+        "共享范围",
+        "https://docs.grok.com/grok-bot/faq"
+      ]
+    ],
+    "shots": [
+      [
+        "桌面端 · 协作对话",
+        "官方指南截图",
+        "左侧选中 Mobile Orchestrator，右侧消息之间穿插向其他 Bot 发信的简短记录。人可以继续输入。",
+        "https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D720%2Cheight%3D415%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-for-mobile-app-development-bots-handoff-chat-a5851460.jpg",
+        "https://grok.com/guides/bot/grok-bot-for-mobile-app-development",
+        "xAI · App development"
+      ],
+      [
+        "桌面端 · Bot 详情",
+        "官方指南截图",
+        "左栏的不同 Bot 各自显示头像和最后一行消息。中间是 Grocery 的对话，右栏展示日程等信息。",
+        "https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D800%2Cheight%3D500%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-101-anatomy-2135357a.jpg",
+        "https://grok.com/guides/bot/grok-bot-101",
+        "xAI · Grok Bot 101"
+      ]
+    ]
+  },
+  {
+    "product": "Muse",
+    "company": "Meta",
+    "kicker": "在对话里建立身份",
+    "insight": "主对话能持续很久，名字和头像一直在场。",
+    "fact": "官方设计文章说明主聊天允许连续发出多条消息，支持打断与旁聊。记忆可以跨聊天延续。",
+    "choice": "保留主聊天和顶部身份入口。长历史可以借鉴回到最新消息的按钮，暂不引入旁聊。",
+    "guides": [
+      [
+        "官方设计过程",
+        "https://muse.ai/blog/how-we-designed-muse"
+      ],
+      [
+        "官方技术说明",
+        "https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse"
+      ]
+    ],
+    "shots": [
+      [
+        "桌面端 · 给助手取名",
+        "Zapier 实测截图",
+        "助手在消息里提供名称选项。选中的 Rumi 同时出现在回复和顶部头像下方，输入框上方还有新消息提示。",
+        "https://images.ctfassets.net/lzny33ho1g45/weoolgKKqCEKth1WbotL6/eef3aea9952d59779447e43837d150a7/image2.png",
+        "https://zapier.com/blog/muse-ai/",
+        "Zapier"
+      ],
+      [
+        "iPhone · 深色对话",
+        "Inc. 实测截图",
+        "三张手机画面中，顶部保留助手身份。屏幕下方有蓝色下箭头和常驻输入框。",
+        "https://img-cdn.inc.com/image/upload/f_webp%2Cq_auto%2Cc_fit%2Cw_1024/vip/2026/09/CleanShot-2026-09-19-at-16.12.13%402x.png",
+        "https://www.inc.com/jason-aten/metas-new-muse-ai-agent-read-my-private-messages-i-never-asked-it-to/91408202",
+        "Inc. · Jason Aten"
+      ]
+    ]
+  },
+  {
+    "product": "ChatGPT dot",
+    "company": "OpenAI",
+    "kicker": "把身份编辑放在名字旁边",
+    "insight": "同一个助手可以改名，也能在工作发生变化时带着新信息回来。",
+    "fact": "官方教程在桌面端演示了悬停后用铅笔编辑身份。帮助中心说明可以在名称或头像入口改名。",
+    "choice": "Mac 顶栏支持悬停和按下反馈，手机端直接点名称或头像。只编辑名称，省去装扮和资料页。",
+    "guides": [
+      [
+        "身份编辑教程",
+        "https://developers.openai.com/training/walkthroughs/personalize-your-dot"
+      ],
+      [
+        "使用说明",
+        "https://help.openai.com/en/articles/20001530-getting-started-with-your-dot"
+      ],
+      [
+        "跨设备演示",
+        "https://developers.openai.com/training/walkthroughs/dots/get-started"
+      ]
+    ],
+    "shots": [
+      [
+        "桌面端 · 企业提案",
+        "官方场景展示图",
+        "左边 Alfred 在对话里确认新席位数、金额和负责人，右边是对应的提案。结果链接留在原消息里。",
+        "https://images.ctfassets.net/kftzwdyauwt9/6FLrjxbFjTxYrhc6wKch43/85e34bf667a7837764568873e39a21b7/introducing-dots-carousel-proposal.png?w=3840&q=90&fm=webp",
+        "https://openai.com/index/introducing-dots/",
+        "OpenAI · Introducing dots"
+      ],
+      [
+        "桌面端 · 身份编辑",
+        "官方教程视频封面",
+        "左侧是外观选项，右侧显示 ginger、头像预览和 Save。铅笔入口的操作来自教程文字。",
+        "https://cdn.openai.com/devhub/tracks/chatgpt-101/images/examples/dot-ginger.webp",
+        "https://developers.openai.com/training/walkthroughs/personalize-your-dot",
+        "OpenAI · Personalize your dot"
+      ]
+    ]
+  },
+  {
+    "product": "Claude Duet",
+    "company": "Anthropic",
+    "kicker": "把需要判断的事带回对话",
+    "insight": "一条简报就能说清楚哪些工作已完成、哪些需要人决定。",
+    "fact": "官方帮助明确主会话持续存在，话题频道共享记忆。任务完成或需要决定时会回到主会话。",
+    "choice": "保留在原对话中给出结果的方向。新 Bot 仍隔离上下文，暂不加共享频道、任务页或推送。",
+    "guides": [
+      [
+        "主会话与频道",
+        "https://support.claude.com/en/articles/17631495-get-started-with-claude-duet"
+      ],
+      [
+        "产品演示",
+        "https://claude.com/product/claude-duet"
+      ]
+    ],
+    "shots": [
+      [
+        "手机端 · 晨间简报",
+        "官方产品界面图",
+        "一条 Morning brief 列出四项工作，合同需要确认，回复已起草，议程和报销已经处理。底部能看到 Chat、Tasks 和 Make。",
+        "https://claude.com/static/duet/phone-0.png",
+        "https://claude.com/product/claude-duet",
+        "Anthropic · Claude Duet"
+      ],
+      [
+        "iPhone · 会前提醒",
+        "美国 App Store 宣传图",
+        "通知将晨报和十点会议的准备材料放在一起。画面是商店宣传合成图，不能据此判断真实通知频率。",
+        "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/00/fe/4b/00fe4b6a-bcc7-c144-4b54-628f4dc815d7/medium_2_start.png/460x998bb.jpg",
+        "https://apps.apple.com/us/app/claude-duet-by-anthropic/id6803276000",
+        "Anthropic · App Store"
+      ]
+    ]
+  }
+];
+const el=id=>document.getElementById(id);
+const buttons=list.map((item,i)=>{
+  const b=document.createElement('button');
+  b.innerHTML='<small>0'+(i+1)+'</small>'+item.product;
+  b.onclick=()=>show(2*i);
+  document.querySelector('nav').insertBefore(b,document.querySelector('.count'));
+  return b;
+});
+let current=0;
+const show=n=>{
+  current=(n+8)%8;
+  const i=Math.floor(current/2), entry=list[i];
+  const [scene,kind,visible,url,source,by]=entry.shots[current%2];
+  buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)));
+  buttons[i].scrollIntoView({block:'nearest',inline:'nearest'});
+  for(const [id,value] of Object.entries({title:entry.kicker,scene,kind:entry.company+'　/　'+kind,visible,docs:entry.fact,decision:entry.choice,position:'0'+(current+1)+' / 08',owner:by+' ↗'}))el(id).textContent=value;
+  el('original').className='frame loading'+(i===3?' phone':'');
+  el('owner').href=source;
+  el('original').href=el('large').href=url;
+  el('screen').alt=entry.product+' '+scene;
+  el('screen').src=url;
+  document.querySelector('.refs').replaceChildren(...entry.guides.map(([label,href])=>{
+    const a=document.createElement('a');a.href=href;a.textContent=label+' ↗';a.target='_blank';a.rel='noreferrer';return a;
+  }));
+  if(location.protocol!=='file:')history.replaceState(null,'','#'+(current+1));
+};
+el('screen').onload=()=>el('original').classList.remove('loading');
+el('screen').onerror=()=>el('original').classList.replace('loading','failed');
+el('next').onclick=()=>show(current+1);el('previous').onclick=()=>show(current-1);
+document.addEventListener('keydown',e=>{if(e.metaKey||e.altKey||e.ctrlKey)return;if(e.key==='ArrowRight')show(current+1);if(e.key==='ArrowLeft')show(current-1)});
+show(/^#[1-8]$/.test(location.hash)?Number(location.hash.slice(1))-1:0);
+</script>
+</body></html>

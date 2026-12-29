@@ -37,11 +37,14 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 #phone { display:flex; flex-direction:column; max-width:650px; margin:auto; height:100%; }
 #top,.bar { flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; }
 #top { grid-template-columns:68px minmax(0,1fr) 68px; padding:9px var(--gutter); border-bottom:1px solid var(--line); }
-#top button:first-child,.bar button:first-child { justify-self:start; }
-#top button:last-child,.bar button:last-child { justify-self:end; }
-#identity { display:flex; gap:9px; align-items:center; justify-content:center; min-width:0; }
-#identity div,.preview { min-width:0; }
-h1,.line b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#top>button:first-child,.bar button:first-child { justify-self:start; }
+#top>button:last-child,.bar button:last-child { justify-self:end; }
+#identity { min-width:0; justify-self:center; max-width:100%; }
+[data-go="rename"] { color:var(--ink); gap:9px; border-radius:15px; max-width:100%; text-align:left; }
+[data-go="rename"] svg { color:var(--muted); margin-left:-3px; }
+#identity small { font-weight:400; letter-spacing:normal; margin-top:1px; }
+.identity-text,.preview { min-width:0; }
+#title,.line b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .avatar {
   --color:#5754c6; --tint:#eceaff;
   flex:none; width:36px; height:36px; display:grid; place-items:center; border-radius:50%;
@@ -76,7 +79,7 @@ textarea { flex:1; min-width:0; line-height:22px; max-height:min(132px,26dvh); p
 /* Bot list */
 .listing #top { display:flex; justify-content:space-between; padding-block:19px 13px; }
 .listing h1 { font-size:2rem; line-height:1.16; letter-spacing:-.045em; font-weight:720; }
-.listing #identity small { margin-top:4px; }
+#bots-heading small { margin-top:4px; }
 [data-go="new"] { background:var(--bubble); border-radius:22px; font-weight:580; padding-inline:15px; font-size:.94rem; }
 .listing #stream { padding-bottom:var(--bottom); }
 .row { width:100%; text-align:left; padding:0 var(--gutter); color:var(--ink); gap:13px; }
@@ -88,7 +91,7 @@ textarea { flex:1; min-width:0; line-height:22px; max-height:min(132px,26dvh); p
 .summary { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.93rem; color:var(--muted); }
 .summary strong { color:var(--accent); font-weight:540; }
 
-/* New bot sheet, pinned above the software keyboard */
+/* Bot name sheet, pinned above the software keyboard */
 #sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);
   max-width:none; width:min(100% - var(--left) - var(--right),560px); margin:0 auto;
@@ -102,9 +105,11 @@ textarea { flex:1; min-width:0; line-height:22px; max-height:min(132px,26dvh); p
 label { display:block; margin:16px 0 7px; font-size:.9rem; font-weight:550; }
 input { width:100%; min-height:48px; border-radius:13px; padding:8px 12px; background:var(--bubble); }
 #error { color:var(--error); font-size:.86rem; margin-top:7px; min-height:22px; }
+#rename-note { margin-top:9px; font-size:.86rem; color:var(--muted); }
 @keyframes rise { from { transform:translateY(28px); opacity:.65; } }
 @media (hover:hover) {
   button:enabled:hover { opacity:.78; }
+  [data-go="rename"]:hover svg { color:var(--accent); }
   .row:enabled:hover { background:var(--bubble); opacity:1; }
 }
 @media (max-height:520px) {

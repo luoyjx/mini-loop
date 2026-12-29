@@ -2,7 +2,7 @@
 
 ## 结论先行
 
-Proactive 0.4.0 的交互单位是 Bot。一个 Bot 对应一条连续历史，打开它就能接着上次的话题说。用户只在需要隔离上下文时新建另一个 Bot。当前客户端只提供选择、新建和对话，回复在本机生成。
+Proactive 0.4.1 的交互单位是 Bot。一个 Bot 对应一条连续历史，打开它就能接着上次的话题说。用户只在需要隔离上下文时新建另一个 Bot。点击顶部名称或头像可以直接改名。消息、草稿、记录和列表顺序保留在原 Bot 上。回复在本机生成。
 
 ## 当前实现与职责
 
@@ -20,7 +20,7 @@ flowchart LR
 - **克制的界面**。Mac 列表显示头像、名称及最近一条消息或草稿。iPhone 从对话退回列表后再选择 Bot。创建时只需名称。现阶段不在客户端提供收件箱、工作流、连接器、审批或任务面板。
 - **实现边界**。SwiftUI 客户端使用系统 SQLite 和本机规则回复，网页使用浏览器本地存储。当前没有云端模型、账户同步或后台任务。原 [Router Agent 实验](../proactive-router/README.md) 保留为独立样例，未连接到当前 Bot 客户端。
 
-参见[代码模块](PROACTIVE_CODE_ARCHITECTURE.md)、[手机网页](proactive/phone.html)、[测试及截图](audits/proactive-bots-2026-12-29.md)。此前办公室消息版的交互记录见 [0.3.0 验证](audits/proactive-chat-2026-12-29.md)。
+设计参考见[四款产品的 8 张公开界面图与资料](PROACTIVE_PRODUCT_REFERENCES.md)和[改名验证](audits/proactive-rename-2026-12-30.md)。参见[代码模块](PROACTIVE_CODE_ARCHITECTURE.md)、[手机网页](proactive/phone.html)、[测试及截图](audits/proactive-bots-2026-12-29.md)。此前办公室消息版的交互记录见 [0.3.0 验证](audits/proactive-chat-2026-12-29.md)。
 
 ## 历史提案 · 2026-12-28 个人助理
 

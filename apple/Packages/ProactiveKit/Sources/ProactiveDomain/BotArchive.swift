@@ -129,11 +129,29 @@ public final class BotArchive {
         guard let name = Bot.cleanName(raw) else { throw BotError.name }
         let id = UUID().uuidString
         try db.transaction {
-            let matching = try db.read("SELECT id FROM bots WHERE name_key=?", [.string(Bot.key(name))]) { $0.text(0) }
-            guard matching.isEmpty else { throw BotError.duplicate }
+            try requireAvailable(name)
             try insertBot(id: id, name: name, time: .now)
         }
         return id
+    }
+
+    /// A rename changes only the display name and its unique lookup key.
+    /// The conversation's activity timestamp and selection stay untouched.
+    public func rename(_ id: String, to name: String) throws {
+        guard let cleaned = Bot.cleanName(name) else { throw BotError.name }
+        try db.transaction {
+            let current = try db.read("SELECT name FROM bots WHERE id=?", [.string(id)]) { $0.text(0) }
+            guard let existing = current.first else { throw BotError.missing }
+            if existing == cleaned { return }
+            try requireAvailable(cleaned, excluding: id)
+            try db.run("UPDATE bots SET name=?, name_key=? WHERE id=?",
+                       [.string(cleaned), .string(Bot.key(cleaned)), .string(id)])
+        }
+    }
+
+    private func requireAvailable(_ name: String, excluding id: String? = nil) throws {
+        let matching = try db.read("SELECT id FROM bots WHERE name_key=?", [.string(Bot.key(name))]) { $0.text(0) }
+        if let owner = matching.first, owner != id { throw BotError.duplicate }
     }
 
     private func insertBot(id: String, name: String, time: Date) throws {

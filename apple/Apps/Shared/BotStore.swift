@@ -1,6 +1,12 @@
 import SwiftUI
 import ProactiveDomain
 
+struct BotNameEditor: Identifiable {
+    let bot: Bot?
+    var id: String? { bot?.id }
+    static let create = BotNameEditor(bot: nil)
+}
+
 @MainActor @Observable
 final class BotStore {
     private let archive: BotArchive
@@ -10,7 +16,7 @@ final class BotStore {
     private(set) var draft: String
     private(set) var hasEarlier: Bool
     private static let pageSize = 60
-    var creating = false
+    var nameEditor: BotNameEditor?
     var path: [String] = []
     var toast: Notice?
     @ObservationIgnored private var dismissal: Task<Void, Never>?
@@ -52,7 +58,18 @@ final class BotStore {
         bots = try archive.bots()
         guard let bot = bots.first(where: { $0.id == id }) else { throw BotError.missing }
         show(bot, recent: [])
-        creating = false
+        nameEditor = nil
+    }
+
+    func rename(_ id: String, to name: String) throws {
+        guard id == current.id else { throw BotError.missing }
+        try archive.rename(id, to: name)
+        // Keep the current timeline in place, including any older pages already loaded.
+        let updated = try archive.bots()
+        guard let bot = updated.first(where: { $0.id == id }) else { throw BotError.missing }
+        bots = updated
+        current = bot
+        nameEditor = nil
     }
 
     func open(_ bot: Bot) {
