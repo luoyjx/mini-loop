@@ -36,7 +36,8 @@ public struct BotMessage: Identifiable, Equatable, Sendable {
         public let time: Date
         public let originalStamp: String?
     }
-    public fileprivate(set) var source: Source?
+    public fileprivate(set) var sources: [Source] = []
+    public var source: Source? { sources.count == 1 ? sources.first : nil }
 }
 
 public enum BotError: LocalizedError {
@@ -202,7 +203,7 @@ public final class BotArchive {
     /// At most one indexed note scan per page. Advance only as far as each
     /// question so a later correction can never become an earlier answer's source.
     private func attachMemorySources(to page: inout [BotMessage], for id: String) throws {
-        let questions: [(index: Int, key: BotReply.FactKey)] = page.indices.dropFirst().compactMap { index in
+        let questions: [(index: Int, key: BotReply.MemoryKey)] = page.indices.dropFirst().compactMap { index in
             let question = page[index - 1]
             guard question.isUser, !page[index].isUser, page[index].originalStamp == nil,
                   let key = BotReply.memoryQuestion(question.text) else { return nil }
@@ -223,7 +224,7 @@ public final class BotArchive {
                 cursor += 1
             }
             if let answer = memory.answer(for: key), answer.text == page[index].text {
-                page[index].source = notes[answer.source]
+                page[index].sources = answer.sources.map { notes[$0] }
             }
         }
     }

@@ -23,7 +23,9 @@ The prototype uses a small offline reply grammar and readable local storage. Use
 
 [Owner changes](../docs/audits/proactive-owners-2026-12-30.md) work with a single named owner and a specific item. “Who’s responsible for the launch notes?” and “Who owns the launch notes?” read the same entry. Reviewing or approving the notes does not change their owner. This only updates your local conversation. Nobody gets a notification or a new task.
 
-[Show source](../docs/audits/proactive-sources-2026-12-30.md) is available on direct answers about a saved date or owner. It shows the user message behind that particular answer, even if it is older than the latest 60 messages. Later corrections leave earlier answers and their sources intact. The quote stays in the conversation and does not create a new message. Only one source opens at a time. Switching bots or sending a message closes it.
+[Recall a project](../docs/audits/proactive-recall-2026-12-30.md) by asking “What do you remember about Atlas?” after saving “Remember that Atlas wants a one-page brief.” and “Remember that Maya owns Atlas.” Choose **Show 2 sources** to see both messages. This question finds up to three recent saved notes in this bot that contain the phrase. It uses the latest saved owner and date at the time of the question.
+
+[Show source](../docs/audits/proactive-sources-2026-12-30.md) is available on direct answers about a saved date or owner. It shows the user message behind that particular answer, even if it is older than the latest 60 messages. Later corrections leave earlier answers and their sources intact. The quote stays in the conversation and does not create a new message. Only one answer shows its sources at a time. Switching bots or sending a message closes it.
 
 ## Build and test
 
@@ -60,7 +62,7 @@ xcodebuild -project apple/Proactive.xcodeproj -scheme Proactive-iOS \
 | [BotStore.swift](Apps/Shared/BotStore.swift) | Selection, independent drafts, page loading and stale input protection |
 | [BotArchive.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | Schema, ordered messages, per-bot queries, atomic turns and one-time migration |
 | [BotDatabase.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | Prepared statements and transactions over Apple's built-in SQLite |
-| [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, dates, owner changes and questions about previous messages |
+| [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, topic recall, dates, owner changes and questions about previous messages |
 
 On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. There is no account sync, remote model, Router connection or background work in the bot client. The [independent Router example](../proactive-router/README.md) remains available for research.
 

@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `6437dcd`. The
+Architecture review **2026-12-30**, baseline `94295e7`. In the
+[Proactive client](apple/README.md) and phone preview, ask about a
+project to find earlier saved notes in the current bot. Each result
+has a source from the time of the question. See the
+[topic recall checks](docs/audits/proactive-recall-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `6437dcd`. The
 [Proactive client](apple/README.md) keeps the complete draft when
 an office brief exceeds the message limit. The Mac and web composers
 leave candidate confirmation to the input method. See the
@@ -2096,7 +2102,7 @@ flowchart LR
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
         AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
-        AppleDomain["Offline replies<br/>per-bot dates, owners and sources"]
+        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>ordered sources"]
         AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · in-memory reading positions"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
         PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · in-page reading positions"]
@@ -2142,9 +2148,15 @@ an owner for the same item have separate keys. Ordinary
 chat and older messages stay intact. The browser marks accepted updates
 in its own local transcript. No notes cross devices or bots.
 
-For direct date or owner questions, the client reconstructs the answer from notes
-that preceded the question. If it matches the stored reply, **Show source**
-can reveal the original wording and time inline. A single note scan covers
+Ask “What do you remember about Atlas?” to find a word or phrase in
+the bot's saved notes. A topic answer shows up to three current matches
+in reverse write order. It skips superseded dates and owners. The full
+note summary keeps its original order. Ordinary chat stays out of both.
+
+For date, owner and topic questions, the client reconstructs the answer from
+notes that preceded the question. If it matches the stored reply, a single
+disclosure reveals the original messages and times in answer order.
+One indexed note query covers
 a page of answers, including notes outside the visible history. This adds
 no stored copies or indexes. The expanded state lasts only in the view.
 A handoff updates the local note. It does not notify anyone or assign work in

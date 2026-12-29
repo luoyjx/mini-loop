@@ -256,6 +256,36 @@ func runInterfaceCheck(_ space: BotStore) {
             precondition(reopened.current.name == "Personal notes")
             precondition(reopened.current.id == local.current.id && reopened.draft == "Keep for later")
             print("PASS: selection and draft recovery")
+            main.setContentSize(NSSize(width: 1160, height: 820))
+            try space.create("Client strategy")
+            let client = space.current.id
+            let briefNote = "Remember that Atlas wants a one-page brief."
+            let dateNote = "Remember that the Atlas review date is May 8."
+            let handoff = "Actually, Jordan Lee owns Atlas."
+            say(briefNote)
+            say("Remember that Maya owns Atlas.")
+            say(dateNote)
+            say("Remember that AtlasX is on hold.")
+            say(handoff)
+            for index in 1...32 { say("Prep item \(index)") }
+            say("Thanks!")
+            say("What do you remember about Atlas?")
+            space.updateDraft("Draft the brief for Jordan", for: client)
+            try switchTo(original)
+            try switchTo(client)
+            precondition(space.hasEarlier && space.messages.count == 60)
+            try await capture("recall")
+            guard let result = space.messages.last, result.source == nil,
+                  result.sources.map(\.text) == [handoff, dateNote, briefNote],
+                  result.sources.allSatisfy({ item in !space.messages.contains(where: { $0.id == item.id }) })
+            else { throw BotError.storage }
+            space.toggleSource(for: result)
+            try await capture("recall-sources")
+            precondition(space.expandedSourceID == result.id && space.draft == "Draft the brief for Jordan")
+            try switchTo(original)
+            space.toggleSource(for: result)
+            precondition(space.expandedSourceID == nil)
+            print("PASS: three cited Atlas notes outside the loaded page, unchanged draft and stale toggle rejected")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

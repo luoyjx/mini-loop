@@ -78,7 +78,7 @@ final class BotStore {
     }
 
     func toggleSource(for answer: BotMessage) {
-        guard answer.botID == current.id, answer.source != nil else { return }
+        guard answer.botID == current.id, !answer.sources.isEmpty else { return }
         expandedSourceID = expandedSourceID == answer.id ? nil : answer.id
     }
 

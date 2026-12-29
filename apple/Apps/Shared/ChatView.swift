@@ -230,19 +230,23 @@ private struct ConversationLine: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 bubble
-                if let source = line.source {
-                    sourceDisclosure(source).padding(.leading, 37)
+                if !line.sources.isEmpty {
+                    sourceDisclosure.padding(.leading, 37)
                 }
             }
         }
     }
 
-    private func sourceDisclosure(_ source: BotMessage.Source) -> some View {
+    private var sourceDisclosure: some View {
         let open = store.expandedSourceID == line.id
         return VStack(alignment: .leading, spacing: 0) {
             Button { store.toggleSource(for: line) } label: {
                 HStack(spacing: 5) {
-                    Text(open ? "Hide source" : "Show source")
+                    if line.sources.count == 1 {
+                        Text(open ? "Hide source" : "Show source")
+                    } else {
+                        Text(open ? "Hide sources" : "Show \(line.sources.count) sources")
+                    }
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                         .font(.caption2.weight(.semibold)).accessibilityHidden(true)
                 }
@@ -256,22 +260,26 @@ private struct ConversationLine: View {
                 .contentShape(Rectangle())
             }
             .interactive(.link)
-            .help("Check the original message behind this answer")
+            .help("Check the messages behind this answer")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("You · \(timestamp(source.time, source.originalStamp))")
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Text(verbatim: source.text)
-                        .font(.callout).lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(line.sources, id: \.id) { source in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("You · \(timestamp(source.time, source.originalStamp))")
+                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            Text(verbatim: source.text)
+                                .font(.callout).lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                        .padding(.leading, 12).padding(.vertical, 3)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Color.accentColor.opacity(0.5)).frame(width: 3)
+                        }
+                        .padding(.leading, 9).frame(maxWidth: 520, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                    }
                 }
-                .padding(.leading, 12).padding(.vertical, 3)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(Color.accentColor.opacity(0.5)).frame(width: 3)
-                }
-                .padding(.leading, 9).frame(maxWidth: 520, alignment: .leading)
-                .accessibilityElement(children: .combine)
             }
         }
     }

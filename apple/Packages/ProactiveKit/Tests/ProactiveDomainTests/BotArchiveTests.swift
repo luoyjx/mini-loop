@@ -139,6 +139,66 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func topicRecallFindsOnlySavedWholePhrasesBeyondTheCurrentPage() throws {
+    try withBotDirectory { folder in
+        let id: String
+        let note = "Remember that Atlas: kickoff starts at 10."
+        let question = "What do you remember about ATLAS kickoff?"
+        do {
+            let archive = try BotArchive(directory: folder)
+            id = try archive.create(named: "Launch")
+            try archive.send("Atlas kickoff starts at 9.", to: id)
+            try archive.send("Remember that AtlasX kickoff starts at 8.", to: id)
+            try archive.send("Remember that Atlas pilot kickoff starts at 11.", to: id)
+            let miss = try archive.send(question, to: id)
+            #expect(miss.last?.text == "I don’t have any saved notes about that in this chat.")
+            #expect(miss.last?.sources == [])
+            try archive.send(note, to: id)
+            for i in 0..<31 { try archive.send("Entry \(i)", to: id) }
+            try archive.rename(id, to: "Release")
+            try archive.select(Bot.originalID)
+            try archive.send("Remember that Atlas kickoff starts at noon.", to: Bot.originalID)
+        }
+        let archive = try BotArchive(directory: folder)
+        try archive.select(id)
+        let answer = try archive.send(question, to: id)
+        #expect(answer.last?.text == "Atlas: kickoff starts at 10.")
+        #expect(answer.last?.source?.text == note)
+        let page = try archive.messages(for: id, limit: 1)
+        #expect(page.first?.sources.map(\.text) == [note])
+    }
+}
+
+@Test func topicRecallRanksCurrentValuesAndKeepsEarlierSources() throws {
+    try withBotDirectory { folder in
+        let id = Bot.originalID
+        let question = "What do you remember about Atlas?"
+        let original = "Remember that Maya owns the Atlas launch."
+        let update = "Actually, Jordan owns the Atlas launch."
+        let notes = ["Atlas is internal.", "Atlas uses blue.", "Atlas ships Friday."]
+        do {
+            let archive = try BotArchive(directory: folder)
+            try archive.send(original, to: id)
+            try archive.send(question, to: id)
+            for note in notes { try archive.send("Remember that " + note, to: id) }
+            try archive.send(update, to: id)
+            let miss = try archive.send("What do you remember about Maya?", to: id)
+            #expect(miss.last?.text == "I don’t have any saved notes about that in this chat.")
+            try archive.send(question, to: id)
+        }
+        let archive = try BotArchive(directory: folder)
+        let answers = try archive.messages(for: id).filter { !$0.sources.isEmpty }
+        #expect(answers.count == 2)
+        #expect(answers.first?.source?.text == original)
+        let latest = try #require(answers.last)
+        let visible = "• Jordan owns the Atlas launch.\n• Atlas ships Friday.\n• Atlas uses blue."
+        #expect(latest.text.contains(visible) && latest.text != visible)
+        #expect(!latest.text.contains(notes[0]) && !latest.text.contains("Maya"))
+        #expect(latest.source == nil)
+        #expect(latest.sources.map(\.text) == [update, "Remember that " + notes[2], "Remember that " + notes[1]])
+    }
+}
+
 @Test func dateAnswersKeepTheSourceThatAppliedAtEachTurnAcrossPages() throws {
     try withBotDirectory { folder in
         let question = "What’s the release date?"

@@ -4,6 +4,8 @@
 
 一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。点聊天顶部的名称或头像可以改名，原 Bot 的历史与草稿继续保留。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。向上回看时，输入框上方会出现向下箭头。切换 Bot 后返回会接着读，点箭头或发送消息可回到最新。阅读位置只保留到本次应用退出或网页刷新。
 
+在[手机网页](phone.html)依次发送 “Remember that Atlas wants a one-page brief.” 和 “Remember that Maya owns Atlas.”，再问 “What do you remember about Atlas?”。点 **Show 2 sources** 核对两条原话。查询只在这个 Bot 明确保存的笔记中匹配连续词组，最多显示最近三条。详见[跨页查询与交接验证](../audits/proactive-recall-2026-12-30.md)。
+
 将一份超过 4,000 个英文字符的简报粘贴到输入框。末尾文字会保留，发送按钮停用，提示显示超出量。切换 Bot 后回来可以继续修改。Mac 和网页允许用 Shift-Return 换行。详见[长草稿验证](../audits/proactive-input-2026-12-30.md)。
 
 在[手机网页](phone.html)先发 “Remember that the release date is October 14.”，再发 “Actually, the release date is October 21.”。问 “What’s the release date?” 会得到 10 月 21 日。点回答下的 **Show source** 查看更正原文和时间。换到一个新 Bot，重复同一个问题，检查它没有带入日期。本地规则只访问当前 Bot 的历史。浏览器与原生客户端各自保存数据，不互相同步。Mac 版可以从 Window 菜单打开 iPhone Preview。参见 [Apple 客户端](../../apple/README.md)、[四款产品截图与设计取舍](../PROACTIVE_PRODUCT_REFERENCES.md)和[回答来源验证](../audits/proactive-sources-2026-12-30.md)。

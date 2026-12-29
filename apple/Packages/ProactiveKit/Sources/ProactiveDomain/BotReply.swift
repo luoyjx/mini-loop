@@ -47,7 +47,7 @@ public enum BotReply {
             return (normalized(text) == "你记得什么" ? "你还没有让我记住什么。" :
                     "You haven’t asked me to remember anything in this chat yet.", false)
         }
-        return (memory.notes.map { "• \($0)" }.joined(separator: "\n"), false)
+        return (memory.notes.map { "• \($0.detail)" }.joined(separator: "\n"), false)
     }
 
     private static func chat(_ text: String, botName: String, previous: [String], context: Context) -> String {
@@ -93,8 +93,16 @@ public enum BotReply {
     /// Fold the selected bot's indexed messages in sequence order. Keep
     /// unrelated notes verbatim and leave every original turn in the archive.
     struct Memory {
-        private(set) var notes: [String] = []
-        private var facts: [FactKey: (slot: Int, source: Int)] = [:]
+        struct Entry {
+            let detail: String
+            let source: Int
+        }
+
+        // Summary order is stable. Topic recall walks writes newest first,
+        // skipping superseded slots and stopping at a fourth match.
+        private(set) var notes: [Entry] = []
+        private var facts: [MemoryKey: Int] = [:]
+        private var writes: [(slot: Int, source: Int)] = []
 
         init(_ previous: [String] = []) {
             for (index, text) in previous.enumerated() { add(text, at: index) }
@@ -102,40 +110,55 @@ public enum BotReply {
 
         mutating func add(_ text: String, at index: Int) {
             let explicit = note(text)
-            if let fact = explicit.flatMap(Fact.init) ?? correction(text) {
-                if let slot = facts[fact.key]?.slot {
-                    notes[slot] = fact.detail
-                    facts[fact.key] = (slot, index)
-                    return
-                }
-                guard explicit != nil else { return }
-                facts[fact.key] = (notes.count, index)
+            let fact = explicit.flatMap(Fact.init) ?? correction(text)
+            if let fact, let slot = facts[fact.key] {
+                notes[slot] = Entry(detail: fact.detail, source: index)
+                writes.append((slot, index))
+            } else if let explicit {
+                if let fact { facts[fact.key] = notes.count }
+                writes.append((notes.count, index))
+                notes.append(Entry(detail: explicit, source: index))
             }
-            if let explicit { notes.append(explicit) }
         }
 
-        func answer(for key: FactKey) -> (text: String, source: Int)? {
-            guard let fact = facts[key] else { return nil }
-            let detail = notes[fact.slot]
-            return (detail.prefix(1).uppercased() + detail.dropFirst(), fact.source)
+        func answer(for key: MemoryKey) -> (text: String, sources: [Int])? {
+            if case .topic(let phrase) = key {
+                var hits: [Entry] = []
+                for write in writes.reversed() {
+                    let entry = notes[write.slot]
+                    guard entry.source == write.source, topicWords(entry.detail).contains(phrase) else { continue }
+                    hits.append(entry)
+                    if hits.count == 4 { break }
+                }
+                guard let first = hits.first else { return nil }
+                if hits.count == 1 { return (first.detail, [first.source]) }
+                let shown = hits.prefix(3)
+                let list = shown.map { "• \($0.detail)" }.joined(separator: "\n")
+                let hint = hits.count > 3 ? "\n\nShowing the 3 most recent matches." : ""
+                return (list + hint, shown.map(\.source))
+            }
+            guard let slot = facts[key] else { return nil }
+            let entry = notes[slot]
+            return (entry.detail.prefix(1).uppercased() + entry.detail.dropFirst(), [entry.source])
         }
     }
 
     // An owner and a date can have the same subject. Corrections only
     // supersede the same kind of fact within this bot.
-    enum FactKey: Hashable {
-        case date(String), owner(String)
+    enum MemoryKey: Hashable {
+        case date(String), owner(String), topic(String)
 
         var missing: String {
             switch self {
             case .date: "I don’t have that date saved here."
             case .owner: "I don’t have an owner saved for that yet."
+            case .topic: "I don’t have any saved notes about that in this chat."
             }
         }
     }
 
     private struct Fact {
-        let key: FactKey
+        let key: MemoryKey
         let detail: String
         let confirmation: String
 
@@ -187,8 +210,20 @@ public enum BotReply {
         return key
     }
 
-    static func memoryQuestion(_ text: String) -> FactKey? {
+    // Padding makes literal substring matching respect both word boundaries.
+    private static func topicWords(_ text: String) -> String {
+        let parts = text.lowercased().precomposedStringWithCanonicalMapping
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        return parts.isEmpty ? "" : " " + parts.joined(separator: " ") + " "
+    }
+
+    static func memoryQuestion(_ text: String) -> MemoryKey? {
         let words = normalized(text)
+        let prefix = "what do you remember about "
+        if words.hasPrefix(prefix) {
+            let phrase = topicWords(String(words.dropFirst(prefix.count)))
+            return phrase.isEmpty ? nil : .topic(phrase)
+        }
         if let match = words.wholeMatch(of: #/(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)/#) {
             return .date(subjectKey(String(match.1)))
         }

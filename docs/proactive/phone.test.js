@@ -155,6 +155,55 @@ test('correcting a date preserves note order and history across equal timestamps
   assert.equal(say(state, 'What do you remember?'), '• the release date is December 3.');
 });
 
+test('topic recall finds only saved whole phrases beyond the current page', () => {
+  let state = fresh();
+  const note = 'Remember that Atlas: kickoff starts at 10.';
+  const question = 'What do you remember about ATLAS kickoff?';
+  assert.ok(createBot(state, 'Launch'));
+  const id = state.selectedID;
+  say(state, 'Atlas kickoff starts at 9.');
+  say(state, 'Remember that AtlasX kickoff starts at 8.');
+  say(state, 'Remember that Atlas pilot kickoff starts at 11.');
+  assert.equal(say(state, question), 'I don’t have any saved notes about that in this chat.');
+  say(state, note);
+  for (let i = 0; i < 31; i++) say(state, 'Entry ' + i);
+  assert.ok(renameBot(state, id, 'Release'));
+  assert.ok(selectBot(state, 'proactive'));
+  say(state, 'Remember that Atlas kickoff starts at noon.');
+  state = reopen(state);
+  assert.ok(selectBot(state, id));
+  assert.equal(say(state, question), 'Atlas: kickoff starts at 10.');
+  const messages = selected(state).messages;
+  const sources = memorySources(messages);
+  assert.equal(sources.size, 1);
+  assert.deepEqual(sources.get(messages.length - 1).map(m => m.text), [note]);
+});
+
+test('topic recall ranks current values and keeps earlier sources with equal timestamps', () => {
+  const state = fresh();
+  const question = 'What do you remember about Atlas?';
+  const original = 'Remember that Maya owns the Atlas launch.';
+  const update = 'Actually, Jordan owns the Atlas launch.';
+  const notes = ['Atlas is internal.', 'Atlas uses blue.', 'Atlas ships Friday.'];
+  say(state, original);
+  say(state, question);
+  const first = selected(state).messages.length - 1;
+  for (const note of notes) say(state, 'Remember that ' + note);
+  say(state, update);
+  assert.equal(say(state, 'What do you remember about Maya?'), 'I don’t have any saved notes about that in this chat.');
+  say(state, question);
+  const messages = selected(reopen(state)).messages;
+  const sources = memorySources(messages);
+  assert.equal(sources.size, 2);
+  assert.deepEqual(sources.get(first).map(m => m.text), [original]);
+  const visible = '• Jordan owns the Atlas launch.\n• Atlas ships Friday.\n• Atlas uses blue.';
+  assert.ok(messages.at(-1).text.includes(visible));
+  assert.notEqual(messages.at(-1).text, visible);
+  assert.doesNotMatch(messages.at(-1).text, /Atlas is internal|Maya/);
+  assert.deepEqual(sources.get(messages.length - 1).map(m => m.text),
+    [update, 'Remember that ' + notes[2], 'Remember that ' + notes[1]]);
+});
+
 test('each date answer cites its own source even when dates and timestamps match', () => {
   let state = fresh();
   const question = 'What’s the release date?';
@@ -181,8 +230,8 @@ test('each date answer cites its own source even when dates and timestamps match
   const messages = selected(state).messages;
   const sources = memorySources(messages);
   assert.equal(sources.size, 2);
-  assert.equal(sources.get(firstAnswer), messages[0]);
-  assert.equal(sources.get(messages.length - 1), messages[correction]);
+  assert.equal(sources.get(firstAnswer)[0], messages[0]);
+  assert.equal(sources.get(messages.length - 1)[0], messages[correction]);
 });
 
 test('dates, corrections and questions do not create unrequested notes', () => {
@@ -231,7 +280,7 @@ test('owner answers keep their original sources after reassignment, rename and r
   assert.ok(renameBot(state, id, 'Release'));
   state = reopen(state);
   const messages = selected(state).messages;
-  const cited = Array.from(memorySources(messages), ([i, source]) => [messages[i].text, source.text]);
+  const cited = Array.from(memorySources(messages), ([i, sources]) => [messages[i].text, ...sources.map(m => m.text)]);
   assert.deepEqual(cited, [['Maya owns the launch notes.', original], ['Jordan Lee owns the launch notes.', correction]]);
   assert.equal(say(state, 'What do you remember?'), '• Sam owns the launch notes.\n• drafts stay internal.');
   assert.ok(selectBot(state, 'proactive'));
@@ -251,7 +300,7 @@ test('neither an approver nor an old unmarked correction replaces a saved owner'
   say(state, handoff);
   assert.equal(say(state, 'Who owns Kickoff Guide?'), 'Sam Rivera owns the kickoff guide.');
   const messages = selected(state).messages;
-  assert.equal(memorySources(messages).get(messages.length - 1).text, handoff);
+  assert.deepEqual(memorySources(messages).get(messages.length - 1).map(m => m.text), [handoff]);
   assert.equal(say(state, 'What do you remember?'), '• Sam Rivera owns the kickoff guide.\n• Maya approves the kickoff guide.');
 });
 

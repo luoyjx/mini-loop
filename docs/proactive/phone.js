@@ -100,7 +100,18 @@ const factFor = detail => detail ? namedOwner(detail) || namedDate(detail) : nul
 const correction = text => factFor(text.trim().match(/^(?:actually, |correction: )(.+)$/i)?.[1]);
 const normalized = text => text.toLowerCase().replaceAll('’', "'").replace(/^[.,!?。，！？ ]+|[.,!?。，！？ ]+$/g, '');
 
+// Pad word boundaries so Atlas matches "Atlas: kickoff" but never AtlasX.
+function topicWords(text) {
+  const words = text.toLowerCase().normalize('NFC').match(/[\p{L}\p{M}\p{N}]+/gu);
+  return words ? ' ' + words.join(' ') + ' ' : '';
+}
+
 function memoryQuestion(words) {
+  const prefix = 'what do you remember about ';
+  if (words.startsWith(prefix)) {
+    const phrase = topicWords(words.slice(prefix.length));
+    return phrase ? 'topic:' + phrase : null;
+  }
   const date = words.match(/^(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)$/)?.[1];
   if (date) return 'date:' + subjectKey(date);
   const owner = words.match(/^(?:who owns|who(?: is|'s) (?:responsible for|the owner of)) ([a-z0-9][a-z0-9 -]*)$/)?.[1];
@@ -109,26 +120,41 @@ function memoryQuestion(words) {
 }
 
 function memory(previous = []) {
-  const notes = [], facts = new Map();
+  const notes = [], facts = new Map(), writes = [];
   function add(message) {
     const explicit = note(message.text.trim());
     // Only accepted corrections have a marker. Never upgrade old casual chat.
     const change = message.dateCorrection === true || message.ownerCorrection === true;
     const fact = change ? correction(message.text) : factFor(explicit);
-    const existing = fact && facts.get(fact.key);
-    if (existing) {
-      notes[existing.slot] = fact.detail;
-      existing.source = message;
-    } else if (explicit) {
-      if (fact) facts.set(fact.key, {slot:notes.length, source:message});
-      notes.push(explicit);
-    }
+    const slot = fact ? facts.get(fact.key) : undefined;
+    if (slot === undefined && !explicit) return;
+    const index = slot ?? notes.length;
+    const entry = {detail:slot === undefined ? explicit : fact.detail, source:message, index};
+    if (fact) facts.set(fact.key, index);
+    notes[index] = entry;
+    writes.push(entry);
   }
   function answer(key) {
-    const fact = facts.get(key);
-    if (!fact) return null;
-    const note = notes[fact.slot];
-    return {text:note[0].toUpperCase() + note.slice(1), source:fact.source};
+    if (key.startsWith('topic:')) {
+      const phrase = key.slice(6), hits = [];
+      for (let i = writes.length - 1; i >= 0; i--) {
+        const entry = writes[i];
+        if (notes[entry.index] !== entry) continue;
+        entry.words ??= topicWords(entry.detail);
+        if (!entry.words.includes(phrase)) continue;
+        hits.push(entry);
+        if (hits.length === 4) break;
+      }
+      if (!hits.length) return null;
+      const shown = hits.slice(0, 3);
+      const hint = hits.length > 3 ? '\n\nShowing the 3 most recent matches.' : '';
+      const text = hits.length === 1 ? hits[0].detail : shown.map(n => '• ' + n.detail).join('\n') + hint;
+      return {text, sources:shown.map(n => n.source)};
+    }
+    const entry = notes[facts.get(key)];
+    if (!entry) return null;
+    const text = entry.detail;
+    return {text:text[0].toUpperCase() + text.slice(1), sources:[entry.source]};
   }
   previous.forEach(add);
   return {notes, add, answer};
@@ -146,7 +172,7 @@ function memorySources(messages, start = 0) {
     } else if (i >= start && !message.stamp && previous?.role === 'user') {
       const key = memoryQuestion(normalized(previous.text));
       const answer = key && history.answer(key);
-      if (answer?.text === message.text) sources.set(i, answer.source);
+      if (answer?.text === message.text) sources.set(i, answer.sources);
     }
   }
   return sources;
@@ -174,7 +200,7 @@ function reply(message, name, previous) {
       return previous.length ? 'Your first message was “' + previous[0].text + '”' : 'This is your first message here.';
     case 'what do you remember': case '你记得什么': {
       const {notes} = memory(previous);
-      if (notes.length) return notes.map(n => '• ' + n).join('\n');
+      if (notes.length) return notes.map(n => '• ' + n.detail).join('\n');
       return words === '你记得什么' ? '你还没有让我记住什么。' : 'You haven’t asked me to remember anything in this chat yet.';
     }
     case 'thanks': case 'thank you':
@@ -190,6 +216,7 @@ function reply(message, name, previous) {
         const found = memory(previous).answer(key);
         const owner = key.startsWith('owner:');
         if (!found) {
+          if (key.startsWith('topic:')) return 'I don’t have any saved notes about that in this chat.';
           const missing = owner ? 'I don’t have an owner saved for that yet.' : 'I don’t have that date saved here.';
           return missing + (change ? ' To save it, say “Remember that ' + change.detail + '”' : '');
         }
@@ -361,23 +388,28 @@ function startPhone() {
     return button;
   }
 
-  function sourceDisclosure(source, index) {
+  function sourceDisclosure(sources, index) {
     const box = element('div', 'source');
-    const button = element('button', '', 'Show source');
+    const button = element('button', '');
     button.dataset.go = 'source';
-    const quote = element('blockquote', '');
-    quote.hidden = true;
-    quote.id = 'source-' + index;
-    button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-controls', quote.id);
-    quote.append(element('small', '', ['You', timestamp(source)].filter(Boolean).join(' · ')), source.text);
-    box.append(button, quote);
+    const group = element('div', 'quotes');
+    group.id = 'source-' + index;
+    button.setAttribute('aria-controls', group.id);
+    for (const source of sources) {
+      const quote = element('blockquote', '');
+      quote.append(element('small', '', ['You', timestamp(source)].filter(Boolean).join(' · ')), source.text);
+      group.append(quote);
+    }
+    box.append(button, group);
+    setSource(button, false);
     return box;
   }
 
   function setSource(button, open) {
     button.setAttribute('aria-expanded', String(open));
-    button.textContent = open ? 'Hide source' : 'Show source';
+    const count = button.nextElementSibling.childElementCount;
+    button.textContent = count === 1 ? (open ? 'Hide source' : 'Show source')
+      : (open ? 'Hide sources' : 'Show ' + count + ' sources');
     button.nextElementSibling.hidden = !open;
   }
 

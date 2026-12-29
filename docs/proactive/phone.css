@@ -79,7 +79,8 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
   font-size:.94rem; white-space:pre-wrap;
 }
 .source small { white-space:normal; margin-bottom:4px; font-weight:500; }
-.source:has(blockquote:not([hidden]))+.message { margin-top:13px; }
+.source blockquote+blockquote { margin-top:10px; }
+.source:has(.quotes:not([hidden]))+.message { margin-top:13px; }
 @media (hover:hover) { .source button:hover { text-decoration:underline; } }
 .empty { margin:auto; text-align:center; padding:8px 0; }
 .empty .avatar { margin:0 auto 12px; width:62px; height:62px; font-size:1.35rem; }
