@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en_US</string>
     <key>CFBundleExecutable</key>
     <string>Proactive</string>
     <key>CFBundleIconFile</key>
@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>
@@ -27,7 +27,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>可在同一 Wi-Fi 的 iPhone 上打开独立的离线演示，仅读取公开示例资源。</string>
+    <string>Preview a separate sample inbox on an iPhone on the same Wi-Fi network. Only bundled demo files are shared.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

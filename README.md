@@ -21,7 +21,7 @@ orchestration remain explicit choices.
 | Run the opt-in Temporal Task HTTP server | [Task server](deepagents-server/TASK_SERVER.md) |
 | Inspect the optional Temporal experiment | [Temporal fault prototype](deepagents-server/TEMPORAL_PROTOTYPE.md) |
 | Try the proactive personal-assistant demo (Go) | [Go assistant demo](go/assistant/README.md) |
-| Try Proactive on a Mac or in an iPhone browser | [Apple prototype](apple/README.md) |
+| Review work messages on a Mac or in an iPhone browser | [Proactive inbox](apple/README.md) · [Independent Router example](proactive-router/README.md) |
 | Understand one request | [How one turn works](#how-one-turn-works) |
 | Decide what to enable | [Runtime posture](#runtime-posture) |
 | Integrate over HTTP or Python | [Use the runtime](#use-the-runtime) |
@@ -275,7 +275,14 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-29**, baseline `9ebb802`. The
+Architecture review **2026-12-29**, baseline `f0c59c3`. The
+[Proactive work inbox](apple/README.md) opens a local sample by default.
+Users can connect the native client to an independent Router that owns
+workflows and connector access. The [reference Router](proactive-router/README.md)
+uses a bundled MCP server with sample data. The mini-loop runtimes remain
+unchanged. See the [implementation checks](docs/audits/proactive-office-2026-12-29.md).
+
+Previous review **2026-12-29**, baseline `9ebb802`. The
 [Apple client design review](docs/audits/proactive-apple-client-design-2026-12-29.md)
 checks the Mac app, the iPhone web preview and the unverified iOS source
 against the current prototype boundary. Native iOS remains unbuilt. The
@@ -2037,34 +2044,49 @@ flowchart LR
     GoCI["Operator GitHub arm64 acceptance job<br/>fixed public images · Source then full / vet / race<br/>3 GiB · two cores · offline test containers"]
     GoContractInputs --> GoCI --> GoContractEvidence
 
-    subgraph Proactive["Proactive prototype · independent of the mini-loop runtimes"]
+    subgraph Proactive["Proactive work inbox and Router · independent of the mini-loop runtimes"]
         direction LR
-        AppleJSON["Device-local JSON<br/>workspace-v1.json"]
-        AppleDomain["ProactiveDomain<br/>simulated checks · tasks · drafts"]
-        AppleUI["Shared SwiftUI<br/>macOS 14+ · iOS 17+ source unverified"]
+        AppleJSON["Device-local JSON<br/>office-v1.json · sample only"]
+        AppleDomain["Offline workspace<br/>sample threads and decisions"]
+        AppleUI["Proactive · SwiftUI inbox<br/>macOS 14+ · iOS 17+ source unverified"]
+        RouterAPI["Independent Router API<br/>inbox polling · scoped commands"]
+        ReferenceRouter["Optional Node.js Router<br/>127.0.0.1:48761 · in memory"]
+        ConnectorFixture["MCP sample server<br/>simulated office connectors"]
         ApplePreview["Mac phone preview<br/>local WebKit · optional LAN"]
         PhoneWeb["Phone web demo<br/>separate localStorage"]
-        AppleUI -->|actions| AppleDomain
-        AppleDomain -->|state saved by Workspace| AppleJSON
+        AppleUI -->|default| AppleDomain
+        AppleDomain -->|save locally| AppleJSON
+        AppleUI -->|opt in| RouterAPI
+        RouterAPI -->|local example| ReferenceRouter
+        ReferenceRouter -->|MCP · stdio| ConnectorFixture
         AppleUI -->|open preview| ApplePreview
         ApplePreview -->|bundled assets only| PhoneWeb
     end
 ```
 <!-- architecture-map:end -->
 
-**Proactive boundary.** The [Apple app](apple/README.md) runs simulated
-checks while open and checks for due work when it becomes active.
-`ProactiveDomain` updates the conversation, tasks and drafts. SwiftUI's
-`Workspace` saves the resulting state as JSON in Application Support on
-that device. No background daemon runs these checks while the app is closed.
+**Proactive boundary.** The [Apple client](apple/README.md) presents work
+threads, source material, proposed actions and receipts. The default offline
+sample saves progress in `office-v1.json` on the device. It leaves the
+earlier prototype's `workspace-v1.json` untouched. The macOS 14+ app and
+the unverified iOS 17+ target share SwiftUI source.
+
+After an explicit connection, the native client polls `GET /v1/inbox` and
+submits scoped commands, including review decisions, to `POST /v1/commands`.
+It keeps the connected inbox in memory and uses HTTPS or local HTTP on
+`127.0.0.1`. The independent Router owns workflow routing and connector
+access. The [reference implementation](proactive-router/README.md) runs
+separately on `127.0.0.1:48761` and keeps state for its process lifetime.
+It calls a bundled MCP server over stdio to simulate office tools. The
+example uses no provider accounts and sends nothing to outside recipients.
+The clients and reference Router operate independently of mini-loop.
 
 On the Mac, opening the [phone demo](docs/proactive/phone.html) loads the
 bundled page in a 402-point-wide `WKWebView` without starting a network
 listener. Enabling QR preview starts a read-only LAN listener for those
 same static files. WebKit on the Mac and Safari on the iPhone each keep
 their own progress in `localStorage` for the page's origin. Neither can
-read or update the native workspace. The prototype has no cross-device
-sync or connection to the Go assistant, a model provider or a mini-loop server.
+read or update the native inbox. The QR preview only shares sample assets.
 
 **Rust boundary.** `mini-loop` runs independently. Its server and CLI use
 the same runtime, with shared message types in `ml-protocol`. The model
@@ -4503,7 +4525,8 @@ separate acceptance.
 
 | Path | Responsibility |
 |---|---|
-| [`apple/`](apple/README.md) | Proactive SwiftUI prototype, shared Swift domain package and local WebKit phone preview with optional LAN access |
+| [`apple/`](apple/README.md) | Proactive SwiftUI inbox, offline sample, Router client and local WebKit phone preview with optional LAN access |
+| [`proactive-router/`](proactive-router/README.md) | Standalone Node.js reference Router and sample MCP server for office workflows |
 | [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |
@@ -4651,9 +4674,10 @@ Check the Python contract snapshot before extending the Go port:
 | How do typed judgments and Jev integrate? | [Typed decisions](docs/DECISIONS.md) |
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
-| How would Proactive keep working across Apple devices? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
-| Where would each Proactive feature live in code? | [Packages, interfaces and tests](docs/PROACTIVE_CODE_ARCHITECTURE.md) · [Dependency diagram](docs/proactive/modules.html) |
-| How does the current Mac and iOS client design hold up? | [Apple client design review](docs/audits/proactive-apple-client-design-2026-12-29.md) |
+| How do work messages and approvals reach the independent Router? | [Proactive inbox](apple/README.md) · [Router contract](proactive-router/README.md) · [Implementation checks](docs/audits/proactive-office-2026-12-29.md) |
+| What did the earlier Go assistant proposal cover? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
+| How was the earlier integration structured? | [Proposed packages, interfaces and tests](docs/PROACTIVE_CODE_ARCHITECTURE.md) · [Dependency diagram](docs/proactive/modules.html) |
+| What did the original Apple prototype demonstrate? | [Earlier client design review](docs/audits/proactive-apple-client-design-2026-12-29.md) |
 | What informed the token-efficiency design? | [Token-efficiency components](docs/TOKEN_EFFICIENCY_COMPONENTS.md) |
 | What is the Python-to-Go migration sequence and current parity? | [Go port plan](GO_PORT_PLAN.md), [parity matrix](GO_PARITY_MATRIX.md), [public scope inventory](GO_PUBLIC_SURFACE_INVENTORY.md), and [provider scope audit](GO_PROVIDER_SCOPE_AUDIT.md) |
 | What has been taken from the Codex harness, and what is left? | [Codex parity plan](docs/CODEX_PARITY_PLAN.md) |

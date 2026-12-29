@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "mini-loop Runtime Architecture",
-    "subtitle": "Python, Go and Rust runtimes, independent services and the local Proactive prototype",
+    "subtitle": "Python, Go and Rust runtimes, independent services and the Proactive work inbox",
     "output": "mini-loop-system.architecture.html",
     "animation": "none",
     "visual_preset": "blueprint",
     "quality_profile": "showcase",
     "viewBox": [
       2500,
-      7665
+      7875
     ],
     "views": [
       {
@@ -1619,7 +1619,7 @@
       "id": "AppleJSON",
       "type": "database",
       "label": "Device-local JSON",
-      "sublabel": "workspace-v1.json",
+      "sublabel": "office-v1.json · sample only",
       "pos": [
         80,
         7440
@@ -1632,8 +1632,8 @@
     {
       "id": "AppleDomain",
       "type": "backend",
-      "label": "ProactiveDomain",
-      "sublabel": "Simulated checks · tasks · drafts",
+      "label": "Offline workspace",
+      "sublabel": "Sample threads and decisions",
       "pos": [
         550,
         7440
@@ -1646,7 +1646,7 @@
     {
       "id": "AppleUI",
       "type": "frontend",
-      "label": "Shared SwiftUI",
+      "label": "Proactive · SwiftUI inbox",
       "sublabel": "macOS 14+ · iOS 17+ unverified",
       "pos": [
         1030,
@@ -1679,6 +1679,48 @@
       "pos": [
         1990,
         7440
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "RouterAPI",
+      "type": "external",
+      "label": "Independent Router API",
+      "sublabel": "Inbox polling · scoped commands",
+      "pos": [
+        1030,
+        7650
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "ReferenceRouter",
+      "type": "backend",
+      "label": "Optional Node.js Router",
+      "sublabel": "127.0.0.1:48761 · in memory",
+      "pos": [
+        1510,
+        7650
+      ],
+      "size": [
+        310,
+        82
+      ]
+    },
+    {
+      "id": "ConnectorFixture",
+      "type": "external",
+      "label": "MCP sample server",
+      "sublabel": "Simulated office connectors",
+      "pos": [
+        1990,
+        7650
       ],
       "size": [
         310,
@@ -1843,13 +1885,16 @@
     },
     {
       "kind": "region",
-      "label": "Proactive prototype · independent of the mini-loop runtimes",
+      "label": "Proactive work inbox and Router · independent of the mini-loop runtimes",
       "wraps": [
         "AppleJSON",
         "AppleDomain",
         "AppleUI",
         "ApplePreview",
-        "PhoneWeb"
+        "PhoneWeb",
+        "RouterAPI",
+        "ReferenceRouter",
+        "ConnectorFixture"
       ],
       "pad": 45
     }
@@ -3441,13 +3486,13 @@
       "id": "proactive-actions",
       "from": "AppleUI",
       "to": "AppleDomain",
-      "label": "Actions"
+      "label": "Default"
     },
     {
       "id": "proactive-state",
       "from": "AppleDomain",
       "to": "AppleJSON",
-      "label": "Workspace saves"
+      "label": "Save locally"
     },
     {
       "id": "proactive-enable",
@@ -3460,18 +3505,40 @@
       "from": "ApplePreview",
       "to": "PhoneWeb",
       "label": "Bundled assets"
+    },
+    {
+      "id": "proactive-connect",
+      "from": "AppleUI",
+      "to": "RouterAPI",
+      "label": "Opt in",
+      "labelAt": [
+        1185,
+        7586
+      ]
+    },
+    {
+      "id": "proactive-reference",
+      "from": "RouterAPI",
+      "to": "ReferenceRouter",
+      "label": "Local example"
+    },
+    {
+      "id": "proactive-tools",
+      "from": "ReferenceRouter",
+      "to": "ConnectorFixture",
+      "label": "MCP · stdio"
     }
   ],
   "cards": [
     {
       "dot": "orange",
-      "title": "Proactive Apple prototype",
+      "title": "Proactive work inbox and independent Router",
       "items": [
-        "The macOS 14+ app and the iOS 17+ target share SwiftUI source. The Mac app builds locally. The native iOS build remains unverified.",
-        "ProactiveDomain applies simulated checks to the conversation, tasks and drafts. The app checks for due work while open and on activation. Workspace saves the state in Application Support on that device.",
-        "The Mac loads the bundled phone demo locally in a 402-point-wide WKWebView. Enabling QR preview starts a read-only LAN listener for the same static files.",
-        "The Mac web view and iPhone Safari keep separate progress in localStorage for each origin. Neither can read or update the native workspace. There is no cross-device sync.",
-        "Neither client connects to the Go assistant, a model provider or a mini-loop server."
+        "SwiftUI presents work threads, sources, proposed actions and receipts on macOS 14+ and in the unverified iOS 17+ target. The default sample saves on that device, separately from the earlier prototype.",
+        "When connected, the client polls GET /v1/inbox and sends scoped decisions to POST /v1/commands over HTTPS or local HTTP on 127.0.0.1. The client keeps the connected inbox in memory. The Router owns workflows and connector access.",
+        "The optional Node.js reference Router binds to loopback and keeps state for its process lifetime. A bundled MCP server simulates office tools over stdio. No real account or outbound delivery is involved in this example.",
+        "The Mac can load the bundled phone page in a 402-point-wide WKWebView. QR preview optionally serves those static files over the LAN. The web view and Safari store progress in their own localStorage. Neither can read the native inbox.",
+        "The Proactive clients and reference Router operate independently of all mini-loop runtimes."
       ]
     },
     {

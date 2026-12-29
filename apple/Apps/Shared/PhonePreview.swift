@@ -27,7 +27,7 @@ final class PhonePreview {
         guard listener == nil else { return }
         error = nil
         guard let lan = network, let root = Bundle.main.resourceURL?.appendingPathComponent("Phone") else {
-            error = "未找到局域网地址，请连上与 iPhone 相同的 Wi-Fi。"
+            error = "Join the same Wi-Fi network as your iPhone."
             return
         }
         let address = lan.host
@@ -55,7 +55,7 @@ final class PhonePreview {
                         }
                     case .failed, .waiting:
                         self.stop()
-                        self.error = "预览无法启动，请检查本地网络权限或端口占用。"
+                        self.error = "Unable to share. Check local network access and port 48577."
                     default: break
                     }
                 }
@@ -110,10 +110,9 @@ private struct LocalNetwork: Sendable {
 private enum PhoneAssets {
     static let types = [
         "phone.html": "text/html; charset=utf-8", "phone.webmanifest": "application/manifest+json",
-        "phone.css": "text/css", "style.css": "text/css", "phone.js": "text/javascript",
-        "session.js": "text/javascript", "icons.js": "text/javascript", "app.js": "text/javascript",
-        "phone-sw.js": "text/javascript", "milo.webp": "image/webp", "tokyo.webp": "image/webp",
-        "apple-touch-icon.png": "image/png", "mark.svg": "image/svg+xml"
+        "phone.css": "text/css", "phone.js": "text/javascript",
+        "work-sample.js": "text/javascript", "phone-sw.js": "text/javascript",
+        "apple-touch-icon.png": "image/png"
     ]
 
     static func read(_ client: NWConnection, root: URL, buffered: Data = Data()) {
@@ -165,7 +164,7 @@ private struct PhonePage: NSViewRepresentable {
 }
 
 struct PhoneView: View {
-    @Environment(Workspace.self) private var space
+    @Environment(InboxStore.self) private var space
 
     var body: some View {
         let server = space.preview
@@ -175,36 +174,36 @@ struct PhoneView: View {
             ScrollView {
                 VStack(spacing: 17) {
                     Text("iPhone 16 Pro").font(.title2.bold())
-                    Text("左侧是本地手机网页，宽 402 点。可以直接操作，进度与 Mac 主对话分开保存。")
+                    Text("Interactive web preview at 402 pt. Sample data is separate from the Mac inbox.")
                         .foregroundStyle(.secondary)
                     Divider()
                     if let url = server.url {
-                        Text("用同一局域网的 iPhone 扫码").font(.headline)
+                        Text("Scan from the same Wi-Fi network").font(.headline)
                         if let qr = qrImage(url) {
                             Image(nsImage: qr).interpolation(.none).resizable().frame(width: 186, height: 186)
                                 .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
                         }
                         Text(url.absoluteString).font(.caption.monospaced()).textSelection(.enabled)
                         HStack {
-                            Chip("复制网址", "doc.on.doc") {
+                            Chip("Copy URL", "doc.on.doc") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                                space.notify("已复制预览网址")
+                                space.notify("Preview URL copied")
                             }
-                            Chip("停止预览", "stop.fill") { server.stop() }
+                            Chip("Stop sharing", "stop.fill") { server.stop() }
                         }
-                        Text("Safari 打开后可用分享菜单添加到主屏幕。重新打开需要这台 Mac 和预览保持运行。")
-                        Text("首次连接可能触发 Mac 防火墙提示。只有允许 Proactive 接受传入连接后，手机才能访问。")
+                        Text("Keep this Mac awake with sharing on to reload in Safari.")
+                        Text("Your Mac may ask for permission to accept incoming connections.")
                             .foregroundStyle(.secondary)
                     } else if server.starting {
-                        ProgressView("正在准备手机预览…")
+                        ProgressView("Starting preview…")
                     } else {
-                        Image(systemName: "qrcode.viewfinder").font(.system(size: 48)).foregroundStyle(Color.milo)
-                        Text("在手机上继续体验").font(.headline)
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 48)).foregroundStyle(Color.accentColor)
+                        Text("Try it on your iPhone").font(.headline)
                         if let error = server.error { Text(error) }
-                        Chip("开启扫码预览", "iphone", prominent: true) { server.start() }
+                        Chip("Share QR code", "iphone", prominent: true) { server.start() }
                     }
-                    Text("开启后，同一子网的设备可通过 HTTP 读取示例网页。手机进度仅存于浏览器，无法读取 Mac 对话。请勿输入敏感信息。")
+                    Text("Sharing makes sample files available over HTTP to devices on your subnet. The preview has no access to your Router. Use sample data only.")
                         .foregroundStyle(.secondary)
                 }.multilineTextAlignment(.center).padding(22).lineSpacing(4)
             }

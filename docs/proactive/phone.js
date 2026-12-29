@@ -1,75 +1,527 @@
 'use strict';
 
-// Keep unsent text in this tab and conversation only. The session itself uses
-// localStorage, so an unavailable draft store must not block task updates.
-const draftKey = key + ':drafts';
-let phoneDrafts = {};
-try {
-  phoneDrafts = JSON.parse(sessionStorage.getItem(draftKey)) || {};
-} catch { /* A private tab may not expose storage. */ }
-function savePhoneDrafts(next) {
-  phoneDrafts = next;
-  try {
-    sessionStorage.setItem(draftKey, JSON.stringify(next));
-  } catch { /* Continue in memory. */ }
-}
+// All decisions are local to the bundled sample. The phone preview has no
+// remote transport, account access or tool caller.
+const storageKey = 'proactive:phone:work:v1';
+const byID = (items, id) => items.find(item => item.id === id);
+const copy = value => JSON.parse(JSON.stringify(value));
 
-function phoneSchedule(thread) {
-  const task = thread ? get(thread) : scheduled()[0];
-  let link = btn('page:tasks',icon('layers',16)+'查看跟进任务','upcoming');
-  if (task) {
-    const at = !task.paused && !task.done && task.next ? when(task.next) : running(task);
-    link = btn('detail:'+task.id, icon('clock',16)+'<span>'+at+' · '+title(task)+'</span>', 'upcoming');
+function blockedBy(state, thread) {
+  const flow = byID(state.workflows, thread.workflowID);
+  if (!flow?.enabled) return {page:'workflows', message:'This workflow is paused.'};
+  const required = new Set(flow.connectorIDs);
+  if (thread.action) required.add(thread.action.connectorID);
+  for (const id of required) {
+    const app = byID(state.connectors, id);
+    if (!app?.enabled) return {page:'connectors', message:`${app?.name || 'A required connector'} is disconnected.`};
   }
-  return '<div class="schedule">'+link+btn('simulate',icon('skip',16)+'推进演示')+'</div>';
-}
-function phoneGuide() {
-  return '<h3>添加到主屏幕</h3><p>在 Safari 里点“分享”，选择“添加到主屏幕”。以后从同一入口打开，进度只保存在本机，不与 Mac 同步。</p>' +
-    (window.isSecureContext ? '' : '<p>通过局域网打开时，请保持手机与 Mac 在同一网络，并让 Mac 继续提供此页面。</p>');
+  return null;
 }
 
-// Some Safari versions use the rows attribute even after a line wraps.
-function fitComposer() {
-  const input = $('.compose textarea');
-  if (!input || CSS.supports('field-sizing','content')) return;
-  input.style.height = 'auto';
-  input.style.height = input.scrollHeight + 'px';
-}
-
-function fitPhone() {
-  const viewport = window.visualViewport;
-  if (!viewport || Math.abs(viewport.scale - 1) > .01) return; // Preserve pinch zoom.
-  const stream = $('#phone .stream');
-  const follow = stream && stream.scrollHeight - stream.clientHeight - stream.scrollTop < 45;
-  const style = document.body.style;
-  const resized = style.getPropertyValue('--visible-height') !== viewport.height+'px';
-  style.setProperty('--visible-height', viewport.height+'px');
-  style.setProperty('--visible-top', viewport.offsetTop+'px');
-  document.body.classList.toggle('typing', innerHeight - viewport.height > 100);
-  if (follow && side.phone.page === 'chat') stream.scrollTop = stream.scrollHeight;
-
-  const field = document.activeElement;
-  if (resized && sheet.contains(field) && field.matches('input,textarea')) {
-    field.scrollIntoView({block:'nearest'});
+function followUp(state, thread, text) {
+  if (/\b(why|now|trigger|flagged)\b/i.test(text)) return thread.reason;
+  const source = thread.sources.find(s => [s.connectorID, byID(state.connectors, s.connectorID)?.name, s.title]
+    .some(hint => hint && text.toLowerCase().includes(hint.toLowerCase())));
+  if (source) return `${source.title} · ${source.stamp}\n${source.excerpt}`;
+  if (/\b(source[s]?|evidence|where)\b/i.test(text)) {
+    return thread.sources.map(s => `${s.title} · ${s.stamp}\n${s.excerpt}`).join('\n\n') || 'No sources in this sample.';
   }
+  if (/\b(to|who|send|destination|approve|post)\b/i.test(text) && thread.action) {
+    return `The draft is for ${thread.action.destination}. Only the approval button can record a decision. Nothing is sent from this sample.`;
+  }
+  if (/\b(status|summary|summarize|blocked|changed|update)\b/i.test(text)) return thread.summary;
+  return 'This sample can explain “Why now?”, “What changed?” or “Show sources” using the saved excerpts.';
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  fitPhone();
-  document.addEventListener('input', event => {
-    if (event.target.matches('.compose textarea')) fitComposer();
+// Recheck the revision and every required scope at confirmation. A typed
+// follow-up is always a question, never permission to act.
+function apply(state, {type, id, text, enabled, revision}) {
+  if (state.sandbox !== true || revision !== state.revision) return false;
+  if (type === 'connectors' || type === 'workflows') {
+    const target = byID(state[type], id);
+    if (!target || typeof enabled !== 'boolean' || target.enabled === enabled) return false;
+    target.enabled = enabled;
+  } else {
+    const thread = byID(state.threads, id);
+    if (!thread || thread.status === 'done') return false;
+    const add = (role, text) => {
+      thread.messages.push({id:`local-${revision}-${role}`, role, text});
+      if (thread.messages.length > 100) thread.messages.shift();
+    };
+    if (thread.status === 'snoozed') {
+      if (type !== 'resume') return false;
+      thread.status = thread.action ? 'review' : 'active';
+    } else if (type === 'snooze') {
+      thread.status = 'snoozed';
+    } else if (type === 'reply') {
+      if (blockedBy(state, thread) || typeof text !== 'string' || !text.trim() || text.length > 4000) return false;
+      add('user', text.trim());
+      add('router', followUp(state, thread, text));
+    } else {
+      if (thread.status !== 'review' || !thread.action) return false;
+      if (type === 'approve') {
+        if (blockedBy(state, thread) || typeof text !== 'string' || !text.trim() || text.length > 4000) return false;
+        thread.action.body = text;
+        add('receipt', `Approved for ${thread.action.destination} in the sandbox. Nothing was sent.`);
+      } else if (type === 'decline') {
+        add('receipt', 'Declined. The draft stayed in the sandbox.');
+      } else return false;
+      thread.status = 'done';
+    }
+  }
+  state.revision++;
+  return true;
+}
+
+// Replay only known local operations against the unchanged public fixture.
+// A saved tab can never inject a new workflow, destination or source.
+function restore(sample, raw) {
+  const state = copy(sample);
+  const operations = [];
+  if (raw) {
+    const saved = JSON.parse(raw);
+    if (saved.base === JSON.stringify(sample)) {
+      for (const command of saved.operations) {
+        if (!apply(state, command)) throw new Error('Invalid saved decision');
+        operations.push(command);
+      }
+    }
+  }
+  return {state, operations};
+}
+
+if (typeof module === 'object' && module.exports) module.exports = {apply, blockedBy, restore};
+if (typeof document !== 'undefined') startPhone(globalThis.proactiveSample);
+
+function startPhone(sample) {
+  const $ = selector => document.querySelector(selector);
+  const top = $('#top'), stream = $('#stream'), bottom = $('#bottom'), sheet = $('#sheet');
+  let state, stored, operations = [], persistent = true;
+  let page = 'inbox', filter = 'open', threadID, search = null, toastTimer, inboxScroll = 0;
+  const drafts = new Map(), questions = new Map();
+  const current = () => byID(state.threads, threadID);
+  const app = id => byID(state.connectors, id);
+  const flow = item => byID(state.workflows, item.workflowID);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch =>
+    ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[ch]);
+  const icons = {
+    inbox:'M3 13 6.7 4h10.6l3.7 9v7H3z M3 13h5l2 3h4l2-3h5',
+    workflows:'M3 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M17 19a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M7 5h9a3.5 3.5 0 0 1 0 7H8a3.5 3.5 0 0 0 0 7h9',
+    connectors:'m7 12 9-5 M7 12l9 5 M2 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+    search:'M17.7 10a7.7 7.7 0 1 1-15.4 0 7.7 7.7 0 1 1 15.4 0 M16 16l5 5',
+    back:'m14.5 5-7 7 7 7', next:'m9 5 7 7-7 7', close:'M6 6l12 12M6 18 18 6',
+    snooze:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3.5 2',
+    check:'m4 12 5 5L20 6', arrow:'M4 12h16m-6-6 6 6-6 6',
+    send:'M12 20V4m-6 6 6-6 6 6', resume:'M5 9H1V5 M2.2 9A10 10 0 1 1 3 17',
+    edit:'M16 4l4 4M4 20l5-1L21 7l-4-4L5 15z',
+    lock:'M5 11h14v10H5zM8 11V7a4 4 0 1 1 8 0v4m-4 4v2',
+    info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5 M12 7.8v.2'
+  };
+  const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
+  const marks = {
+    slack: ['#36c5f0','#2eb67d','#ecb22e','#e01e5a'].map((color,i) =>
+      `<g transform="rotate(${i*90} 12 12)" fill="${color}"><rect x="1" y="7" width="10.5" height="4.5" rx="2.25"/><path d="M11.5 5.8H9.25a2.25 2.25 0 1 1 2.25-2.25z"/></g>`).join(''),
+    linear: '<path fill="#5965de" d="M3.5 5.3a10.8 10.8 0 0 1 15.2 15.2zM2.4 7.1 16.9 21.6l-2.5.9L1.5 9.6zM1.2 12l10.8 10.8A10.8 10.8 0 0 1 1.2 12"/>',
+    gmail: '<path fill="#4285f4" d="M1 6h4v14H2a1 1 0 0 1-1-1z"/><path fill="#34a853" d="M19 6h4v13a1 1 0 0 1-1 1h-3z"/><path fill="#ea4335" d="M5 5l7 5.25L19 5v5l-7 5.25L5 10z"/><path fill="#c5221f" d="M1 7V5.8C1 3.9 2.7 3.3 4 4.3l1 .7v5z"/><path fill="#fbbc04" d="M23 7V5.8c0-1.9-1.7-2.5-3-1.5l-1 .7v5z"/>',
+    github: '<path fill="#161822" d="M12 1a11 11 0 0 0-3.5 21.4c.6.1.8-.2.8-.6v-2c-3 .6-3.8-1.3-3.8-1.3-.6-1.3-1.3-1.6-1.3-1.6-1-.7 0-.7 0-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.7 2.7 1.2 3.3.9.1-.7.4-1.2.7-1.5-2.5-.2-5.1-1.1-5.1-5.5 0-1.2.4-2.2 1.2-3-.2-.3-.6-1.5.1-3.1 0 0 .9-.3 3.1 1.1a10.5 10.5 0 0 1 5.6 0c2.1-1.4 3-1.1 3-1.1.7 1.6.3 2.8.1 3.1.8.8 1.2 1.8 1.2 3 0 4.4-2.6 5.3-5.1 5.5.4.4.8 1.1.8 2.1v2.9c0 .4.2.7.8.6A11 11 0 0 0 12 1"/>',
+    drive: '<path fill="#00ac47" d="M8.3 2h7L5 20 1 14z"/><path fill="#ffba00" d="M8.3 2h7L23 15h-7z"/><path fill="#4285f4" d="M1 15h22l-3.5 6H4.5z"/><path fill="#0066da" d="M1 15h7L4.5 21z"/><path fill="#ea4335" d="M16 15h7l-3.5 6z"/>',
+    calendar: '<path fill="#4285f4" d="M2 2h20v4H6v16H2z"/><path fill="#fbbc04" d="M18 2h4v16h-4z"/><path fill="#34a853" d="M6 18h12v4H6z"/><path fill="#ea4335" d="M18 18h4l-4 4z"/><text x="12" y="15" text-anchor="middle" font-size="8" font-weight="700" fill="#2265da">31</text>'
+  };
+  const mark = id => `<span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24">${marks[id] || ''}</svg></span>`;
+  const markStack = ids => `<span class="marks">${[...new Set(ids)].map(mark).join('')}</span>`;
+  const pill = (action, label, content, id = '') =>
+    `<button type="button" data-go="${action}" data-id="${esc(id)}" aria-label="${esc(label)}" class="tool">${content}</button>`;
+  const brand = '<img src="apple-touch-icon.png" width="27" height="27" alt="" class="brand">';
+  const names = {inbox:'Inbox', workflows:'Workflows', connectors:'Connectors'};
+  const menu = () => `<nav>${Object.entries(names).map(([id, label]) =>
+    `<button data-go="page" data-id="${id}" ${id === page ? 'aria-current="page"' : ''}>${icon(id, 23)}${label}</button>`).join('')}</nav>`;
+
+  function storageWarning() {
+    persistent = false;
+    $('#warning').hidden = false;
+    $('#warning').textContent = 'Storage unavailable. Changes stay in this tab.';
+  }
+  function readState() {
+    try {
+      stored = localStorage.getItem(storageKey);
+      const restored = restore(sample, stored);
+      operations = restored.operations;
+      return restored.state;
+    } catch {
+      storageWarning();
+      return copy(sample);
+    }
+  }
+  function notice(text) {
+    clearTimeout(toastTimer);
+    $('#toast').textContent = text;
+    toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 3200);
+  }
+  function change(type, id, options = {}) {
+    if (persistent) {
+      try {
+        if (stored !== localStorage.getItem(storageKey)) {
+          state = readState();
+          drafts.clear();
+          sheet.close();
+          render();
+          notice('The inbox changed. Review again.');
+          return false;
+        }
+      } catch { storageWarning(); }
+    }
+    const command = {type, id, revision: state.revision, ...options};
+    if (!apply(state, command)) {
+      sheet.close();
+      render();
+      notice('Check the current status and try again.');
+      return false;
+    }
+    if (persistent) {
+      try {
+        operations.push(command);
+        stored = JSON.stringify({base:JSON.stringify(sample), operations});
+        localStorage.setItem(storageKey, stored);
+      } catch { storageWarning(); }
+    }
+    return true;
+  }
+
+  function header() {
+    top.innerHTML = `<div class="bar">
+      <button class="workspace" data-go="about">${brand}<b>${esc(state.workspace)}</b><span class="tag">Sandbox</span></button>
+      ${page === 'inbox' ? pill('search','Search inbox',icon('search',22)) : pill('about','About this sandbox', icon('info'))}
+    </div><h1>${names[page]}</h1>`;
+    if (page !== 'inbox') return;
+    if (search !== null) {
+      top.insertAdjacentHTML('beforeend',`<div class="search">
+        <label>${icon('search',18)}<input type="search" id="query" aria-label="Search all threads" value="${esc(search)}" placeholder="Search all threads"></label>
+        <button data-go="cancel-search">Cancel</button></div>`);
+    } else {
+      const count = state.threads.filter(item => item.status === 'review' || item.status === 'active').length;
+      top.insertAdjacentHTML('beforeend',`<div class="filters">${[['open','Open '+count],['snoozed','Snoozed'],['done','Done']].map(([id,title]) =>
+        `<button data-go="filter" data-id="${id}" aria-pressed="${id === filter}">${title}</button>`).join('')}</div>`);
+    }
+  }
+
+  function itemRow(thread) {
+    const action = thread.action;
+    const ready = thread.status === 'review';
+    const last = thread.messages.at(-1);
+    const blocked = ready && blockedBy(state, thread);
+    const icons = thread.sources.map(s => s.connectorID);
+    const label = action && ready ? (blocked ? 'Review access' : action.destination) : flow(thread).name;
+    return `<button class="item ${ready ? 'review' : ''}" data-go="thread" data-id="${esc(thread.id)}">
+      <span class="space"><b>${esc(thread.title)}</b><small>${esc(thread.stamp)}</small></span>
+      <span class="preview">${esc(last?.text || thread.summary)}</span>
+      <span class="space meta">${markStack(icons)}<span>${esc(label)}</span>
+      ${ready ? '<strong>Review</strong>' : ''}${icon('next',15)}</span></button>`;
+  }
+
+  function inbox() {
+    const groups = {review:'Needs review', active:'Updates', snoozed:'Until you resume', done:'Completed'};
+    const query = search?.trim().toLowerCase();
+    const matches = item => !query || [item.title, item.summary, flow(item).name, item.reason,
+      item.action?.destination, item.action?.body, ...item.messages.map(m => m.text),
+      ...item.sources.flatMap(s => [app(s.connectorID).name, s.title, s.excerpt])]
+      .some(text => text?.toLowerCase().includes(query));
+    let rows = '';
+    for (const [status, label] of Object.entries(groups)) {
+      if (search === null && (filter === 'open' ? !['review','active'].includes(status) : filter !== status)) continue;
+      const items = state.threads.filter(item => item.status === status && matches(item));
+      if (!items.length) continue;
+      rows += `<section class="group"><h2>${esc(label)}<span>${items.length}</span></h2>${items.map(itemRow).join('')}</section>`;
+    }
+    stream.innerHTML = rows || `<div class="empty">${icon(filter === 'snoozed' ? 'snooze' : 'inbox',35)}
+      <h3>${search !== null ? 'No matching threads' : filter === 'snoozed' ? 'Nothing snoozed' : 'You’re all caught up'}</h3>
+      <p>${search !== null ? 'Try a project, person or source.' : filter === 'snoozed' ?
+        'Use the clock in a thread to set it aside until you resume it.' : 'Try another view or explore your workflows.'}</p></div>`;
+  }
+
+  function preferences() {
+    const apps = page === 'connectors';
+    stream.innerHTML = `<p class="intro">${apps ?
+      'Sample permissions only. These switches never connect to a real account.' :
+      'Pausing a workflow blocks replies and approvals. Existing messages stay in your inbox.'}</p>
+      <section class="preferences">${state[page].map(item => {
+        const missing = item.connectorIDs?.filter(id => !app(id)?.enabled) || [];
+        const names = item.connectorIDs?.map(id => app(id)?.name);
+        return `<article class="setting ${apps ? 'app' : ''}">
+          ${apps ? mark(item.id) : ''}
+          <div><h3>${esc(item.name)}</h3><p>${esc(apps ? item.scope : item.description)}</p></div>
+          <button data-go="toggle" data-id="${esc(item.id)}" role="switch" aria-label="${esc(item.name)}" aria-checked="${item.enabled}"><span></span></button>
+          ${apps ? '' : `<button class="meta links" data-go="page" data-id="connectors">${markStack(item.connectorIDs)}
+            <span>${missing.length ? 'Missing '+esc(missing.map(id => app(id).name).join(', ')) : esc(names.join(', '))}</span>${icon('next',15)}</button>`}
+        </article>`;
+      }).join('')}</section>`;
+  }
+
+  const destination = action => `<div class="destination">${mark(action.connectorID)}<div>
+    <small>${esc(app(action.connectorID).name)} · ${esc(action.verb)}</small><b>${esc(action.destination)}</b></div></div>`;
+
+  function proposal(item) {
+    if (!item.action) return '';
+    const editable = item.status === 'review';
+    const block = editable && blockedBy(state, item);
+    return `<article class="draft">
+      <div class="space">${destination(item.action)}
+        ${editable ? pill('edit','Edit draft',icon('edit',19)) : '<small>Draft</small>'}</div>
+      <p class="body">${esc(drafts.get(item.id) || item.action.body)}</p>
+      ${editable ? `<div class="actions">
+        <button data-go="decline" class="secondary">Decline</button>
+        <button data-go="approve" class="primary" ${block ? 'disabled' : ''}>Review draft ${icon('arrow',18)}</button>
+      </div>` : ''}</article>`;
+  }
+
+  function thread(item) {
+    const done = item.status === 'done';
+    const snoozed = item.status === 'snoozed';
+    const block = blockedBy(state, item);
+    top.innerHTML = `<div class="bar thread-header">
+      ${pill('back','Back to inbox',icon('back',24))}
+      <div><b>${esc(flow(item).name)}</b><small>Sandbox</small></div>
+      ${done ? icon('check') : snoozed ? pill('resume','Resume',icon('resume')) : pill('snooze','Snooze',icon('snooze',22))}
+    </div>`;
+    stream.innerHTML = `<section class="conversation">
+      <h1>${esc(item.title)}</h1>
+      <div class="byline">${brand}Proactive <small>${esc(item.stamp)}</small></div>
+      <p>${esc(item.summary)}</p>
+      <button class="meta provenance" data-go="sources">
+        ${markStack(item.sources.map(s => s.connectorID))}
+        <span>Why now · ${item.sources.length} source${item.sources.length !== 1 ? 's' : ''}</span>${icon('next',16)}
+      </button>
+      ${proposal(item)}
+      ${item.messages.map(m => m.role === 'receipt'
+        ? `<p class="receipt">${icon('check',20)}${esc(m.text)}</p>`
+        : `<div class="message ${m.role === 'user' ? 'user' : 'router'}">
+          ${m.role === 'user' ? '' : '<div class="byline">'+brand+'Proactive</div>'}<p>${esc(m.text)}</p></div>`).join('')}
+    </section>`;
+    if (done) {
+      bottom.innerHTML = `<button data-go="back" class="wide">${icon('back')} Back to inbox</button>`;
+    } else if (snoozed) {
+      bottom.innerHTML = '<button class="wide" data-go="resume">Resume thread</button>';
+    } else if (block) {
+      bottom.innerHTML = `<button data-go="page" data-id="${block.page}" class="inline">${icon('lock',17)}${esc(block.message)}${icon('next',16)}</button>`;
+    } else {
+      bottom.innerHTML = `<form id="composer">
+        <textarea aria-label="Ask about this thread" maxlength="4000" rows="1" placeholder="Ask about this thread…">${esc(questions.get(item.id) || '')}</textarea>
+        <button aria-label="Send question" type="submit">${icon('send',23)}</button>
+      </form>`;
+      resizeComposer();
+    }
+  }
+
+  function render({end = false, offset = 0} = {}) {
+    if (current()) thread(current());
+    else {
+      header();
+      if (page === 'inbox') inbox();
+      else preferences();
+      bottom.innerHTML = menu();
+    }
+    stream.scrollTop = end ? stream.scrollHeight : offset;
+  }
+
+  function resizeComposer() {
+    const field = $('#composer textarea');
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = field.scrollHeight + 'px';
+    $('#composer button').disabled = !field.value.trim();
+  }
+
+  function show(title, content, confirm = '') {
+    sheet.innerHTML = `<div class="bar"><h2 id="sheet-title">${esc(title)}</h2>
+      ${pill('close','Close',icon('close'))}</div>
+      <div class="inside">${content}</div>
+      ${confirm ? `<button class="primary" data-go="confirm">${esc(confirm)}</button>` : ''}`;
+    sheet.showModal();
+    $('.inside').scrollTop = 0;
+  }
+
+  function sources(item) {
+    show('Why now', `<p>${esc(item.reason)}</p><h3>Source excerpts</h3>
+      ${item.sources.map(s => `<article class="source">
+        <div class="byline">${mark(s.connectorID)}${esc(app(s.connectorID).name)}<small>${esc(s.stamp)}</small></div>
+        <b>${esc(s.title)}</b><p>${esc(s.excerpt)}</p></article>`).join('')}`);
+  }
+
+  function decision(item, action) {
+    const body = drafts.get(item.id) || item.action?.body;
+    sheet.dataset.decision = action;
+    sheet.dataset.revision = state.revision;
+    if (action === 'edit') {
+      show('Edit draft', `${destination(item.action)}<textarea maxlength="4000" id="editor" aria-label="Draft text" rows="8">${esc(body)}</textarea>
+      <small>Edits stay in this tab until you approve.</small>`, 'Save draft');
+      $('#editor').focus();
+    } else if (action === 'approve') {
+      if (blockedBy(state, item)) return;
+      show('Review draft', `${destination(item.action)}
+        <p class="body">${esc(body)}</p>
+        <h3>Connector scope</h3><p>${esc(app(item.action.connectorID).scope)}</p>
+        <p class="note">${icon('lock',18)}Only this draft is approved. Nothing will be sent from this sandbox.</p>`, 'Approve in sandbox');
+    } else if (action === 'decline') {
+      show('Decline this draft?', `<p>This closes the request for ${esc(item.action.destination)}. Nothing will be sent.</p>`, 'Decline draft');
+    } else if (action === 'snooze') {
+      show('Snooze thread?', '<p>This moves the thread to Snoozed until you resume it. You can find it in the inbox.</p>', 'Move to Snoozed');
+    } else if (action === 'reset') {
+      show('Reset sandbox?', '<p>This clears this preview’s edits, questions and decisions on this device. The Mac workspace stays unchanged.</p>', 'Reset sample data');
+    }
+  }
+
+  function confirm() {
+    const type = sheet.dataset.decision;
+    if (type === 'reset') {
+      if (persistent) {
+        try { localStorage.removeItem(storageKey); stored = null; }
+        catch { storageWarning(); }
+      }
+      state = copy(sample);
+      operations = [];
+      drafts.clear();
+      questions.clear();
+      sheet.close();
+      navigate('inbox');
+      return;
+    }
+    const item = current();
+    if (type === 'edit') {
+      const value = $('#editor').value;
+      if (!value.trim()) return;
+      drafts.set(item.id, value);
+      sheet.close();
+      render({offset:stream.scrollTop});
+      notice('Draft updated in this tab');
+      return;
+    }
+    const text = type === 'approve' ? (drafts.get(item.id) || item.action?.body) : undefined;
+    if (!change(type, item.id, {text, revision:Number(sheet.dataset.revision)})) return;
+    sheet.close();
+    if (type === 'snooze') {
+      threadID = null;
+      render({offset:inboxScroll});
+      notice('Moved to Snoozed');
+      return;
+    }
+    drafts.delete(item.id);
+    questions.delete(item.id);
+    notice('');
+    render({end:true});
+  }
+
+  function navigate(next) {
+    threadID = null;
+    page = next;
+    search = null;
+    filter = 'open';
+    render();
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-go]');
+    if (!button) return;
+    const {go, id} = button.dataset;
+    switch (go) {
+      case 'page': navigate(id); break;
+      case 'filter': filter = id; render(); break;
+      case 'search': search = ''; render(); $('#query').focus(); break;
+      case 'cancel-search': search = null; render(); break;
+      case 'thread':
+        inboxScroll = stream.scrollTop;
+        threadID = id;
+        render({end: current().status === 'done' && current().messages.length > 0});
+        break;
+      case 'back': threadID = null; render({offset:inboxScroll}); break;
+      case 'about':
+        show('Sample workspace', `<p>Explore work from ${esc(state.workspace)} in a local sandbox. The sample uses saved excerpts and scripted replies. It can’t connect accounts or send messages.</p>
+          <p>Progress stays in this browser. The Mac app has a separate inbox. Use fictional details only.</p>
+          <button class="secondary wide" data-go="reset">Reset sample data</button>`);
+        break;
+      case 'reset': sheet.close(); decision(null, go); break;
+      case 'close': sheet.close(); break;
+      case 'sources': sources(current()); break;
+      case 'edit': case 'approve': case 'decline': case 'snooze':
+        decision(current(), go);
+        break;
+      case 'confirm': confirm(); break;
+      case 'resume':
+        if (change('resume', threadID)) {
+          filter = 'open';
+          render();
+          notice('Back in Open');
+        }
+        break;
+      case 'toggle': {
+        const target = byID(state[page], id);
+        const enabled = !target.enabled;
+        if (!change(page, id, {enabled})) return;
+        const offset = stream.scrollTop;
+        preferences();
+        stream.scrollTop = offset;
+        const active = Array.from(stream.querySelectorAll('[role="switch"]')).find(el => el.dataset.id === id);
+        active.focus({preventScroll:true});
+        const status = page === 'connectors' ? (enabled ? 'connected in sandbox' : 'disconnected') : (enabled ? 'resumed' : 'paused');
+        notice(target.name + ' ' + status);
+        break;
+      }
+    }
   });
-  window.addEventListener('resize', fitComposer);
-  window.visualViewport?.addEventListener('resize', fitPhone);
-  window.visualViewport?.addEventListener('scroll', fitPhone);
-  window.addEventListener('pageshow', () => {
-    resume();
-    fitPhone();
+
+  document.addEventListener('input', ({target}) => {
+    if (target.id === 'query') {
+      search = target.value;
+      inbox();
+      stream.scrollTop = 0;
+    } else if (target.id === 'editor') {
+      $('#sheet .primary').disabled = !target.value.trim();
+    } else if (target.closest('#composer')) {
+      questions.set(threadID, target.value);
+      resizeComposer();
+    }
   });
-  // The HTTP LAN share opens without a worker. Scope the secure-origin
-  // cache to the standalone entry point, leaving the preview untouched.
+  document.addEventListener('submit', event => {
+    if (event.target.id !== 'composer') return;
+    event.preventDefault();
+    const text = $('#composer textarea').value;
+    if (!text.trim() || !change('reply', threadID, {text})) return;
+    questions.delete(threadID);
+    render({end:true});
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.closest('#composer')) {
+      event.preventDefault();
+      $('#composer').requestSubmit();
+    }
+  });
+
+  function fit() {
+    const viewport = window.visualViewport;
+    if (!viewport || Math.abs(viewport.scale - 1) > 0.01) return;
+    const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
+    const style = document.body.style;
+    style.setProperty('--height', viewport.height+'px');
+    style.setProperty('--offset', viewport.offsetTop+'px');
+    document.body.classList.toggle('typing', innerHeight - viewport.height > 100);
+    if (follow && current()) stream.scrollTop = stream.scrollHeight;
+    if (sheet.open && document.activeElement.id === 'editor') {
+      document.activeElement.scrollIntoView({block:'nearest'});
+    }
+  }
+  state = readState();
+  render();
+  fit();
+  window.visualViewport?.addEventListener('resize', fit);
+  window.visualViewport?.addEventListener('scroll', fit);
+  window.addEventListener('resize', resizeComposer);
+  window.addEventListener('storage', event => {
+    if (!persistent || (event.key !== storageKey && event.key !== null)) return;
+    sheet.close();
+    drafts.clear();
+    state = readState();
+    render();
+    notice('Updated from another tab');
+  });
   if (location.protocol !== 'file:' && isSecureContext && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('phone-sw.js', {scope:'./phone.html'})
       .catch(() => { /* The online shell remains usable. */ });
   }
-});
+}

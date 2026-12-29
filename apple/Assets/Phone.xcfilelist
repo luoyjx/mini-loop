@@ -3,11 +3,5 @@ $(SRCROOT)/../docs/proactive/phone.css
 $(SRCROOT)/../docs/proactive/phone.js
 $(SRCROOT)/../docs/proactive/phone.webmanifest
 $(SRCROOT)/../docs/proactive/phone-sw.js
+$(SRCROOT)/../docs/proactive/work-sample.js
 $(SRCROOT)/../docs/proactive/apple-touch-icon.png
-$(SRCROOT)/../docs/proactive/style.css
-$(SRCROOT)/../docs/proactive/icons.js
-$(SRCROOT)/../docs/proactive/app.js
-$(SRCROOT)/../docs/proactive/session.js
-$(SRCROOT)/../docs/proactive/milo.webp
-$(SRCROOT)/../docs/proactive/tokyo.webp
-$(SRCROOT)/../docs/proactive/mark.svg

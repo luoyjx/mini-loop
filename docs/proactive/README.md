@@ -2,11 +2,17 @@
 
 ## 摘要
 
+面向美国办公团队的当前版本以工作消息为入口。用户可以核对来源、查看提醒原因、调整工作流和连接器、编辑并审批一次具体动作。原生消息端使用独立 Router 的接口，默认离线体验样例。参见 [Apple 客户端](../../apple/README.md)、[独立 Router 与 MCP 示例](../../proactive-router/README.md)和[本轮交互验证](../audits/proactive-office-2026-12-29.md)。
+
+[手机网页](phone.html)提供独立的美式英语样例，和 SwiftUI 消息端共用[初始内容](work-sample.js)。网页只有浏览器内的样例操作。Mac 版可以直接打开 402 点的 WebKit 预览。原生 iOS 目标仍待 iOS SDK 构建和设备验证。
+
+## 历史个人版网页原型
+
+以下记录保留早期体验与当时的架构设想。个人版的机票追踪和 Milo 对话仅用于回看 [历史双端网页](index.html)。当前办公版的产品边界和启动方式以 Apple 客户端与独立 Router 文档为准。
+
 “帮我留意上海往返东京的机票，低于 2,000 元再告诉我。”六天后，Milo 带着 1,860 元的报价回到原来的对话。用户能看见这几天查过什么，能把预算改到 1,700 元，也能直接查看待选行程。这个原型要验证的是，用户能否放心把一件事交给 Milo，几天后随时接着做。
 
 用浏览器打开 [index.html](index.html)。默认展示 Mac，可切换到 iPhone 或双端并排。见 [Mac 截图](../audits/proactive-continuity-mac-2026-12-28.png)、[iPhone 截图](../audits/proactive-continuity-ios-2026-12-28.png)和[验收记录](../audits/proactive-continuity-2026-12-28.md)。
-
-2026 年 12 月 29 日已加入 [Apple 客户端第一版](../../apple/README.md)。Mac 原生应用可本地构建，侧栏能打开 402 点宽的手机网页或开启扫码预览。[独立手机入口](phone.html)与原并排演示各自保存进度。iOS 原生工程已有共享 SwiftUI 源码，尚未通过 iOS SDK 构建或真机验证。当前双端设计判断见[客户端设计审阅](../audits/proactive-apple-client-design-2026-12-29.md)。
 
 ## 先试一次跨天跟进
 

@@ -1,11 +1,10 @@
 'use strict';
 
-// Version the shell as a unit. Bump the revision when any of its assets change.
+// Keep the mobile shell and its public sample together across upgrades.
 const prefix = 'proactive-phone:' + self.registration.scope + ':';
-const revision = prefix + '1';
+const revision = prefix + 'work-1';
 const shell = [
-  'phone.html', 'phone.webmanifest', 'phone.css', 'phone.js', 'apple-touch-icon.png',
-  'style.css', 'icons.js', 'session.js', 'app.js', 'milo.webp', 'tokyo.webp'
+  'phone.html', 'phone.webmanifest', 'phone.css', 'phone.js', 'apple-touch-icon.png', 'work-sample.js'
 ].map(path => new URL(path, self.location.href).href);
 
 self.addEventListener('install', event => {
@@ -17,7 +16,7 @@ self.addEventListener('activate', event => {
   )));
 });
 self.addEventListener('fetch', event => {
-  const request = event.request;
+  const {request} = event;
   if (request.method !== 'GET' || !shell.includes(request.url)) return;
   event.respondWith(caches.match(request, {cacheName:revision}).then(hit => hit || fetch(request)));
 });

@@ -2,146 +2,93 @@ import SwiftUI
 import ProactiveDomain
 
 struct LibraryView: View {
-    @Environment(Workspace.self) private var space
-    let page: Page
-
+    @Environment(InboxStore.self) private var store
+    var section: Destination?
+    private var flows: Bool { (section ?? store.destination) == .workflows }
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                header
-                switch page {
-                case .tasks:
-                    ForEach(space.state.tasks) { task in
-                        LibraryRow(icon: task.symbol, tone: task.tone, title: task.title, detail: task.summary) {
-                            space.panel = .task(task.id)
-                        }
+            VStack(alignment: .leading, spacing: 20) {
+                #if os(macOS)
+                Text(flows ? "Workflows" : "Connectors").font(.largeTitle.bold()).tracking(-0.8)
+                #endif
+                HStack(spacing: 11) {
+                    Brand(size: 32)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(store.inbox.workspace).font(.headline)
+                        Text(store.mode).foregroundStyle(.secondary).font(.callout)
                     }
-                case .files:
-                    ForEach(space.state.artifacts.sorted { $0.at > $1.at }) { file in
-                        LibraryRow(icon: "doc.text", tone: .milo, title: file.title,
-                                   detail: "第 \(file.version) 版 · " + file.at.stamp) {
-                            space.panel = .document(file)
-                        }
-                    }
-                    if !space.state.outbox.isEmpty {
-                        Text("本地发件箱").font(.headline).padding(.top)
-                        ForEach(space.state.outbox.indices, id: \.self) { i in
-                            Text(space.state.outbox[i]).lineSpacing(5).textSelection(.enabled).padding(15).tile()
-                        }
-                    }
-                case .memory:
-                    Text("可以随时修改或删除。试试把旅行偏好改成「每天一个景点」，再打开东京行程。")
-                        .foregroundStyle(.secondary)
-                    ForEach(space.state.memories) { item in
-                        LibraryRow(icon: "sparkles", tone: .milo, title: item.text, detail: "本机记忆") {
-                            space.panel = .memory(item)
-                        }
-                    }
-                case .log:
-                    let events = space.state.tasks.flatMap { task in
-                        task.log.map { (owner: task.id, event: $0) }
-                    }.sorted { $0.event.at > $1.event.at }
-                    ForEach(events, id: \.event.id) { row in
-                        if let task = space.state.task(row.owner) {
-                            let event = row.event
-                            LibraryRow(icon: task.symbol, tone: task.tone, title: event.text,
-                                       detail: task.title + " · " + event.at.stamp + (event.quiet ? " · 静默" : "")) {
-                                space.panel = .history(task.id, event.id)
-                            }
-                        }
-                    }
-                case .chat: EmptyView()
+                    Spacer()
+                    Chip("Router", "gearshape") { store.panel = .router }
+                }.padding(15).background(Color.accentColor.opacity(0.066), in: RoundedRectangle(cornerRadius: 13))
+                Text(flows ? "Pause a workflow to stop checks. You can still read its history." :
+                        (store.session == nil ? "These are sample connectors. Connect a Router to use your workspace." :
+                            "Access is managed by your Router. Disabling a connector pauses dependent workflows."))
+                    .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if flows {
+                    ForEach(store.inbox.workflows) { flow in WorkflowCard(flow: flow) }
+                } else {
+                    ForEach(store.inbox.connectors) { connector in ConnectorRow(connector: connector) }
                 }
-            }.padding(20).frame(maxWidth: 765).frame(maxWidth: .infinity)
-        }.id(page)
-    }
-
-    private var header: some View {
-        HStack {
-            Text(space.state.currentTime().stamp + " · 演示时间").foregroundStyle(.secondary)
-            Spacer()
-            switch page {
-            case .tasks: Chip("新建跟进", "plus") { space.panel = .create }
-            case .memory: Chip("新增记忆", "plus") { space.panel = .memory(nil) }
-            default: EmptyView()
-            }
+            }.frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                .padding(.horizontal, 20).padding(.vertical, 24)
         }
     }
 }
 
-struct LibraryRow: View {
-    let icon: String
-    let tone: Color
-    let title: String
-    let detail: String
-    let action: () -> Void
-
+private struct WorkflowCard: View {
+    let flow: Workflow
+    @Environment(InboxStore.self) private var store
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 13) {
-                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(tone)
-                    .frame(width: 40, height: 40).background(tone.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.system(size: 15, weight: .medium)).lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                DisclosureMark(tint: tone)
-            }.multilineTextAlignment(.leading).padding(14).contentShape(Rectangle()).tile()
-        }.interactive(.row, tint: tone)
+        let missing = flow.connectorIDs.compactMap(store.inbox.connector).filter { !$0.enabled }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                FlowIcon(id: flow.id)
+                Text(flow.name).font(.headline)
+                Spacer()
+                Toggle(flow.name, isOn: Binding(get: { flow.enabled }, set: { store.perform(.workflow, flow.id, enabled: $0) }))
+                    .toggleStyle(.switch).labelsHidden().disabled(!store.canAct)
+            }
+            Text(flow.description).lineSpacing(3)
+            Button { store.destination = .connectors } label: {
+                HStack(spacing: 7) {
+                    ForEach(flow.connectorIDs, id: \.self) { id in
+                        ConnectorIcon(id: id, size: 20).opacity(store.inbox.connector(id)?.enabled == true ? 1 : 0.36)
+                    }
+                    Text(missing.isEmpty ? "Connectors" : "Needs " + missing.map(\.name).joined(separator: ", "))
+                        .foregroundStyle(missing.isEmpty ? Color.secondary : .orange)
+                    DisclosureMark()
+                }.font(.callout).padding(5)
+            }.interactive(.link)
+            Divider()
+            HStack {
+                Label(flow.enabled ? (missing.isEmpty ? "Enabled" : "Blocked") : "Paused",
+                      systemImage: flow.enabled && missing.isEmpty ? "checkmark.circle" : "pause.circle")
+                    .foregroundStyle(.secondary).font(.callout)
+                Spacer()
+                Chip("Check now", "arrow.clockwise") { store.perform(.refresh, flow.id) }
+                    .disabled(!store.canAct || !store.inbox.available(flow.id))
+            }
+        }.padding(18).tile()
     }
 }
 
-struct SearchView: View {
-    @Environment(Workspace.self) private var space
-    @ViewState private var query = ""
-    @FocusState private var typing: Bool
+private struct ConnectorRow: View {
+    let connector: WorkConnector
+    @Environment(InboxStore.self) private var store
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索任务、对话、成果和记忆", text: $query)
-                    .textFieldStyle(.plain).focused($typing).onAppear { typing = true }
-                if !query.isEmpty {
-                    IconButton("xmark.circle.fill", "清空搜索") { query = ""; typing = true }
-                }
+        let flows = store.inbox.workflows.filter { $0.connectorIDs.contains(connector.id) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ConnectorIcon(id: connector.id, size: 30)
+                Text(connector.name).font(.headline)
+                Spacer()
+                Toggle(connector.name, isOn: Binding(get: { connector.enabled }, set: {
+                    store.perform(.connector, connector.id, enabled: $0)
+                })).toggleStyle(.switch).labelsHidden().disabled(!store.canAct)
             }
-            .padding(.horizontal, 13).frame(minHeight: 46)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
-            .fieldOutline($typing)
-            let state = space.state
-            let tasks = state.tasks.filter { query.isEmpty || match($0.title + $0.goal) }
-            let files = state.artifacts.filter { match($0.title + $0.body) }
-            let memories = state.memories.filter { match($0.text) }
-            let messages = state.messages.reversed().filter { match($0.text) }
-            if tasks.isEmpty && files.isEmpty && memories.isEmpty && messages.isEmpty {
-                ContentUnavailableView.search(text: query)
-            }
-            ForEach(tasks) { task in
-                LibraryRow(icon: task.symbol, tone: task.tone, title: task.title, detail: task.summary) {
-                    space.go(.chat, thread: task.id)
-                }
-            }
-            ForEach(files) { file in
-                LibraryRow(icon: "doc.text", tone: .milo, title: file.title, detail: "成果库") {
-                    space.panel = .document(file)
-                }
-            }
-            ForEach(memories) { item in
-                LibraryRow(icon: "sparkles", tone: .milo, title: item.text, detail: "记忆") {
-                    space.panel = .memory(item)
-                }
-            }
-            ForEach(messages) { message in
-                LibraryRow(icon: "bubble.left", tone: .secondary, title: message.text, detail: message.at.stamp) {
-                    space.go(.chat, thread: message.taskID)
-                    space.jumpTo = message.id
-                }
-            }
-        }
-    }
-    private func match(_ text: String) -> Bool {
-        !query.isEmpty && text.localizedCaseInsensitiveContains(query)
+            Text(connector.scope).lineSpacing(3)
+            Text((connector.enabled ? "Used by " : "Paused for ") + flows.map(\.name).joined(separator: ", "))
+                .font(.callout).foregroundStyle(.secondary)
+        }.padding(18).tile()
     }
 }

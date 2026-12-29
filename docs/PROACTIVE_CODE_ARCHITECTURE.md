@@ -2,6 +2,23 @@
 
 ## 摘要
 
+2026-12-29 的实现采用独立 Router 与 SwiftUI 消息端。用户界面只读取结构化收件箱并提交有限种类的命令。工具发现、凭证和执行权限属于 Router。原生端默认使用离线办公样例，连接 Router 后在内存中维护服务端快照。下方旧版 Go 规划留作历史对照。
+
+## 当前代码入口
+
+| 文件 | 职责 |
+| --- | --- |
+| [Inbox.swift](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/Inbox.swift) | 定义版本化快照、工作流、连接器、证据、草稿及命令，校验标识唯一性和来源归属 |
+| [RouterClient.swift](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterClient.swift) | 通过 `GET /v1/inbox` 收取快照，向 `POST /v1/commands` 提交决定，拒绝重定向 |
+| [InboxStore.swift](../apple/Apps/Shared/InboxStore.swift) | 隔离本地和已连接的收件箱，协调刷新、命令与错误恢复 |
+| [ConversationView.swift](../apple/Apps/Shared/ConversationView.swift) 和 [InputForm.swift](../apple/Apps/Shared/InputForm.swift) | 在同一线程展示来源、原因、决策、回执和追问，审核前显示权限范围 |
+| [router.mjs](../proactive-router/router.mjs) 和 [inbox.mjs](../proactive-router/inbox.mjs) | 参考服务的 HTTP 接口、主动检查、命令去重、版本校验和来源合并 |
+| [mcp-client.mjs](../proactive-router/mcp-client.mjs) 和 [sandbox-mcp.mjs](../proactive-router/sandbox-mcp.mjs) | 在参考服务中通过 stdio 发现工具、读取样例、接收已审阅的沙箱写入 |
+
+写入命令必须带请求标识、目标和版本。审批还带最终正文。命令无法改写收件人或指定任意工具。客户端遇到提交结果不明时先重新取回收件箱。正式部署仍需由服务端提供身份隔离、连接器授权、持久去重和真实交付回执。参见[协议及约束](../proactive-router/README.md)和[验证记录](audits/proactive-office-2026-12-29.md)。
+
+## 历史提案 · 2026-12-28 个人助理
+
 在现有 `go/assistant` 中实现持续跟进。宿主掌握工作线程、工具权限与数据库事务，两个内部包分别负责纯规则和客户端协议。iOS 与 macOS 共享一个含五个模块的 Swift 包，网页保留离线演示并增加可替换的数据接口。三端用同一组样例验证改价、补查、同步和审阅。
 
 本文按代码落点组织，配合[产品与运行时设计](PROACTIVE_AGENT_DESIGN.md)、[双端原型](proactive/index.html)和[当前系统架构](../README.md#architecture)阅读。审阅基线为 2026-12-28 的 `ac24087`。下文未标为“现有”的文件、签名、表、命令和测试均为规划。现有仓库还没有 Apple 工程、设备 API 或机票服务。

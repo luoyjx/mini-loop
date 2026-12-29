@@ -2,13 +2,13 @@ import SwiftUI
 
 /// Pointer state belongs to a single control, never to the shared workspace.
 enum ControlSurface {
-    case icon, sidebar, link, avatar, pill, primary, send, row, ticket
+    case icon, sidebar, link, pill, primary, send, row
 
     var radius: CGFloat {
         switch self {
-        case .pill, .primary, .send: 100
-        case .ticket, .avatar: 18
-        case .row: 16
+        case .pill, .primary: 9
+        case .send: 100
+        case .row: 12
         case .sidebar: 11
         case .link: 7
         case .icon: 9
@@ -19,8 +19,8 @@ enum ControlSurface {
         switch self {
         case .icon, .send: 0.89
         case .pill, .primary: 0.955
-        case .sidebar, .avatar, .link: 0.978
-        case .row, .ticket: 0.989
+        case .sidebar, .link: 0.978
+        case .row: 0.989
         }
     }
 }
@@ -39,7 +39,7 @@ extension EnvironmentValues {
 extension View {
     /// Keep the native Button's keyboard, VoiceOver and cancel-on-drag behavior.
     @ViewBuilder
-    func interactive(_ surface: ControlSurface, tint: Color = .milo) -> some View {
+    func interactive(_ surface: ControlSurface, tint: Color = .accentColor) -> some View {
         #if os(macOS)
         buttonStyle(DesktopButtonStyle(surface: surface, tint: tint))
         #else
@@ -79,7 +79,7 @@ private struct DesktopButtonStyle: ButtonStyle {
         var body: some View {
             let pressed = enabled && configuration.isPressed
             let hot = enabled && (hovering || focused || pressed)
-            let card = surface == .row || surface == .ticket
+            let card = surface == .row
             let filled = surface == .send || surface == .primary
             let bordered = card || filled || surface == .pill
             let shape = RoundedRectangle(cornerRadius: surface.radius, style: .circular)
@@ -135,7 +135,7 @@ private struct FieldOutline: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let active = focus.wrappedValue
-        let color: Color = invalid ? .red : .milo
+        let color: Color = invalid ? .red : .accentColor
         content
             .overlay {
                 shape.strokeBorder(color.opacity(invalid || active ? 0.82 : (hovering ? 0.42 : 0)),
@@ -154,7 +154,7 @@ private struct FieldOutline: ViewModifier {
 
 /// Keep the resting arrow aligned with the other rows.
 struct DisclosureMark: View {
-    var tint: Color = .milo
+    var tint: Color = .accentColor
     @Environment(\.controlHighlighted) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -179,7 +179,7 @@ struct Notice: Identifiable {
         }
         var color: Color {
             switch self {
-            case .success: .jade
+            case .success: .green
             case .info: .blue
             case .warning: .orange
             }

@@ -1,145 +1,133 @@
 import SwiftUI
 import ProactiveDomain
 
-struct InputForm: View {
-    @Environment(Workspace.self) private var space
-    let panel: Panel
-    @ViewState private var value: String
-    @ViewState private var hour: Int
-    @ViewState private var deleting = false
-    @FocusState private var focus: Bool
+struct ReviewForm: View {
+    let thread: WorkThread
+    let revision: Int
+    let action: WorkDraft
+    @ViewState private var text: String
+    @FocusState private var editing: Bool
+    @Environment(InboxStore.self) private var store
 
-    init(panel: Panel, state: DemoState) {
-        self.panel = panel
-        var text = ""
-        var time = 9
-        switch panel {
-        case .budget: text = String(state.task("fare")?.limit ?? 2000)
-        case .memory(let item): text = item?.text ?? ""
-        case .edit(let id):
-            text = state.task(id)?.goal ?? ""
-            time = state.task(id)?.hour ?? 9
-        default: break
-        }
-        _value = State(initialValue: text)
-        _hour = State(initialValue: time)
+    init(thread: WorkThread, revision: Int, action: WorkDraft) {
+        self.thread = thread
+        self.revision = revision
+        self.action = action
+        _text = State(initialValue: action.body)
     }
-
-    private var trimmed: String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var placeholder: String {
-        switch panel {
-        case .budget: "人民币含税往返价"
-        case .memory: "例如，旅行时每天最多安排一个景点"
-        case .clue: "写下新的进展"
-        default: "你想让 Milo 持续跟进什么？"
-        }
-    }
-
-    static func budget(_ input: String) -> Int? {
-        let line = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard line.range(of: #"^[¥￥]?\h*(?:[0-9]{3,5}|[0-9]{1,2}[,，][0-9]{3})\h*元?$"#,
-                         options: .regularExpression) != nil,
-              let amount = Int(line.filter(\.isNumber)), (100...99999).contains(amount) else { return nil }
-        return amount
-    }
-
-    private var issue: String? {
-        if trimmed.count > 2000 { return "请控制在 2,000 字以内。" }
-        if trimmed.isEmpty { return nil }
-        switch panel {
-        case .budget:
-            if Self.budget(trimmed) == nil { return "请输入 100 到 99,999 之间的整数，如 ¥1,700。" }
-        case .memory(let current):
-            if space.state.memories.contains(where: { $0.id != current?.id && $0.text == trimmed }) {
-                return "已经有这条记忆了。"
-            }
-        default: break
-        }
-        return nil
-    }
-
-    private var valid: Bool { !trimmed.isEmpty && issue == nil }
 
     var body: some View {
-        TextField(placeholder, text: $value, axis: .vertical)
-            .textFieldStyle(.plain).font(.system(size: 16)).lineLimit(1...6)
-            .padding(15).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
-            .focused($focus).fieldOutline($focus, invalid: issue != nil).onAppear { focus = true }
-        if let issue {
-            Label(issue, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.red)
-        }
-        switch panel {
-        case .budget:
-            Text("首次低于提醒价后，只有再次出现新低价才会打扰你。")
-                .foregroundStyle(.secondary)
-        case .create, .edit:
-            Picker("每日检查时间", selection: $hour) {
-                ForEach(0..<24) { hour in
-                    Text(String(format: "%02d:00", hour)).tag(hour)
-                }
-            }.pickerStyle(.menu)
-            Text("使用本机演示时间。自建任务只检查你补充的线索，没有新内容时保持安静。")
-                .foregroundStyle(.secondary)
-        case .memory: Text("保存在本机，可以随时修改或删除。").foregroundStyle(.secondary)
-        case .clue: Text("下次检查时会一起整理新线索。").foregroundStyle(.secondary)
-        default: EmptyView()
-        }
-        HStack {
-            Chip("保存", "checkmark", prominent: true) { save() }
-                .disabled(!valid)
-                #if os(macOS)
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("保存 · ⌘Return")
-                #else
-                .opacity(valid ? 1 : 0.4)
-                #endif
-            if case .memory(let item?) = panel {
-                Spacer()
-                Button("删除记忆", role: .destructive) { deleting = true }
-                    .confirmationDialog("删除这条记忆？", isPresented: $deleting, titleVisibility: .visible) {
-                        Button("删除", role: .destructive) {
-                            space.update(.deleteMemory(item.id))
-                            space.panel = nil
-                            space.saved("记忆已删除")
-                        }
-                        Button("取消", role: .cancel) {}
-                    }
+        let app = store.inbox.connector(action.connectorID)
+        let stale = revision != store.inbox.revision
+        let available = store.inbox.available(thread.workflowID)
+        let valid = InboxCommand.accepts(text)
+        HStack(spacing: 11) {
+            ConnectorIcon(id: action.connectorID, size: 32)
+            VStack(alignment: .leading, spacing: 4) {
+                Text((app?.name ?? action.connectorID) + " · " + action.verb).foregroundStyle(.secondary)
+                Text(action.destination).font(.headline).textSelection(.enabled)
             }
         }
+        TextField("Message", text: $text, axis: .vertical)
+            .textFieldStyle(.plain).lineLimit(6...12).focused($editing)
+            .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+            .fieldOutline($editing, invalid: !valid)
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Connector scope").font(.headline)
+            Text(app?.scope ?? "Unavailable").foregroundStyle(.secondary)
+        }
+        if stale || store.syncError != nil {
+            Label(stale ? InboxError.stale.localizedDescription : store.syncError ?? "",
+                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        } else if !available {
+            Label(InboxError.unavailable.localizedDescription, systemImage: "pause.circle").foregroundStyle(.orange)
+        } else if !valid {
+            Text(InboxError.input.localizedDescription).foregroundStyle(.red)
+        } else {
+            Label(store.inbox.sandbox ? "Approve once in the sandbox. No external message will be sent." :
+                    "Approving authorizes this Router to dispatch the text above to the displayed destination.",
+                  systemImage: "lock").font(.callout).foregroundStyle(.secondary)
+        }
+        HStack(spacing: 10) {
+            Chip("Decline") {
+                Task { await store.submit(InboxCommand(.decline, thread.id, revision: revision)) }
+            }
+            Spacer(minLength: 0)
+            Chip(store.inbox.sandbox ? "Approve in sandbox" : "Approve once", prominent: true) {
+                let command = InboxCommand(.approve, thread.id, revision: revision, text: text)
+                Task { await store.submit(command) }
+            }.disabled(!valid || !available)
+        }.disabled(!store.canAct || stale)
     }
+}
 
-    private func save() {
-        guard valid else { return }
-        switch panel {
-        case .budget:
-            guard let amount = Self.budget(trimmed) else { return }
-            space.changeBudget(amount)
-            space.go(.chat, thread: "fare")
-        case .memory(let item):
-            if item?.text == trimmed {
-                space.panel = nil
-                space.notify("记忆没有变化")
-                return
+struct RouterSettings: View {
+    @Environment(InboxStore.self) private var store
+    @ViewState private var address = "http://127.0.0.1:48761"
+    @ViewState private var token = ""
+    @ViewState private var failure: String?
+    @FocusState private var typingURL: Bool
+    @FocusState private var typingToken: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Brand()
+                Text(store.inbox.workspace).font(.title2.bold())
+                Spacer()
+                Text(store.mode).foregroundStyle(.secondary).font(.callout)
             }
-            space.update(.saveMemory(item?.id, trimmed))
-            guard space.state.memories.contains(where: { $0.text == trimmed }) else {
-                return space.notify("未保存，请重新打开这条记忆", kind: .warning)
+            if let client = store.session {
+                Text(client.endpoint.absoluteString).textSelection(.enabled)
+                Text("This inbox and its token are kept in memory until you disconnect or quit.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Local sample data stays on this device. No accounts are connected.")
+                    .foregroundStyle(.secondary)
             }
-            space.panel = nil
-            space.saved("记忆已保存")
-        case .clue(let id):
-            space.update(.clue(id, trimmed))
-            space.panel = .task(id)
-            space.saved("线索已添加")
-        case .create:
-            space.update(.create(trimmed, hour))
-            space.go(.chat, thread: space.state.tasks.last?.id)
-            space.saved("已创建跟进，每天 \(hour):00 检查")
-        case .edit(let id):
-            space.update(.edit(id, trimmed, hour))
-            space.panel = .task(id)
-            space.saved("跟进已更新")
-        default: break
+        }
+        Divider()
+        if store.session == nil {
+            Text("Connect a workspace Router").font(.headline)
+            Text("The Router supplies messages and manages MCP tools. Only connect to a server you trust. Your local sample stays separate.")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Router base URL").fontWeight(.medium)
+                TextField("https://router.example.com", text: $address).textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .keyboardType(.URL).textInputAutocapitalization(.never)
+                    #endif
+                    .focused($typingURL).padding(11).background(Color.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .fieldOutline($typingURL, radius: 10)
+                SecureField("Session token · optional, HTTPS only", text: $token)
+                    .textFieldStyle(.plain).focused($typingToken).padding(11)
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .fieldOutline($typingToken, radius: 10)
+            }
+            if let failure { Text(failure).foregroundStyle(.red).font(.callout) }
+            HStack {
+                Chip("Restore sample") { store.panel = .reset }
+                Spacer()
+                Chip(store.busy ? "Connecting…" : "Connect", prominent: true) {
+                    do {
+                        let client = try RouterClient(address: address, token: token)
+                        failure = nil
+                        Task {
+                            do { try await store.connect(client) }
+                            catch { failure = error.localizedDescription }
+                        }
+                    } catch { failure = error.localizedDescription }
+                }
+            }.disabled(store.busy)
+        } else {
+            Text("The Router checks your sources. While this window is active, new messages are fetched every 15 seconds.")
+            if let error = store.syncError { Text(error).foregroundStyle(.orange) }
+            HStack {
+                Chip("Disconnect") { store.disconnect() }
+                Spacer()
+                Chip("Refresh", "arrow.clockwise", prominent: true) { Task { await store.sync(manual: true) } }
+            }
         }
     }
 }

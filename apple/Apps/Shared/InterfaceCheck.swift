@@ -4,7 +4,7 @@ import ProactiveDomain
 
 // Launch a debug build with --ui-check. The app uses a temporary workspace.
 @MainActor
-func runInterfaceCheck(_ space: Workspace) {
+func runInterfaceCheck(_ space: InboxStore) {
     Task {
         let fm = FileManager.default
         let destination = fm.temporaryDirectory.appendingPathComponent("Proactive-Check-\(UUID().uuidString)")
@@ -15,7 +15,7 @@ func runInterfaceCheck(_ space: Workspace) {
             guard let main = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
                 throw CocoaError(.fileReadUnknown)
             }
-            main.setContentSize(NSSize(width: 1200, height: 800))
+            main.setContentSize(NSSize(width: 1280, height: 820))
             @MainActor func capture(_ name: String, sheet: Bool = false) async throws {
                 try await Task.sleep(for: .milliseconds(480))
                 let window = sheet ? main.attachedSheet : main
@@ -26,48 +26,71 @@ func runInterfaceCheck(_ space: Workspace) {
                 print("Captured \(name)")
             }
             try await capture("mac")
-            let initialCount = space.state.messages.count
-            space.draft = "东京机票进展怎么样"
-            space.send(space.draft)
-            precondition(space.draft.isEmpty && space.state.messages.count == initialCount + 2)
-            precondition(space.state.messages.last?.user == false)
-            try await capture("reply")
-            space.update(.reset)
-            space.go(.chat)
-            precondition(InputForm.budget("¥1,700") == 1700 && InputForm.budget(" ￥1，700 元 ") == 1700)
-            for invalid in ["99", "100000", "12,34", "¥", "1,700.50", "-1700"] {
-                precondition(InputForm.budget(invalid) == nil)
-            }
-            space.go(.chat, thread: "brief")
-            precondition(space.current?.id == "brief")
-            space.go(.chat)
-            precondition(space.current?.id == "fare")
-            space.setPaused("fare", true)
-            precondition(space.trackingCount == 2 && space.current?.paused == true)
-            try await capture("paused")
-            space.setPaused("fare", false)
-            space.setMuted("fare", true)
-            precondition(space.current?.muted == true && space.trackingCount == 3)
-            space.setMuted("fare", false)
-            let target = space.current?.log.last?.id
-            space.panel = .history("fare", target)
-            precondition(space.toast == nil)
-            try await capture("history", sheet: true)
+            guard let item = space.current, item.id == "launch" else { throw InboxError.invalid }
+            space.panel = .sources(item)
+            try await capture("sources", sheet: true)
+            space.panel = .review(item, space.inbox.revision)
+            try await capture("review", sheet: true)
             space.panel = nil
-            space.update(.reset)
-            space.go(.chat)
-            space.showInspector = false
-            try await capture("collapsed")
-            space.showInspector = true
+            @MainActor func issue(_ kind: InboxCommand.Kind, _ target: String = "launch", text: String? = nil,
+                                  enabled: Bool? = nil) async throws {
+                let command = InboxCommand(kind, target, revision: space.inbox.revision, text: text, enabled: enabled)
+                guard await space.submit(command) else { throw InboxError.invalid }
+                space.toast = nil
+            }
+            try await issue(.reply, text: "What changed on GitHub?")
+            precondition(space.current?.messages.last?.role == .router)
+            try await capture("reply")
+            try await issue(.snooze)
+            precondition(space.filter == .snoozed && space.current?.status == .snoozed)
+            try await issue(.resume)
+            try await issue(.approve, text: "Wait for checkout checks.")
+            precondition(space.current?.messages.last?.role == .receipt && space.current?.status == .done)
+            try await capture("receipt")
+            space.destination = .connectors
+            try await issue(.connector, "drive", enabled: false)
+            precondition(!space.inbox.available("renewals"))
+            try await capture("connectors")
+            space.destination = .workflows
+            try await capture("workflows")
+            space.reset()
+            space.toast = nil
+            main.setContentSize(NSSize(width: 860, height: 620))
+            try await capture("compact")
+            main.setContentSize(NSSize(width: 1280, height: 820))
             main.appearance = NSAppearance(named: .darkAqua)
             try await capture("dark")
-            main.appearance = nil
-            main.setContentSize(NSSize(width: 860, height: 620))
-            try await capture("narrow")
-            main.setContentSize(NSSize(width: 1200, height: 800))
-            print("PASS: navigation, history, budget, pause and mute feedback")
+            main.appearance = NSAppearance(named: .aqua)
+            space.panel = .router
+            try await capture("router", sheet: true)
+            space.panel = nil
+            if CommandLine.arguments.contains("--router-check") {
+                guard let port = UInt16(ProcessInfo.processInfo.environment["PROACTIVE_TEST_PORT"] ?? "")
+                else { throw InboxError.invalid }
+                let client = try RouterClient(address: "http://127.0.0.1:\(port)")
+                try await space.connect(client)
+                guard space.inbox.sandbox else { throw InboxError.invalid }
+                space.toast = nil
+                let initial = space.inbox.revision
+                let stale = InboxCommand(.approve, "launch", revision: initial, text: "Outdated")
+                try await issue(.refresh, "release")
+                precondition(space.current?.sources.contains(where: { $0.id == "launch-qa-followup" }) == true)
+                let accepted = await space.submit(stale)
+                precondition(!accepted && space.current?.status == .review)
+                space.toast = nil
+                try await capture("signal")
+                try await issue(.reply, text: "Why now?")
+                try await issue(.approve, text: "Check with QA before Friday.")
+                guard space.current?.messages.last?.role == .receipt else { throw InboxError.invalid }
+                try await capture("mcp")
+                space.disconnect()
+                space.toast = nil
+                precondition(space.current?.status == .review)
+                print("PASS: Router sync, MCP update and receipt, sample isolation")
+            }
             if CommandLine.arguments.contains("--phone-preview") {
-                space.panel = .phone
+                space.preview.start()
+                space.panel = .preview
                 try await Task.sleep(for: .milliseconds(900))
                 try await capture("phone", sheet: true)
                 guard let address = space.preview.url else {
@@ -80,12 +103,12 @@ func runInterfaceCheck(_ space: Workspace) {
                 let http = URLSession(configuration: config)
                 let (data, _) = try await http.data(from: address)
                 precondition(String(decoding: data, as: UTF8.self).contains("Proactive"))
-                let (_, unavailable) = try await http.data(from: address.deletingLastPathComponent().appendingPathComponent("workspace-v1.json"))
+                let (_, unavailable) = try await http.data(from: address.deletingLastPathComponent().appendingPathComponent("office-v1.json"))
                 precondition((unavailable as? HTTPURLResponse)?.statusCode == 404)
                 let base = address.deletingLastPathComponent()
                 let bundled = Bundle.main.resourceURL!.appendingPathComponent("Phone")
                 let names = try fm.contentsOfDirectory(atPath: bundled.path)
-                precondition(names.count == 13)
+                precondition(names.count == 7)
                 for name in names {
                     let expected = try Data(contentsOf: bundled.appendingPathComponent(name))
                     let (loaded, response) = try await http.data(from: base.appendingPathComponent(name))
@@ -97,65 +120,25 @@ func runInterfaceCheck(_ space: Workspace) {
                 precondition((refused as? HTTPURLResponse)?.statusCode == 405)
                 space.preview.stop()
                 try await capture("offline", sheet: true)
-                print("PASS: loopback preview, 13 static assets, POST rejection and private snapshot exclusion")
+                print("PASS: loopback preview, 7 static assets, POST rejection and private snapshot exclusion")
             }
-            space.panel = .task("fare")
-            try await capture("task", sheet: true)
-            space.panel = .budget
-            try await capture("budget", sheet: true)
             space.panel = nil
-            space.changeBudget(1700)
-            precondition(space.toast?.kind == .success && space.current?.limit == 1700)
-            let before = space.state.messages.count
-            space.run("fare", advance: true)
-            precondition(space.state.messages.count == before)
-            space.run("fare", advance: true)
-            precondition(space.state.messages.last?.price == 1660)
-            space.toast = nil
-            try await capture("new-price")
-            space.run("meeting", advance: true)
-            space.update(.answer("视觉方向"))
-            space.panel = .review
-            try await capture("review", sheet: true)
-            space.reviewDraft(approve: true)
-            precondition(space.state.outbox.count == 1 && space.page == .files && space.toast?.kind == .success)
-            try await capture("files")
-            space.go(.chat)
-            space.send("每天 9 点帮我跟进客户验收")
-            if let last = space.state.messages.last, last.kind == .suggest {
-                space.update(.confirm(last.id, last.hour))
-            }
-            guard let custom = space.state.tasks.last, space.state.tasks.count == 4 else {
-                throw CocoaError(.validationMissingMandatoryProperty)
-            }
-            space.update(.clue(custom.id, "验收时间提前"))
-            space.run(custom.id, advance: true)
-            space.go(.chat, thread: custom.id)
-            try await capture("custom")
-            space.draft = "继续验收"
-            space.go(.chat)
-            precondition(space.draft.isEmpty)
-            space.go(.chat, thread: custom.id)
-            precondition(space.draft == "继续验收")
-            space.send("东京机票进度怎么样")
-            precondition(space.thread == "fare" && space.draft.isEmpty)
-            precondition(space.storageWarning == nil)
-            let folder = destination.appendingPathComponent("test")
-            let local = Workspace(folder: folder)
-            local.update(.create("存档检查", 14))
-            precondition(Workspace(folder: folder).state == local.state)
-            let file = folder.appendingPathComponent("dev.miniloop.proactive/workspace-v1.json")
+            try await Task.sleep(for: .milliseconds(450))
+            let folder = destination.appendingPathComponent("restore")
+            let local = InboxStore(directory: folder, sample: space.inbox)
+            let saved = await local.submit(InboxCommand(.snooze, "launch", revision: local.inbox.revision))
+            precondition(saved && local.storageWarning == nil)
+            let reopened = InboxStore(directory: folder, sample: space.inbox)
+            precondition(reopened.inbox.thread("launch")?.status == .snoozed)
+            let file = folder.appendingPathComponent("office-v1.json")
             let damaged = Data("{".utf8)
             try damaged.write(to: file)
-            let recovery = Workspace(folder: folder)
-            precondition(recovery.storageWarning != nil)
-            recovery.update(.reset)
-            recovery.setPaused("fare", true)
-            precondition(recovery.toast?.kind == .warning)
+            let fallback = InboxStore(directory: folder, sample: space.inbox)
+            fallback.reset()
             let original = try Data(contentsOf: file)
-            precondition(original == damaged)
-            print("PASS: workspace persistence, recovery and interface flow")
-            NSApp.terminate(nil)
+            precondition(fallback.storageWarning != nil && original == damaged)
+            print("PASS: inbox interactions, sample persistence and recovery")
+            exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")
             exit(1)
