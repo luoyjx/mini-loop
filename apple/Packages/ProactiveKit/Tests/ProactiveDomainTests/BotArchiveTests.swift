@@ -221,6 +221,83 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func ownerAnswersKeepTheirOriginalSourcesAfterReassignmentAndReopening() throws {
+    try withBotDirectory { folder in
+        let question = "Who owns the launch notes?"
+        let original = "Remember that Maya owns the launch notes."
+        let correction = "Actually, Jordan Lee owns the launch notes."
+        let id: String
+        do {
+            let archive = try BotArchive(directory: folder)
+            id = try archive.create(named: "Launch")
+            try archive.send(original, to: id)
+            let first = try archive.send(question, to: id)
+            #expect(first.last?.text == "Maya owns the launch notes.")
+            try archive.send("Remember that drafts stay internal.", to: id)
+            try archive.send(correction, to: id)
+            try archive.send("Actually, Maya and Sam own the launch notes.", to: id)
+            try archive.send("Remember that Alex owns the launch notes.", to: Bot.originalID)
+            let second = try archive.send("Who’s responsible for the launch notes?", to: id)
+            #expect(second.last?.text == "Jordan Lee owns the launch notes.")
+            try archive.send("Remember that Sam owns the launch notes.", to: id)
+            try archive.rename(id, to: "Release")
+        }
+        let archive = try BotArchive(directory: folder)
+        let history = try archive.messages(for: id)
+        let answers = history.filter { $0.source != nil }
+        #expect(answers.map(\.text) == ["Maya owns the launch notes.", "Jordan Lee owns the launch notes."])
+        #expect(answers.compactMap { $0.source?.text } == [original, correction])
+        let notes = try archive.send("What do you remember?", to: id)
+        #expect(notes.last?.text == "• Sam owns the launch notes.\n• drafts stay internal.")
+        let other = try archive.send(question, to: Bot.originalID)
+        #expect(other.last?.text == "Alex owns the launch notes.")
+    }
+}
+
+@Test func reviewingAndApprovingDoNotTransferOwnership() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        func say(_ text: String) throws -> BotMessage {
+            let pair = try archive.send(text, to: Bot.originalID)
+            return try #require(pair.last)
+        }
+        _ = try say("Remember that Renée owns the kickoff guide.")
+        _ = try say("Remember that Maya approves the kickoff guide.")
+        _ = try say("Actually, Chris is reviewing the kickoff guide.")
+        _ = try say("Actually, Alex owns the kickoff guide and Jordan owns the timeline.")
+        _ = try say("Actually, Nobody owns the kickoff guide.")
+        let before = try say("Who is the owner of the kickoff guide?")
+        #expect(before.text == "Renée owns the kickoff guide.")
+        let handoff = "Correction: Sam Rivera is now responsible for the kickoff guide."
+        _ = try say(handoff)
+        let after = try say("Who owns Kickoff Guide?")
+        #expect(after.text == "Sam Rivera owns the kickoff guide.")
+        #expect(after.source?.text == handoff)
+        let summary = try say("What do you remember?")
+        #expect(summary.text == "• Sam Rivera owns the kickoff guide.\n• Maya approves the kickoff guide.")
+    }
+}
+
+@Test func ownerCorrectionsRequireOnePersonAndAnExistingOwnerEvenForANamedDate() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        func ask(_ message: String) throws -> String {
+            try archive.send(message, to: Bot.originalID).last?.text ?? ""
+        }
+        _ = try ask("Remember that the release date is October 14.")
+        _ = try ask("Maya owns the release date.")
+        _ = try ask("Actually, Jordan Lee owns the release date.")
+        _ = try ask("Who owns the release date?")
+        #expect(try ask("What do you remember?") == "• the release date is October 14.")
+        _ = try ask("Remember that Alex owns the release date.")
+        _ = try ask("Actually, the release date is October 21.")
+        _ = try ask("Sam owns the release date.")
+        _ = try ask("Actually, Maya owns the release date?")
+        #expect(try ask("Who owns the release date?") == "Alex owns the release date.")
+        #expect(try ask("What’s the release date?") == "The release date is October 21.")
+    }
+}
+
 @Test func botNamesTrimAndRejectCanonicalDuplicatesWithoutChangingFocus() throws {
     try withBotDirectory { folder in
         let archive = try BotArchive(directory: folder)

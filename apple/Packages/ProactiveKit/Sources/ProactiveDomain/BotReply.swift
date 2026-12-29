@@ -14,7 +14,7 @@ public enum BotReply {
         case "what did i say", "what did i say last", "what was my last message": .last
         case "what do you remember", "你记得什么": .notes
         case let words where isFollowUp(words): .last
-        default: dateQuestion(text) != nil || correction(text) != nil ? .notes : .none
+        default: memoryQuestion(text) != nil || correction(text) != nil ? .notes : .none
         }
     }
 
@@ -35,13 +35,13 @@ public enum BotReply {
         }
         let memory = Memory(previous)
         if let change = correction(text) {
-            guard memory.dates[change.key] != nil else {
-                return ("I don’t have that date saved here. To save it, say “Remember that \(change.detail)”", false)
+            guard memory.answer(for: change.key) != nil else {
+                return ("\(change.key.missing) To save it, say “Remember that \(change.detail)”", false)
             }
-            return ("Updated. I’ll use \(change.value) for \(change.subject).", true)
+            return (change.confirmation, true)
         }
-        if let key = dateQuestion(text) {
-            return (memory.answer(for: key)?.text ?? "I don’t have that date saved here.", false)
+        if let key = memoryQuestion(text) {
+            return (memory.answer(for: key)?.text ?? key.missing, false)
         }
         if memory.notes.isEmpty {
             return (normalized(text) == "你记得什么" ? "你还没有让我记住什么。" :
@@ -94,7 +94,7 @@ public enum BotReply {
     /// unrelated notes verbatim and leave every original turn in the archive.
     struct Memory {
         private(set) var notes: [String] = []
-        private(set) var dates: [String: (slot: Int, source: Int)] = [:]
+        private var facts: [FactKey: (slot: Int, source: Int)] = [:]
 
         init(_ previous: [String] = []) {
             for (index, text) in previous.enumerated() { add(text, at: index) }
@@ -102,34 +102,59 @@ public enum BotReply {
 
         mutating func add(_ text: String, at index: Int) {
             let explicit = note(text)
-            if let fact = explicit.flatMap(NamedDate.init) ?? correction(text) {
-                if let slot = dates[fact.key]?.slot {
+            if let fact = explicit.flatMap(Fact.init) ?? correction(text) {
+                if let slot = facts[fact.key]?.slot {
                     notes[slot] = fact.detail
-                    dates[fact.key] = (slot, index)
+                    facts[fact.key] = (slot, index)
                     return
                 }
                 guard explicit != nil else { return }
-                dates[fact.key] = (notes.count, index)
+                facts[fact.key] = (notes.count, index)
             }
             if let explicit { notes.append(explicit) }
         }
 
-        func answer(for key: String) -> (text: String, source: Int)? {
-            guard let date = dates[key] else { return nil }
-            let detail = notes[date.slot]
-            return (detail.prefix(1).uppercased() + detail.dropFirst(), date.source)
+        func answer(for key: FactKey) -> (text: String, source: Int)? {
+            guard let fact = facts[key] else { return nil }
+            let detail = notes[fact.slot]
+            return (detail.prefix(1).uppercased() + detail.dropFirst(), fact.source)
         }
     }
 
-    // A single named date with a full US month. Do not guess from fragments,
-    // numeric dates, multiple clauses, or notes that merely mention a date.
-    private struct NamedDate {
-        let subject: String
-        let value: String
+    // An owner and a date can have the same subject. Corrections only
+    // supersede the same kind of fact within this bot.
+    enum FactKey: Hashable {
+        case date(String), owner(String)
+
+        var missing: String {
+            switch self {
+            case .date: "I don’t have that date saved here."
+            case .owner: "I don’t have an owner saved for that yet."
+            }
+        }
+    }
+
+    private struct Fact {
+        let key: FactKey
         let detail: String
-        var key: String { dateKey(subject) }
+        let confirmation: String
 
         init?(_ detail: String) {
+            // Match one owner in an explicit statement. A reviewer or
+            // approver is not necessarily the owner.
+            if let match = detail.wholeMatch(of: #/(\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*){0,2}) (?:(?:now )?owns|is (?:now )?responsible for) ([A-Za-z0-9][A-Za-z0-9 -]*?)\.?/#) {
+                let person = String(match.1)
+                let subject = String(match.2)
+                let excluded: Set<Substring> = ["i", "we", "he", "she", "they", "who", "nobody", "no",
+                                                "someone", "anyone", "and", "or", "the"]
+                guard excluded.isDisjoint(with: person.lowercased().split(separator: " ")),
+                      let item = ownerSubject(subject) else { return nil }
+                key = .owner(item)
+                self.detail = "\(person) owns \(subject)."
+                confirmation = "Got it. \(person) now owns \(subject)."
+                return
+            }
+            // A single named date with a full US month.
             guard let match = detail.wholeMatch(of: #/(?i)([a-z0-9][a-z0-9 -]* date) is (?:now )?(([a-z]+) ([0-9]{1,2})(?:, ([0-9]{4}))?)\.?/#),
                   let month = Self.months.firstIndex(of: match.3.lowercased()),
                   let day = Int(match.4) else { return nil }
@@ -137,30 +162,47 @@ public enum BotReply {
             let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
             let days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
             guard year > 0, (1...days[month]).contains(day) else { return nil }
-            subject = String(match.1)
-            value = String(match.2)
+            let subject = String(match.1)
+            let value = String(match.2)
+            guard !subject.lowercased().contains(" owns ") else { return nil }
+            key = .date(subjectKey(subject))
             self.detail = "\(subject) is \(value)."
+            confirmation = "Updated. I’ll use \(value) for \(subject)."
         }
 
         private static let months = ["january", "february", "march", "april", "may", "june",
                                      "july", "august", "september", "october", "november", "december"]
     }
 
-    private static func dateKey(_ subject: String) -> String {
+    private static func subjectKey(_ subject: String) -> String {
         let key = subject.lowercased().split(separator: " ").joined(separator: " ")
         return key.hasPrefix("the ") ? String(key.dropFirst(4)) : key
     }
 
-    static func dateQuestion(_ text: String) -> String? {
-        let words = normalized(text)
-        guard let match = words.wholeMatch(of: #/(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)/#) else { return nil }
-        return dateKey(String(match.1))
+    private static func ownerSubject(_ subject: String) -> String? {
+        let key = subjectKey(subject)
+        let words = key.split(separator: " ")
+        guard !["it", "this", "that", "them", "the"].contains(key),
+              !words.contains(where: { ["and", "or", "owns", "but"].contains($0) }) else { return nil }
+        return key
     }
 
-    private static func correction(_ text: String) -> NamedDate? {
+    static func memoryQuestion(_ text: String) -> FactKey? {
+        let words = normalized(text)
+        if let match = words.wholeMatch(of: #/(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)/#) {
+            return .date(subjectKey(String(match.1)))
+        }
+        if let match = words.wholeMatch(of: #/(?:who owns|who(?: is|'s) (?:responsible for|the owner of)) ([a-z0-9][a-z0-9 -]*)/#),
+           let subject = ownerSubject(String(match.1)) {
+            return .owner(subject)
+        }
+        return nil
+    }
+
+    private static func correction(_ text: String) -> Fact? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         for prefix in ["actually, ", "correction: "] where text.lowercased().hasPrefix(prefix) {
-            return NamedDate(String(text.dropFirst(prefix.count)))
+            return Fact(String(text.dropFirst(prefix.count)))
         }
         return nil
     }

@@ -173,11 +173,15 @@ const list=[
   {
     "product": "ChatGPT dot",
     "company": "OpenAI",
-    "kicker": "把身份编辑放在名字旁边",
+    "kicker": "在对话里确认谁负责下一步",
     "insight": "同一个助手可以改名，也能在工作发生变化时带着新信息回来。",
-    "fact": "教程演示如何编辑身份，也建议指出具体的错误，再检查后续结果是否采纳了更正。",
-    "choice": "点名称或头像即可改名。改期后，Bot 在原对话里确认新日期，用户可以再次询问核对。",
+    "fact": "官方教程区分执行人与审批人。Ginger 在初稿审批人未知时请客户指定一位。",
+    "choice": "日期和负责人分别记在当前 Bot 里。交接后再次问谁负责，仍可查看新旧回答各自的依据。",
     "guides": [
+      [
+        "项目启动演示",
+        "https://developers.openai.com/training/walkthroughs/get-started-with-your-dot"
+      ],
       [
         "身份与反馈教程",
         "https://developers.openai.com/training/walkthroughs/personalize-your-dot"
@@ -195,7 +199,7 @@ const list=[
       [
         "桌面端 · 企业提案",
         "官方场景展示图",
-        "左侧 Alfred 告知用户席位从 500 增至 750。右侧提案显示同样的变更和 36 万美元年费。对话里保留了下一步的链接。",
+        "左侧 Alfred 逐项确认单点登录、安全问卷和商务审批由哪个团队负责。右侧提案分列三项工作，席位从 500 增至 750，年费为 36 万美元。",
         "https://images.ctfassets.net/kftzwdyauwt9/6FLrjxbFjTxYrhc6wKch43/85e34bf667a7837764568873e39a21b7/introducing-dots-carousel-proposal.png?w=3840&q=90&fm=webp",
         "https://openai.com/index/introducing-dots/",
         "OpenAI · Introducing dots"

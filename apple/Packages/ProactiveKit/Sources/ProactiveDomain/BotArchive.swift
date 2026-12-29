@@ -192,18 +192,18 @@ public final class BotArchive {
                 BotMessage(id: row.integer(0), botID: id, isUser: row.integer(1) == 1,
                            text: row.text(2), time: row.date(3), originalStamp: row.optional(4))
             }.reversed()
-        try attachDateSources(to: &page, for: id)
+        try attachMemorySources(to: &page, for: id)
         if page.count > limit { page.removeFirst() }
         return page
     }
 
     /// At most one indexed note scan per page. Advance only as far as each
     /// question so a later correction can never become an earlier answer's source.
-    private func attachDateSources(to page: inout [BotMessage], for id: String) throws {
-        let questions: [(index: Int, key: String)] = page.indices.dropFirst().compactMap { index in
+    private func attachMemorySources(to page: inout [BotMessage], for id: String) throws {
+        let questions: [(index: Int, key: BotReply.FactKey)] = page.indices.dropFirst().compactMap { index in
             let question = page[index - 1]
             guard question.isUser, !page[index].isUser, page[index].originalStamp == nil,
-                  let key = BotReply.dateQuestion(question.text) else { return nil }
+                  let key = BotReply.memoryQuestion(question.text) else { return nil }
             return (index, key)
         }
         guard let last = questions.last else { return }

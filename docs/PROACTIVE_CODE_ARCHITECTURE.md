@@ -2,7 +2,7 @@
 
 ## 摘要
 
-Proactive 0.4.4 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
+Proactive 0.4.5 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
 
 ## 当前代码入口
 
@@ -13,7 +13,7 @@ Proactive 0.4.4 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 | [BotStore](../apple/Apps/Shared/BotStore.swift) | 恢复上次选择和草稿，切换时替换消息列表，拒绝旧输入框的迟到事件 |
 | [BotArchive](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | 持久化 Bot、消息、草稿和当前选择，首次导入旧版主对话 |
 | [BotDatabase](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | 系统 SQLite 连接、参数绑定和事务 |
-| [BotReply](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | 按需读取首条、末条或当前 Bot 的显式记录，按日期名称应用已接受的更正 |
+| [BotReply](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | 按需读取首条、末条或当前 Bot 的显式记录，按事项和记录类型应用已接受的日期或负责人更正 |
 | [手机网页](proactive/phone.js) | 独立的 Bot 状态、旧样例读取、浏览器本地保存及同源标签页变动处理 |
 
 ### 一次发送
@@ -22,22 +22,30 @@ Proactive 0.4.4 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 2. 在同一写事务内获取需要的上下文，生成规则回复，顺序写入两条消息并清空当前 Bot 草稿。写入失败则回滚，其他 Bot 不变。
 3. 视图追加新消息。默认按序号取最近 60 条。更早页以最早可见序号为游标，时间相同也能稳定翻页。读取范围不限制存储历史长度。
 
+### 项目交接后核对负责人
+
+[0.4.5 的实测](audits/proactive-owners-2026-12-30.md)覆盖同名事项的日期、负责人和工作交接。先用 Bot ID 限定消息范围，再用记录类型和规范化的事项名匹配。例如 “Who owns the release date?” 与 “When is the release date?” 读取两个独立值。
+
+- `BotReply.FactKey` 区分 `owner` 与 `date`。网页的 `memoryQuestion` 做相同区分。支持单个名字加 “owns” 或 “is responsible for”。姓名格式、事项名和英文问句都受本地规则限制。系统不从审批、审核或模糊指代推断负责人。
+- `Remember that` 确立记录。已有记录可通过 “Actually, …” 或 “Correction: …” 更正，重复明确保存也能更新。新的值占用原摘要位置，来源改为最新被采纳的那条用户消息。交接前的回答仍指向旧记录。
+- 在 Apple 端，成功更正仍用现有笔记索引。网页为成功的负责人更正追加 `ownerCorrection: true`，已有 `dateCorrection` 继续有效。旧版普通聊天不会在升级后变成更正。未增加数据库表、用户入口或外部写入。
+
 ### 同一 Bot 内更正已记下的日期
 
 [0.4.3 的实测](audits/proactive-corrections-2026-12-30.md)区分两个问题。问发布日期时返回最新有效值，问第一条消息时返回原文。两项查询都使用当前 Bot 的稳定 ID。
 
-- `BotArchive.send` 复用 `messages(bot, seq) WHERE note = 1` 索引。只有明确的记忆指令和已匹配的日期更正进入索引。更正和回复随当前事务追加，无需新表或迁移。网页在用户消息上添加可选的 `dateCorrection: true`，旧版普通对话不会被当成新指令。
+- `BotArchive.send` 复用 `messages(bot, seq) WHERE note = 1` 索引。只有明确的记忆指令和已匹配的更正进入索引。更正和回复随当前事务追加，无需新表或迁移。网页在用户消息上添加可选的 `dateCorrection: true`，旧版普通对话不会被当成新指令。
 - `BotReply` 和网页按追加顺序读取记录。首次出现的日期名称决定它在摘要中的位置，后续同名值只替换该位置的内容。名称忽略大小写、重复空格和前置 the。其他笔记仍按原顺序列出。无需先加载旧消息页。
 - 明确记下日期后，用户可以用 “Actually, …” 或 “Correction: …” 指定同名日期。只处理英文月份全称和日，可带四位年份。缺少原记录会提示先明确保存。规则不推断代词、相对日期或跨项目同义词，也不会自动理解任意事实。
 
-### 不离开当前消息核对日期
+### 不离开当前消息核对来源
 
 [0.4.4 的实测](audits/proactive-sources-2026-12-30.md)覆盖旧来源跨页、同值再次更正和 Bot 改名后重开。检索单位是一次提问和紧接着的回答。只显示能够用当时的记录重新得到相同回答的来源。
 
-1. `BotArchive.messages` 多读前一条消息，以便识别恰好在页首的回答。有直接日期问题的页最多额外查询一次同一 Bot 的早期笔记，按序号依次处理到每次提问之前。返回页的条数不变。没有新增数据库字段或复制聊天记录。
+1. `BotArchive.messages` 多读前一条消息，以便识别恰好在页首的回答。有日期或负责人问题的页最多额外查询一次同一 Bot 的早期笔记，按序号依次处理到每次提问之前。返回页的条数不变。没有新增数据库字段或复制聊天记录。
 2. `BotReply.Memory` 将笔记在摘要中的位置与最后一次写入的位置分开保存。重算的答案与已存文本一致时，`BotMessage.Source` 提供那条用户消息的序号、原文和时间。使用当时的记录，避免事后更正改写旧回答的引用。
-3. 网页 `dateSources` 按当前 Bot 的消息顺序重建引用。页面展示引用时不写入浏览器存储。Apple 端的 `BotStore` 只记录当前展开的回答 ID。两端切换 Bot 或发送新消息时都会收起引用。
-4. 普通聊天、未保存日期和多条记录的摘要不显示单条来源。现阶段只支持同一 Bot 明确保存或确认更正过的英文日期，不访问其他 Bot 或外部邮件。
+3. 网页 `memorySources` 按当前 Bot 的消息顺序重建引用。页面展示引用时不写入浏览器存储。Apple 端的 `BotStore` 只记录当前展开的回答 ID。两端切换 Bot 或发送新消息时都会收起引用。
+4. 普通聊天、没有匹配项的问答和多条记录的摘要不显示单条来源。现阶段只支持同一 Bot 明确保存或确认更正过的英文日期及负责人，不访问其他 Bot 或外部邮件。
 
 ### 恢复阅读位置
 

@@ -54,6 +54,17 @@ func runInterfaceCheck(_ space: BotStore) {
             guard space.messages.last?.text == "• the release date is October 21.\n• Maya owns the launch notes."
             else { throw BotError.storage }
             print("PASS: updated date in the same conversation")
+            say("Who owns the launch notes?")
+            guard let originalOwner = space.messages.last, originalOwner.text == "Maya owns the launch notes.",
+                  originalOwner.source?.text == "Remember that Maya owns the launch notes." else { throw BotError.storage }
+            say("Actually, Jordan Lee owns the launch notes.")
+            say("Who’s responsible for the launch notes?")
+            guard let newOwner = space.messages.last, newOwner.text == "Jordan Lee owns the launch notes.",
+                  newOwner.source?.text == "Actually, Jordan Lee owns the launch notes." else { throw BotError.storage }
+            space.toggleSource(for: newOwner)
+            try await capture("owner")
+            space.toggleSource(for: newOwner)
+            print("PASS: project owner handoff with original and current sources")
             space.updateDraft("Can we move the date?", for: launch)
             try await capture("bots")
             let before = space.messages

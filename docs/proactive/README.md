@@ -6,6 +6,8 @@
 
 在[手机网页](phone.html)先发 “Remember that the release date is October 14.”，再发 “Actually, the release date is October 21.”。问 “What’s the release date?” 会得到 10 月 21 日。点回答下的 **Show source** 查看更正原文和时间。换到一个新 Bot，重复同一个问题，检查它没有带入日期。本地规则只访问当前 Bot 的历史。浏览器与原生客户端各自保存数据，不互相同步。Mac 版可以从 Window 菜单打开 iPhone Preview。参见 [Apple 客户端](../../apple/README.md)、[四款产品截图与设计取舍](../PROACTIVE_PRODUCT_REFERENCES.md)和[回答来源验证](../audits/proactive-sources-2026-12-30.md)。
 
+项目交接也可以在同一个 Bot 里核对。先发送 “Remember that Maya owns the launch notes.”，再发 “Actually, Jordan Lee owns the launch notes.”。问 “Who owns the launch notes?” 将得到 Jordan Lee。点 **Show source** 可以看到交接原话。详见[负责人验证](../audits/proactive-owners-2026-12-30.md)。
+
 ## 历史个人版网页原型
 
 以下记录保留早期体验与当时的架构设想。个人版的机票追踪和 Milo 对话仅用于回看 [历史双端网页](index.html)。当前办公版的产品边界和启动方式以 Apple 客户端与独立 Router 文档为准。

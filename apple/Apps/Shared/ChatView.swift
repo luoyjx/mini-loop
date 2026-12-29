@@ -247,7 +247,7 @@ private struct ConversationLine: View {
                 .contentShape(Rectangle())
             }
             .interactive(.link)
-            .help("Check the original message for this date")
+            .help("Check the original message behind this answer")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
                 VStack(alignment: .leading, spacing: 4) {

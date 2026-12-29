@@ -64,10 +64,26 @@ function selectBot(state, id) {
 const note = text => text.match(/^(?:remember that |记住[：:])(.+)$/is)?.[1].trim();
 
 const months = 'january february march april may june july august september october november december'.split(' ');
-const dateKey = subject => subject.toLowerCase().replace(/ +/g, ' ').replace(/^the /, '');
+const subjectKey = subject => subject.toLowerCase().replace(/ +/g, ' ').replace(/^the /, '');
 
-// Only a single, named US date is replaceable. Numeric dates and ordinary
-// free-form notes stay out of this rule.
+// Keep independent keys when the same item has both a date and an owner.
+function ownerSubject(subject) {
+  const key = subjectKey(subject);
+  if (/^(it|this|that|them|the)$/.test(key) || /(^| )(?:and|or|owns|but)( |$)/.test(key)) return null;
+  return key;
+}
+
+function namedOwner(detail) {
+  const match = detail?.match(/^(\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*){0,2}) (?:(?:now )?owns|is (?:now )?responsible for) ([A-Za-z0-9][A-Za-z0-9 -]*?)\.?$/u);
+  if (!match) return null;
+  const [, person, subject] = match;
+  const item = ownerSubject(subject);
+  if (!item || /(^| )(?:i|we|he|she|they|who|nobody|no|someone|anyone|and|or|the)( |$)/i.test(person)) return null;
+  return {key:'owner:' + item, detail:person + ' owns ' + subject + '.',
+    confirmation:'Got it. ' + person + ' now owns ' + subject + '.'};
+}
+
+// Only a single, named US date is replaceable.
 function namedDate(detail) {
   const match = detail?.match(/^([a-z0-9][a-z0-9 -]* date) is (?:now )?(([a-z]+) ([0-9]{1,2})(?:, ([0-9]{4}))?)\.?$/i);
   if (!match) return null;
@@ -75,41 +91,52 @@ function namedDate(detail) {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   if (!(year > 0 && day > 0 && day <= days[months.indexOf(month.toLowerCase())])) return null;
-  return {key:dateKey(subject), subject, value, detail:subject + ' is ' + value + '.'};
+  if (/ owns /i.test(subject)) return null;
+  return {key:'date:' + subjectKey(subject), detail:subject + ' is ' + value + '.',
+    confirmation:'Updated. I’ll use ' + value + ' for ' + subject + '.'};
 }
 
-const correction = text => namedDate(text.trim().match(/^(?:actually, |correction: )(.+)$/i)?.[1]);
-
+const factFor = detail => detail ? namedOwner(detail) || namedDate(detail) : null;
+const correction = text => factFor(text.trim().match(/^(?:actually, |correction: )(.+)$/i)?.[1]);
 const normalized = text => text.toLowerCase().replaceAll('’', "'").replace(/^[.,!?。，！？ ]+|[.,!?。，！？ ]+$/g, '');
-const dateQuestion = words => words.match(/^(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)$/)?.[1];
+
+function memoryQuestion(words) {
+  const date = words.match(/^(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)$/)?.[1];
+  if (date) return 'date:' + subjectKey(date);
+  const owner = words.match(/^(?:who owns|who(?: is|'s) (?:responsible for|the owner of)) ([a-z0-9][a-z0-9 -]*)$/)?.[1];
+  const item = owner && ownerSubject(owner);
+  return item ? 'owner:' + item : null;
+}
 
 function memory(previous = []) {
-  const notes = [], dates = new Map();
+  const notes = [], facts = new Map();
   function add(message) {
     const explicit = note(message.text.trim());
-    const fact = message.dateCorrection === true ? correction(message.text) : namedDate(explicit);
-    const existing = fact && dates.get(fact.key);
+    // Only accepted corrections have a marker. Never upgrade old casual chat.
+    const change = message.dateCorrection === true || message.ownerCorrection === true;
+    const fact = change ? correction(message.text) : factFor(explicit);
+    const existing = fact && facts.get(fact.key);
     if (existing) {
       notes[existing.slot] = fact.detail;
       existing.source = message;
     } else if (explicit) {
-      if (fact) dates.set(fact.key, {slot:notes.length, source:message});
+      if (fact) facts.set(fact.key, {slot:notes.length, source:message});
       notes.push(explicit);
     }
   }
-  function answer(subject) {
-    const date = dates.get(dateKey(subject));
-    if (!date) return null;
-    const note = notes[date.slot];
-    return {text:note[0].toUpperCase() + note.slice(1), source:date.source};
+  function answer(key) {
+    const fact = facts.get(key);
+    if (!fact) return null;
+    const note = notes[fact.slot];
+    return {text:note[0].toUpperCase() + note.slice(1), source:fact.source};
   }
   previous.forEach(add);
   return {notes, add, answer};
 }
 
 // Replay only this bot's user messages in order. An older answer cites the
-// exact note it used at that point, even after another change to the same date.
-function dateSources(messages, start = 0) {
+// exact note it used at that point, even after another change to the same fact.
+function memorySources(messages, start = 0) {
   const sources = new Map();
   const history = memory();
   for (let i = 0; i < messages.length; i++) {
@@ -117,8 +144,8 @@ function dateSources(messages, start = 0) {
     if (message.role === 'user') {
       history.add(message);
     } else if (i >= start && !message.stamp && previous?.role === 'user') {
-      const subject = dateQuestion(normalized(previous.text));
-      const answer = subject && history.answer(subject);
+      const key = memoryQuestion(normalized(previous.text));
+      const answer = key && history.answer(key);
       if (answer?.text === message.text) sources.set(i, answer.source);
     }
   }
@@ -158,16 +185,18 @@ function reply(message, name, previous) {
     case '': return 'What’s on your mind?';
     default: {
       const change = correction(text);
-      const query = dateQuestion(words);
-      if (change || query) {
-        const found = memory(previous).answer(change ? change.subject : query);
+      const key = change?.key ?? memoryQuestion(words);
+      if (key) {
+        const found = memory(previous).answer(key);
+        const owner = key.startsWith('owner:');
         if (!found) {
-          return 'I don’t have that date saved here.' + (change ? ' To save it, say “Remember that ' + change.detail + '”' : '');
+          const missing = owner ? 'I don’t have an owner saved for that yet.' : 'I don’t have that date saved here.';
+          return missing + (change ? ' To save it, say “Remember that ' + change.detail + '”' : '');
         }
         if (!change) return found.text;
-        // Do not reinterpret pre-upgrade chat or rejected updates on reload.
-        message.dateCorrection = true;
-        return 'Updated. I’ll use ' + change.value + ' for ' + change.subject + '.';
+        if (owner) message.ownerCorrection = true;
+        else message.dateCorrection = true;
+        return change.confirmation;
       }
       const detail = note(text);
       if (detail) return text.startsWith('记住') ? '我会在这段对话里记住「' + detail + '」。' : 'I’ll remember “' + detail + '” in this chat.';
@@ -234,7 +263,7 @@ function readingPositions(stream, latest) {
   return {remember, resume, jump};
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, dateSources, readingPositions};
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
@@ -351,8 +380,8 @@ function startPhone() {
     log.querySelector('.empty')?.remove();
     const fragment = document.createDocumentFragment();
     // An ordinary append has no citations to resolve.
-    const sources = start === 0 || dateQuestion(normalized(bot.messages[start].text))
-      ? dateSources(bot.messages, start) : null;
+    const sources = start === 0 || memoryQuestion(normalized(bot.messages[start].text))
+      ? memorySources(bot.messages, start) : null;
     for (let i = start; i < bot.messages.length; i++) {
       const message = bot.messages[i];
       const previous = bot.messages[i - 1];

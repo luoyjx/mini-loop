@@ -4,7 +4,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {load, nameError, createBot, renameBot, selectBot, selected, send, dateSources, readingPositions} = require('./phone.js');
+const {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions} = require('./phone.js');
 
 const fixture = {};
 vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
@@ -168,7 +168,7 @@ test('each date answer cites its own source even when dates and timestamps match
   assert.ok(selectBot(state, 'proactive'));
   say(state, question);
   say(state, note);
-  assert.equal(dateSources(selected(state).messages).size, 0);
+  assert.equal(memorySources(selected(state).messages).size, 0);
 
   assert.ok(selectBot(state, id));
   const correction = selected(state).messages.length;
@@ -179,7 +179,7 @@ test('each date answer cites its own source even when dates and timestamps match
   assert.ok(renameBot(state, id, 'Release'));
   state = reopen(state);
   const messages = selected(state).messages;
-  const sources = dateSources(messages);
+  const sources = memorySources(messages);
   assert.equal(sources.size, 2);
   assert.equal(sources.get(firstAnswer), messages[0]);
   assert.equal(sources.get(messages.length - 1), messages[correction]);
@@ -209,6 +209,65 @@ test('only matching named dates change, without treating old conversation as new
   assert.match(say(state, 'Correction: the Release date is now February 29, 2028.'), /Updated/);
   assert.equal(say(state, "What's release date?"), 'The Release date is February 29, 2028.');
   assert.equal(say(state, 'When is the beta release date?'), 'The beta release date is March 19.');
+});
+
+test('owner answers keep their original sources after reassignment, rename and reload', () => {
+  let state = fresh();
+  const question = 'Who owns the launch notes?';
+  const original = 'Remember that Maya owns the launch notes.';
+  const correction = 'Actually, Jordan Lee owns the launch notes.';
+  assert.ok(createBot(state, 'Launch'));
+  const id = state.selectedID;
+  say(state, original);
+  assert.equal(say(state, question), 'Maya owns the launch notes.');
+  say(state, 'Remember that drafts stay internal.');
+  say(state, correction);
+  say(state, 'Actually, Maya and Sam own the launch notes.');
+  assert.ok(selectBot(state, 'proactive'));
+  say(state, 'Remember that Alex owns the launch notes.');
+  assert.ok(selectBot(state, id));
+  assert.equal(say(state, 'Who’s responsible for the launch notes?'), 'Jordan Lee owns the launch notes.');
+  say(state, 'Remember that Sam owns the launch notes.');
+  assert.ok(renameBot(state, id, 'Release'));
+  state = reopen(state);
+  const messages = selected(state).messages;
+  const cited = Array.from(memorySources(messages), ([i, source]) => [messages[i].text, source.text]);
+  assert.deepEqual(cited, [['Maya owns the launch notes.', original], ['Jordan Lee owns the launch notes.', correction]]);
+  assert.equal(say(state, 'What do you remember?'), '• Sam owns the launch notes.\n• drafts stay internal.');
+  assert.ok(selectBot(state, 'proactive'));
+  assert.equal(say(state, question), 'Alex owns the launch notes.');
+});
+
+test('neither an approver nor an old unmarked correction replaces a saved owner', () => {
+  const state = fresh();
+  say(state, 'Remember that Renée owns the kickoff guide.');
+  say(state, 'Remember that Maya approves the kickoff guide.');
+  selected(state).messages.push({role:'user', text:'Actually, Chris owns the kickoff guide.', at:1200});
+  say(state, 'Actually, Chris is reviewing the kickoff guide.');
+  say(state, 'Actually, Alex owns the kickoff guide and Jordan owns the timeline.');
+  say(state, 'Actually, Nobody owns the kickoff guide.');
+  assert.equal(say(state, 'Who is the owner of the kickoff guide?'), 'Renée owns the kickoff guide.');
+  const handoff = 'Correction: Sam Rivera is now responsible for the kickoff guide.';
+  say(state, handoff);
+  assert.equal(say(state, 'Who owns Kickoff Guide?'), 'Sam Rivera owns the kickoff guide.');
+  const messages = selected(state).messages;
+  assert.equal(memorySources(messages).get(messages.length - 1).text, handoff);
+  assert.equal(say(state, 'What do you remember?'), '• Sam Rivera owns the kickoff guide.\n• Maya approves the kickoff guide.');
+});
+
+test('owner corrections require one person and an existing owner even for a named date', () => {
+  const state = fresh();
+  say(state, 'Remember that the release date is October 14.');
+  say(state, 'Maya owns the release date.');
+  say(state, 'Actually, Jordan Lee owns the release date.');
+  say(state, 'Who owns the release date?');
+  assert.equal(say(state, 'What do you remember?'), '• the release date is October 14.');
+  say(state, 'Remember that Alex owns the release date.');
+  say(state, 'Actually, the release date is October 21.');
+  say(state, 'Sam owns the release date.');
+  say(state, 'Actually, Maya owns the release date?');
+  assert.equal(say(state, 'Who owns the release date?'), 'Alex owns the release date.');
+  assert.equal(say(state, 'What’s the release date?'), 'The release date is October 21.');
 });
 
 test('reading resumes on the same bubble after switching bots, reflow and an appended turn', () => {
