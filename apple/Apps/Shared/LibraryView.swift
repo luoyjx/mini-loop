@@ -46,7 +46,7 @@ struct LibraryView: View {
                             let event = row.event
                             LibraryRow(icon: task.symbol, tone: task.tone, title: event.text,
                                        detail: task.title + " · " + event.at.stamp + (event.quiet ? " · 静默" : "")) {
-                                space.panel = .task(task.id)
+                                space.panel = .history(task.id, event.id)
                             }
                         }
                     }
@@ -87,9 +87,9 @@ struct LibraryRow: View {
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                DisclosureMark(tint: tone)
             }.multilineTextAlignment(.leading).padding(14).contentShape(Rectangle()).tile()
-        }.buttonStyle(.plain)
+        }.interactive(.row, tint: tone)
     }
 }
 
@@ -99,9 +99,17 @@ struct SearchView: View {
     @FocusState private var typing: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            TextField("搜索任务、对话、成果和记忆", text: $query)
-                .textFieldStyle(.plain).padding(13).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
-                .focused($typing).onAppear { typing = true }
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索任务、对话、成果和记忆", text: $query)
+                    .textFieldStyle(.plain).focused($typing).onAppear { typing = true }
+                if !query.isEmpty {
+                    IconButton("xmark.circle.fill", "清空搜索") { query = ""; typing = true }
+                }
+            }
+            .padding(.horizontal, 13).frame(minHeight: 46)
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+            .fieldOutline($typing)
             let state = space.state
             let tasks = state.tasks.filter { query.isEmpty || match($0.title + $0.goal) }
             let files = state.artifacts.filter { match($0.title + $0.body) }

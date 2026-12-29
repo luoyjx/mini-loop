@@ -26,6 +26,46 @@ func runInterfaceCheck(_ space: Workspace) {
                 print("Captured \(name)")
             }
             try await capture("mac")
+            let initialCount = space.state.messages.count
+            space.draft = "东京机票进展怎么样"
+            space.send(space.draft)
+            precondition(space.draft.isEmpty && space.state.messages.count == initialCount + 2)
+            precondition(space.state.messages.last?.user == false)
+            try await capture("reply")
+            space.update(.reset)
+            space.go(.chat)
+            precondition(InputForm.budget("¥1,700") == 1700 && InputForm.budget(" ￥1，700 元 ") == 1700)
+            for invalid in ["99", "100000", "12,34", "¥", "1,700.50", "-1700"] {
+                precondition(InputForm.budget(invalid) == nil)
+            }
+            space.go(.chat, thread: "brief")
+            precondition(space.current?.id == "brief")
+            space.go(.chat)
+            precondition(space.current?.id == "fare")
+            space.setPaused("fare", true)
+            precondition(space.trackingCount == 2 && space.current?.paused == true)
+            try await capture("paused")
+            space.setPaused("fare", false)
+            space.setMuted("fare", true)
+            precondition(space.current?.muted == true && space.trackingCount == 3)
+            space.setMuted("fare", false)
+            let target = space.current?.log.last?.id
+            space.panel = .history("fare", target)
+            precondition(space.toast == nil)
+            try await capture("history", sheet: true)
+            space.panel = nil
+            space.update(.reset)
+            space.go(.chat)
+            space.showInspector = false
+            try await capture("collapsed")
+            space.showInspector = true
+            main.appearance = NSAppearance(named: .darkAqua)
+            try await capture("dark")
+            main.appearance = nil
+            main.setContentSize(NSSize(width: 860, height: 620))
+            try await capture("narrow")
+            main.setContentSize(NSSize(width: 1200, height: 800))
+            print("PASS: navigation, history, budget, pause and mute feedback")
             if CommandLine.arguments.contains("--phone-preview") {
                 space.panel = .phone
                 try await Task.sleep(for: .milliseconds(900))
@@ -64,7 +104,8 @@ func runInterfaceCheck(_ space: Workspace) {
             space.panel = .budget
             try await capture("budget", sheet: true)
             space.panel = nil
-            space.update(.changeLimit(1700))
+            space.changeBudget(1700)
+            precondition(space.toast?.kind == .success && space.current?.limit == 1700)
             let before = space.state.messages.count
             space.run("fare", advance: true)
             precondition(space.state.messages.count == before)
@@ -76,9 +117,8 @@ func runInterfaceCheck(_ space: Workspace) {
             space.update(.answer("视觉方向"))
             space.panel = .review
             try await capture("review", sheet: true)
-            space.update(.review(true))
-            precondition(space.state.outbox.count == 1)
-            space.go(.files)
+            space.reviewDraft(approve: true)
+            precondition(space.state.outbox.count == 1 && space.page == .files && space.toast?.kind == .success)
             try await capture("files")
             space.go(.chat)
             space.send("每天 9 点帮我跟进客户验收")
@@ -110,6 +150,8 @@ func runInterfaceCheck(_ space: Workspace) {
             let recovery = Workspace(folder: folder)
             precondition(recovery.storageWarning != nil)
             recovery.update(.reset)
+            recovery.setPaused("fare", true)
+            precondition(recovery.toast?.kind == .warning)
             let original = try Data(contentsOf: file)
             precondition(original == damaged)
             print("PASS: workspace persistence, recovery and interface flow")

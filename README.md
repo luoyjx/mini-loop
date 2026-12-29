@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-29**, baseline `d7af6d1`. The
+Architecture review **2026-12-29**, baseline `e44c301`. The
+[Mac interaction update](docs/audits/proactive-mac-interactions-2026-12-29.md)
+keeps pointer, keyboard and selection feedback in SwiftUI. The prototype
+still uses the same local domain actions and snapshot format. The system
+map, runtime entry points and defaults are unchanged.
+
+Previous review **2026-12-29**, baseline `d7af6d1`. The
 [Proactive prototype](apple/README.md) adds a buildable macOS 14+ app and
 an iOS 17+ target that shares its SwiftUI source. The native iOS build
 remains unverified. The Mac previews the phone page locally in WebKit and

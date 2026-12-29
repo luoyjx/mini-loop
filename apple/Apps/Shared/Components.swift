@@ -95,7 +95,7 @@ struct IconButton: View {
                 .frame(width: 44, height: 44)
                 #endif
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+        }.interactive(.icon).help(title).accessibilityLabel(title)
     }
 }
 
@@ -125,9 +125,9 @@ struct Chip: View {
             #endif
             .foregroundStyle(prominent ? Color.paper : Color.primary)
             .background(prominent ? Color.primary : Color.paper, in: Capsule())
-            .overlay(Capsule().stroke(Color.rule, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Color.rule, lineWidth: 1))
             .contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.interactive(prominent ? .primary : .pill)
     }
 }
 
@@ -142,64 +142,12 @@ extension View {
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(color.opacity(0.09), in: Capsule())
     }
-    func notice(_ text: String?) -> some View {
+    func notice(_ notice: Notice?) -> some View {
         overlay(alignment: .top) {
-            if let text {
-                Text(text).font(.callout.weight(.medium)).multilineTextAlignment(.center)
-                    .padding(.horizontal, 18).padding(.vertical, 11)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .shadow(color: .black.opacity(0.09), radius: 9, y: 3)
-                    .padding(.horizontal).padding(.top, 9)
-                    .allowsHitTesting(false)
-            }
+            NoticeView(notice: notice)
+                .padding(.horizontal).padding(.top, 9)
+                .allowsHitTesting(false)
         }
-    }
-}
-
-struct PriceHistory: View {
-    let task: FollowUp
-    var body: some View {
-        let prices = task.prices.map { Double($0.price) }
-        let low = min(prices.min() ?? 0, Double(task.limit))
-        let high = max(prices.max() ?? 1, Double(task.limit))
-        let color = (prices.last ?? 0) < Double(task.limit) ? Color.jade : task.tone
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(yuan(Int(prices.last ?? 0))).font(.title.weight(.semibold)).monospacedDigit()
-                Spacer()
-                Text("含税往返 / 人").font(.caption).foregroundStyle(.secondary)
-            }
-            Canvas { ctx, size in
-                guard let first = prices.first else { return }
-                let y: (Double) -> CGFloat = { 7 + (size.height - 14) * (high - $0) / max(high - low, 1) }
-                let width = size.width - 12
-                var line = Path()
-                var point = CGPoint(x: 5, y: y(first))
-                line.move(to: point)
-                for (i, price) in prices.enumerated() {
-                    point = CGPoint(x: 5 + width * CGFloat(i) / CGFloat(max(prices.count - 1, 1)), y: y(price))
-                    line.addLine(to: point)
-                }
-                var fill = line
-                fill.addLine(to: CGPoint(x: point.x, y: size.height))
-                fill.addLine(to: CGPoint(x: 5, y: size.height))
-                fill.closeSubpath()
-                ctx.fill(fill, with: .linearGradient(Gradient(colors: [color.opacity(0.24),color.opacity(0.01)]),
-                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-                var threshold = Path()
-                threshold.move(to: CGPoint(x: 0, y: y(Double(task.limit))))
-                threshold.addLine(to: CGPoint(x: size.width, y: y(Double(task.limit))))
-                ctx.stroke(threshold, with: .color(.secondary.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                ctx.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(color))
-            }.frame(height: 78)
-            HStack {
-                Text("提醒价 \(yuan(task.limit))")
-                Spacer()
-                Text("已查 \(prices.count) 次")
-            }.font(.caption).foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

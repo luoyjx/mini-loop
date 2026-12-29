@@ -8,6 +8,7 @@ extension Panel {
         case .directory: "Proactive"
         case .search: "搜索"
         case .task: "跟进详情"
+        case .history: "跟进记录"
         case .document(let file): file.title
         case .budget: "调整提醒价"
         case .create: "新建跟进"
@@ -48,14 +49,22 @@ struct PanelView: View {
                 PhoneView()
                 #endif
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        contents
-                    }.lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading).padding(21)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            contents
+                        }.lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading).padding(21)
+                    }
+                    .onAppear {
+                        if case .history(_, let entry?) = panel { proxy.scrollTo(entry, anchor: .center) }
+                    }
                 }.id(panel.id)
             }
         }
-        .background(Color.paper).notice(space.toast)
+        .background(Color.paper)
+        .overlay(alignment: .top) {
+            NoticeView(notice: space.toast).padding(.horizontal).padding(.top, 62).allowsHitTesting(false)
+        }
         #if os(macOS)
         .frame(width: phone ? 748 : 490, height: phone ? min(933, max(510, available)) : 565)
         #endif
@@ -67,6 +76,16 @@ struct PanelView: View {
         case .search: SearchView()
         case .task(let id):
             if let task = space.state.task(id) { TaskDetails(task: task) }
+        case .history(let id, let entry):
+            if let item = space.state.task(id) {
+                HStack {
+                    TaskSymbol(task: item)
+                    Text(item.title).font(.headline)
+                    Spacer()
+                    Chip("管理跟进") { space.panel = .task(id) }
+                }
+                ActivityRows(task: item, highlighted: entry)
+            }
         case .document(let file): DocumentView(file: file)
         case .budget, .memory, .create, .clue, .edit:
             InputForm(panel: panel, state: space.state)
@@ -79,12 +98,10 @@ struct PanelView: View {
                     .foregroundStyle(.secondary)
                 HStack {
                     Chip("存入发件箱", "tray", prominent: true) {
-                        space.update(.review(true))
-                        space.go(.files)
+                        space.reviewDraft(approve: true)
                     }
                     Chip("放弃这份草稿") {
-                        space.update(.review(false))
-                        space.go(.chat, thread: "meeting")
+                        space.reviewDraft(approve: false)
                     }
                 }
             } else { Text("草稿已撤下或暂停。") }
@@ -102,7 +119,7 @@ struct PanelView: View {
                     space.run(task.id, advance: true)
                 }
             }
-            Button("演示设置与重置") { space.panel = .settings }.buttonStyle(.plain).foregroundStyle(Color.milo)
+            Button("演示设置与重置") { space.panel = .settings }.interactive(.link).foregroundStyle(Color.milo)
         }
     }
 }
@@ -142,9 +159,9 @@ private struct TaskDetails: View {
                     Chip("推进到下次", "forward.end") { space.run(task.id, advance: true) }
                 }
             }
-            Toggle("暂停跟进", isOn: Binding(get: { task.paused }, set: { space.update(.setPaused(task.id, $0)) }))
+            Toggle("暂停跟进", isOn: Binding(get: { task.paused }, set: { space.setPaused(task.id, $0) }))
                 .toggleStyle(.switch)
-            Toggle("静音，继续记入活动记录", isOn: Binding(get: { task.muted }, set: { space.update(.setMuted(task.id, $0)) }))
+            Toggle("静音，继续记入活动记录", isOn: Binding(get: { task.muted }, set: { space.setMuted(task.id, $0) }))
                 .toggleStyle(.switch)
         }
         ForEach(space.state.artifacts.filter { $0.taskID == task.id }) { file in
@@ -196,8 +213,8 @@ private struct DocumentView: View {
         .fileExporter(isPresented: $export, document: TextFile(file.body), contentType: .plainText,
                       defaultFilename: file.title) { result in
             switch result {
-            case .success: space.notify("已导出文本")
-            case .failure(let error): space.notify(error.localizedDescription)
+            case .success: space.notify("已导出文本", kind: .success)
+            case .failure(let error): space.notify(error.localizedDescription, kind: .warning)
             }
         }
     }
@@ -214,7 +231,7 @@ private struct SettingsView: View {
                 Text("本机演示 · " + space.state.currentTime().stamp).foregroundStyle(.secondary)
             }
         }
-        Toggle("所有跟进静音", isOn: Binding(get: { space.state.muted }, set: { space.update(.muteAll($0)) }))
+        Toggle("所有跟进静音", isOn: Binding(get: { space.state.muted }, set: { space.update(.muteAll($0)); space.saved($0 ? "所有跟进已静音" : "已关闭全局静音") }))
             .toggleStyle(.switch)
         Text("静音时继续记录进度和更新成果，主对话不再主动提醒。").foregroundStyle(.secondary)
         Divider()
@@ -222,14 +239,16 @@ private struct SettingsView: View {
         ForEach(["每天 9 点帮我跟进客户验收", "记住旅行时每天一个景点", "东京机票低于 1700 元再提醒我"], id: \.self) { example in
             Button {
                 space.go(.chat)
-                space.draft = example
+                if space.draft.isEmpty { space.draft = example }
+                else { space.notify("已保留未发送的草稿") }
+                space.focusComposer = true
             } label: {
                 HStack {
                     Text(example)
                     Spacer()
                     Image(systemName: "arrow.up.left")
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(Color.milo)
+                }.padding(8).contentShape(Rectangle())
+            }.interactive(.link).foregroundStyle(Color.milo).padding(-6)
         }
         Divider()
         Text("本机使用规则和示例数据，不访问真实航班、日历、邮箱或模型。运行期间定时检查，重新打开时补查。没有系统推送、跨设备同步、购买或对外发送。")
