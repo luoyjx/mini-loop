@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "mini-loop Runtime Architecture",
-    "subtitle": "Python, Go and Rust runtimes, independent services and the Proactive work inbox",
+    "subtitle": "Python, Go and Rust runtimes, independent services and the Proactive Router Agent",
     "output": "mini-loop-system.architecture.html",
     "animation": "none",
     "visual_preset": "blueprint",
@@ -1632,8 +1632,8 @@
     {
       "id": "AppleDomain",
       "type": "backend",
-      "label": "Offline workspace",
-      "sublabel": "Sample threads and decisions",
+      "label": "Offline simulation",
+      "sublabel": "Sample chat, reminders and jobs",
       "pos": [
         550,
         7440
@@ -1646,7 +1646,7 @@
     {
       "id": "AppleUI",
       "type": "frontend",
-      "label": "Proactive · SwiftUI inbox",
+      "label": "Proactive · SwiftUI chat",
       "sublabel": "macOS 14+ · iOS 17+ unverified",
       "pos": [
         1030,
@@ -1686,10 +1686,10 @@
       ]
     },
     {
-      "id": "RouterAPI",
-      "type": "external",
-      "label": "Independent Router API",
-      "sublabel": "Inbox polling · scoped commands",
+      "id": "ReferenceRouter",
+      "type": "backend",
+      "label": "Router Agent · Node.js sample",
+      "sublabel": "Replies, reminders and triage",
       "pos": [
         1030,
         7650
@@ -1700,10 +1700,10 @@
       ]
     },
     {
-      "id": "ReferenceRouter",
+      "id": "SpecialistHarness",
       "type": "backend",
-      "label": "Optional Node.js Router",
-      "sublabel": "127.0.0.1:48761 · in memory",
+      "label": "Specialist harness",
+      "sublabel": "Read-only sample · child process",
       "pos": [
         1510,
         7650
@@ -1719,7 +1719,7 @@
       "label": "MCP sample server",
       "sublabel": "Simulated office connectors",
       "pos": [
-        1990,
+        550,
         7650
       ],
       "size": [
@@ -1885,15 +1885,15 @@
     },
     {
       "kind": "region",
-      "label": "Proactive work inbox and Router · independent of the mini-loop runtimes",
+      "label": "Proactive chat and Router Agent · independent of the mini-loop runtimes",
       "wraps": [
         "AppleJSON",
         "AppleDomain",
         "AppleUI",
         "ApplePreview",
         "PhoneWeb",
-        "RouterAPI",
         "ReferenceRouter",
+        "SpecialistHarness",
         "ConnectorFixture"
       ],
       "pad": 45
@@ -3509,18 +3509,18 @@
     {
       "id": "proactive-connect",
       "from": "AppleUI",
-      "to": "RouterAPI",
-      "label": "Opt in",
+      "to": "ReferenceRouter",
+      "label": "Opt-in HTTP",
       "labelAt": [
         1185,
         7586
       ]
     },
     {
-      "id": "proactive-reference",
-      "from": "RouterAPI",
-      "to": "ReferenceRouter",
-      "label": "Local example"
+      "id": "proactive-delegate",
+      "from": "ReferenceRouter",
+      "to": "SpecialistHarness",
+      "label": "Job and result"
     },
     {
       "id": "proactive-tools",
@@ -3532,13 +3532,13 @@
   "cards": [
     {
       "dot": "orange",
-      "title": "Proactive work inbox and independent Router",
+      "title": "Proactive chat and independent Router Agent",
       "items": [
-        "SwiftUI presents work threads, sources, proposed actions and receipts on macOS 14+ and in the unverified iOS 17+ target. The default sample saves on that device, separately from the earlier prototype.",
-        "When connected, the client polls GET /v1/inbox and sends scoped decisions to POST /v1/commands over HTTPS or local HTTP on 127.0.0.1. The client keeps the connected inbox in memory. The Router owns workflows and connector access.",
-        "The optional Node.js reference Router binds to loopback and keeps state for its process lifetime. A bundled MCP server simulates office tools over stdio. No real account or outbound delivery is involved in this example.",
-        "The Mac can load the bundled phone page in a 402-point-wide WKWebView. QR preview optionally serves those static files over the LAN. The web view and Safari store progress in their own localStorage. Neither can read the native inbox.",
-        "The Proactive clients and reference Router operate independently of all mini-loop runtimes."
+        "SwiftUI shows one conversation on macOS 14+ and in the unverified iOS 17+ target. The offline simulation saves progress on the device in office-v1.json.",
+        "The Router Agent replies to short requests, schedules reminders and offers help when important events arrive. The sample uses a bundled MCP server over stdio to simulate office tools.",
+        "The agent delegates longer work to a read-only specialist child process. It can answer other messages, track or cancel jobs and return results to the same conversation.",
+        "When connected, the active client polls GET /v1/inbox and sends commands to POST /v1/commands. The Node.js sample listens on 127.0.0.1:48761 and keeps state in memory. It uses no live provider or mini-loop runtime.",
+        "The Mac opens the bundled phone page in a WKWebView and can share its static files over the LAN by QR code. Each browser stores demo progress in its own localStorage, separate from native chat."
       ]
     },
     {

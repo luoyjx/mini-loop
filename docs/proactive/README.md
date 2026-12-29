@@ -2,9 +2,9 @@
 
 ## 摘要
 
-面向美国办公团队的当前版本以工作消息为入口。用户可以核对来源、查看提醒原因、调整工作流和连接器、编辑并审批一次具体动作。原生消息端使用独立 Router 的接口，默认离线体验样例。参见 [Apple 客户端](../../apple/README.md)、[独立 Router 与 MCP 示例](../../proactive-router/README.md)和[本轮交互验证](../audits/proactive-office-2026-12-29.md)。
+美国办公版以持续对话为首页。Router Agent 在重要事件发生时解释原因，主动询问是否需要帮助，也能即时回答问题和安排提醒。用户确认后，专业 Agent 异步处理简报，结果回到原对话。收件箱负责证据、草稿和审批。参见 [Apple 客户端](../../apple/README.md)、[独立 Router Agent 与 MCP 示例](../../proactive-router/README.md)和[本轮交互验证](../audits/proactive-chat-2026-12-29.md)。
 
-[手机网页](phone.html)提供独立的美式英语样例，和 SwiftUI 消息端共用[初始内容](work-sample.js)。网页只有浏览器内的样例操作。Mac 版可以直接打开 402 点的 WebKit 预览。原生 iOS 目标仍待 iOS SDK 构建和设备验证。
+在[手机网页](phone.html)点 **Prepare brief**，接着问 “When is the board meeting?”，再输入 “Remind me in 10 seconds to check QA”。后台任务、回答、提醒和报告出现在同一页。点击右上角时钟可以取消任务或提醒，托盘可打开工作记录。网页和 SwiftUI 共用[初始内容](work-sample.js)。网页只使用浏览器本地记录，重开时补发到期消息。Mac 版有 402 点 WebKit 预览。原生 iOS 目标仍待 iOS SDK 构建和设备验证。
 
 ## 历史个人版网页原型
 
@@ -37,7 +37,7 @@
 
 同一页面的两个视图共享演示状态。浏览器允许本地存储时，页面通过 `localStorage` 保存进度。使用同一浏览器和地址重开，可以恢复并模拟补查。关闭页面期间没有任务在运行，清除站点数据会丢失进度。报价、消息与检查均为模拟数据，页面没有接入模型、真实票价、系统推送或外部写入，也没有在两台真实设备之间同步。
 
-## SwiftUI 客户端怎样接入
+## 历史个人版的 SwiftUI 接入设想
 
 [代码模块规划](../PROACTIVE_CODE_ARCHITECTURE.md)列出两个应用入口、五个 Swift 共享模块、网页适配器和对应的 Go 文件。可从[代码依赖图](modules.html)查看模块引用，再用[改价样例](examples/fare-v1.json)核对命令与同步批次。
 

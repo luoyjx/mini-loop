@@ -74,6 +74,7 @@ export async function startRouter(port = 48761) {
         const stopped = once(server, 'close')
         server.close()
         server.closeAllConnections()
+        inbox.close()
         mcp.close()
         await stopped
       }
@@ -86,7 +87,7 @@ export async function startRouter(port = 48761) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const router = await startRouter()
-  console.log('Proactive Router · Sandbox · ' + router.url)
+  console.log('Proactive Router Agent · Sandbox · ' + router.url)
   process.once('SIGINT', () => router.close())
   process.once('SIGTERM', () => router.close())
 }

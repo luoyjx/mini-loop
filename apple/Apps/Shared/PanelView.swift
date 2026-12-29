@@ -6,6 +6,9 @@ struct PanelView: View {
     @Environment(InboxStore.self) private var store
     private var title: String {
         switch panel {
+        case .reminder: "Set a reminder"
+        case .delegate: "Delegate a brief"
+        case .activity: "Activity"
         case .sources: "Sources"
         case .router: "Router settings"
         case .review: "Review draft"
@@ -20,6 +23,7 @@ struct PanelView: View {
 
     private var height: CGFloat {
         switch panel {
+        case .reminder: 375
         case .review: 470
         case .reset: 235
         case .router: 540
@@ -45,6 +49,9 @@ struct PanelView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         switch panel {
+                        case .activity: ChatActivity()
+                        case .reminder: ReminderForm()
+                        case .delegate: DelegatePicker()
                         case .router: RouterSettings()
                         case .sources(let item): SourcesView(item: item)
                         case .review(let item, let revision):
@@ -52,7 +59,7 @@ struct PanelView: View {
                                 ReviewForm(thread: item, revision: revision, action: action)
                             }
                         case .reset:
-                            Text("This removes local sample edits and decisions. Other workspaces and your previous personal prototype are unaffected.")
+                            Text("This clears local sample messages, reminders, tasks and decisions. Other workspaces and your previous personal prototype are unaffected.")
                             HStack {
                                 Chip("Cancel") { store.panel = .router }
                                 Spacer()

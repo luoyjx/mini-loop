@@ -41,7 +41,9 @@ struct WorkspaceView: View {
                         CompactSidebar().frame(width: 58)
                         Divider()
                     }
-                    if store.destination == .inbox {
+                    if store.destination == .chat {
+                        ChatView()
+                    } else if store.destination == .inbox {
                         if store.showList {
                             ThreadList().frame(width: min(365, max(298, geo.size.width * 0.27)))
                                 .transition(.move(edge: .leading).combined(with: .opacity))
@@ -66,6 +68,11 @@ struct WorkspaceView: View {
             }
             #else
             TabView(selection: $store.destination) {
+                if store.chat != nil {
+                    ChatView().tag(Destination.chat).tabItem {
+                        Label("Chat", systemImage: Destination.chat.symbol)
+                    }.badge(store.newChat ? 1 : 0)
+                }
                 NavigationStack(path: $store.path) {
                     ThreadList().navigationTitle("Inbox").navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { routerButton } }
@@ -92,11 +99,15 @@ struct WorkspaceView: View {
             PanelView(panel: panel).environment(store).tint(tint).accentColor(tint)
         }
         .tint(tint).accentColor(tint)
-        .task(id: phase == .active && store.session != nil) {
-            guard phase == .active, store.session != nil else { return }
+        .onChange(of: phase, initial: true) { _, phase in store.active = phase == .active }
+        .task(id: phase) {
+            #if os(iOS)
+            guard phase == .active else { return }
+            #endif
             while !Task.isCancelled {
-                await store.sync()
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                if store.session != nil { await store.sync() }
+                else { store.advanceLocal() }
+                do { try await Task.sleep(for: .seconds(store.session == nil ? 1 : 2)) } catch { return }
             }
         }
     }
@@ -112,7 +123,7 @@ private struct CompactSidebar: View {
     var body: some View {
         VStack(spacing: 18) {
             Brand(size: 31).padding(.bottom, 10)
-            ForEach(Destination.allCases) { page in
+            ForEach(store.pages) { page in
                 IconButton(page.symbol, page.rawValue) { store.destination = page }
                     .foregroundStyle(store.destination == page ? Color.accentColor : .secondary)
                     .background(Color.accentColor.opacity(store.destination == page ? 0.10 : 0),
@@ -139,13 +150,16 @@ private struct Sidebar: View {
             }.padding(.horizontal, 9).padding(.top, 16).padding(.bottom, 29)
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Destination.allCases) { page in
+                    ForEach(store.pages) { page in
                         let selected = store.destination == page
                         Button { store.destination = page; store.showList = true } label: {
                             HStack(spacing: 11) {
                                 Image(systemName: page.symbol).font(.system(size: 15)).frame(width: 18)
                                 Text(page.rawValue)
                                 Spacer()
+                                if page == .chat && store.newChat {
+                                    Circle().fill(Color.violet).frame(width: 8, height: 8)
+                                }
                                 if page == .inbox && store.reviewCount > 0 {
                                     Text("\(store.reviewCount)").monospacedDigit().font(.caption.bold())
                                         .foregroundStyle(.white).padding(.horizontal, 7).frame(height: 20)

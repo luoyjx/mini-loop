@@ -33,11 +33,221 @@ function followUp(state, thread, text) {
   return 'This sample can explain “Why now?”, “What changed?” or “Show sources” using the saved excerpts.';
 }
 
+// Time enters only through commands, so reloading can replay the chat without
+// repeating a delivery, extending a timer, or calling out to an agent.
+const briefTypes = {
+  launch: {
+    title:'Launch brief', agent:'Release analyst', topic:/\b(launch|friday|release|checkout|eng-482|priya|alex|qa|284)\b/i,
+    result:'Hold Friday’s announcement until checkout passes. Priya reopened ENG-482 after payment timeouts. Jordan should review PR #284 and rerun the integration test.\n\nRegroup at 11 AM PT so Alex can brief Customer Success by noon.'
+  },
+  renewal: {
+    title:'Renewal brief', agent:'Account analyst', topic:/\b(acme|renewals?|pricing|monthly|terms)\b/i,
+    result:'Acme’s signed order form sets the renewal for July 1 at $2,400 per month, plus tax. Jordan needs both details before the finance review today.'
+  },
+  sync: {
+    title:'Board meeting brief', agent:'Meeting researcher', topic:/\b(board|meeting|deck|slides?)\b/i,
+    result:'Join at 1 PM PT, an hour earlier than planned. The room and invitees are unchanged. Use the new deck. Sam presents slide 8, including expansion revenue, after the demo.'
+  },
+  auth: {
+    title:'Review brief', agent:'Review analyst', topic:/\b(sso|eng-473|279|security)\b/i,
+    result:'All six checks on PR #279 passed. Ask the security team to review the SSO change before merging it, then follow up on the enterprise rollout in ENG-473.'
+  }
+};
+const qaSource = {
+  id:'launch-qa-followup', connectorID:'linear', title:'ENG-482 · QA update', stamp:'10:12 AM',
+  excerpt:'QA reproduced the checkout timeout on Friday’s release build. The fix still needs verification.'
+};
+const canWatch = (state, item) => item && ['review','active'].includes(item.status) && !blockedBy(state, item);
+const isRunning = job => job.status === 'running';
+const scheduled = reminder => reminder.status === 'scheduled';
+const validTime = t => Number.isSafeInteger(t) && t > 0 && t < 8640000000000;
+const validDelay = (dueAt, at) => validTime(dueAt) && dueAt > at && dueAt - at <= 365 * 86400;
+const validText = text => typeof text === 'string' && text.trim().length > 0 && text.length <= 4000;
+
+function parseReminder(text, at) {
+  text = text.replace(/^please /i, '');
+  const first = text.match(/^remind me in (\d+) (seconds?|secs?|minutes?|mins?|hours?|hrs?|days?) (?:to )?(.+)$/i);
+  const last = text.match(/^remind me to (.+) in (\d+) (seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)[.!]?$/i);
+  if (!first && !last) return null;
+  const [, count, unit, task] = first || [null,last[2],last[3],last[1]];
+  const dueAt = at + Number(count) * ({s:1,m:60,h:3600,d:86400})[unit[0].toLowerCase()];
+  return validDelay(dueAt, at) && task.trim() ? {dueAt, text:task.trim()} : null;
+}
+
+function dueEvents(state, at) {
+  const {messages, jobs, reminders, watchingSince} = state.assistant;
+  return [
+    ...jobs.filter(isRunning).map(job => ({time:job.startedAt + 9, job})),
+    ...reminders.filter(scheduled).map(reminder => ({time:reminder.dueAt, reminder})),
+    ...(!messages.some(m => m.id === 'offer-' + qaSource.id) && canWatch(state, byID(state.threads, 'launch'))
+      ? [{time:watchingSince + 90}] : [])
+  ].filter(e => e.time <= at).sort((a,b) => a.time - b.time);
+}
+
+function applyChat(state, {type, id, text, at, dueAt}) {
+  if (!validTime(at)) return false;
+  const {messages, jobs, reminders} = state.assistant;
+  const push = (role, text, fields = {}) => messages.push({
+    id:`chat-${state.revision}-${messages.length}`, role, text, at, ...fields
+  });
+  const schedule = (task, dueAt) => {
+    const reminderID = 'reminder-' + state.revision;
+    reminders.push({id:reminderID, text:task, dueAt, status:'scheduled'});
+    push('router', 'I’ll remind you here.', {reminderID});
+  };
+  const delegate = threadID => {
+    const item = byID(state.threads, threadID);
+    if (!canWatch(state, item)) {
+      push('router', blockedBy(state, item)?.message || 'This item is closed or snoozed. Check Activity for details.');
+      return;
+    }
+    if (jobs.some(j => j.threadID === threadID && isRunning(j))) {
+      push('router', 'That brief is already underway. I’ll bring it back here.');
+      return;
+    }
+    for (const m of messages) {
+      if (m.threadID === threadID && m.offer === 'pending') m.offer = 'accepted';
+    }
+    const {agent, title} = briefTypes[threadID];
+    const jobID = 'job-' + state.revision;
+    jobs.push({id:jobID, agent, title, threadID, startedAt:at, status:'running'});
+    push('router', 'I asked the ' + agent.toLowerCase() + ' to prepare it. I’ll bring the brief back here.', {jobID, threadID});
+  };
+  switch (type) {
+    case 'watch':
+      if (state.assistant.watchingSince) return false;
+      state.assistant.watchingSince = at;
+      break;
+    case 'tick': {
+      const due = dueEvents(state, at);
+      if (!due.length) return false;
+      for (const {job, reminder} of due) {
+        if (reminder) {
+          reminder.status = 'delivered';
+          push('reminder', reminder.text, {reminderID:reminder.id});
+        } else if (job) {
+          const {threadID} = job;
+          if (!canWatch(state, byID(state.threads, threadID))) {
+            job.status = 'failed';
+            push('router', 'I stopped the brief because the item or its access changed. Check Activity to try again.');
+            continue;
+          }
+          job.status = 'completed';
+          const qa = byID(byID(state.threads, threadID).sources, qaSource.id);
+          job.result = (qa ? qa.excerpt + '\n\n' : '') + briefTypes[threadID].result;
+          push('result', job.result, {threadID, jobID:job.id});
+        } else {
+          const item = byID(state.threads, 'launch');
+          item.sources.push(copy(qaSource));
+          for (const m of messages) {
+            if (m.threadID === item.id && m.offer === 'pending') m.offer = 'dismissed';
+          }
+          push('alert', qaSource.excerpt + ' Want me to prepare an updated brief?',
+            {id:'offer-' + qaSource.id, threadID:item.id, offer:'pending'});
+        }
+      }
+      break;
+    }
+    case 'cancelJob': {
+      const job = byID(jobs, id);
+      if (!job || !isRunning(job)) return false;
+      job.status = 'cancelled';
+      push('router', job.title + ' cancelled.');
+      break;
+    }
+    case 'cancelReminder': {
+      const reminder = byID(reminders, id);
+      if (!reminder || !scheduled(reminder)) return false;
+      reminder.status = 'cancelled';
+      push('router', 'Reminder cancelled.');
+      break;
+    }
+    case 'acceptHelp': case 'dismissHelp': {
+      const offer = byID(messages, id);
+      if (offer?.offer !== 'pending') return false;
+      if (type === 'acceptHelp') {
+        if (!canWatch(state, byID(state.threads, offer.threadID))) return false;
+        push('user', 'Prepare the launch brief.');
+        delegate(offer.threadID);
+      } else {
+        offer.offer = 'dismissed';
+        push('user', 'Not now.');
+      }
+      break;
+    }
+    case 'schedule':
+      if (!validText(text) || !validDelay(dueAt, at)) return false;
+      push('user', 'Remind me to ' + text.trim());
+      schedule(text.trim(), dueAt);
+      break;
+    case 'chat': {
+      if (!validText(text)) return false;
+      text = text.trim();
+      const last = messages.at(-1);
+      push('user', text);
+      // A short answer only addresses the immediately preceding offer.
+      // Draft approval still requires a separate review and confirmation.
+      if (last?.role === 'alert' && last.offer === 'pending' && canWatch(state, byID(state.threads, last.threadID))) {
+        const answer = text.toLowerCase().replace(/[.,!?]+$/, '').replace(/,\s*/, ' ').replace(/\s+/g, ' ');
+        if (['yes','yes please','sure','go ahead'].includes(answer)) {
+          delegate(last.threadID);
+          break;
+        }
+        if (['no','no thanks','not now'].includes(answer)) {
+          last.offer = 'dismissed';
+          break;
+        }
+      }
+      const topic = Object.keys(briefTypes).find(id => briefTypes[id].topic.test(text));
+      const threadID = topic || messages.findLast(m => m.threadID)?.threadID || 'launch';
+      const item = byID(state.threads, threadID);
+      if (/^(please )?remind me\b/i.test(text)) {
+        const request = parseReminder(text, at);
+        if (request) schedule(request.text, request.dueAt);
+        else push('router', 'Try “Remind me in 10 seconds to check QA” or use the bell to pick a time.');
+      } else if (/\b(approve|send|post|publish|dispatch)\b/i.test(text)) {
+        push('router', 'Open the draft in Activity to record a sandbox decision. Nothing will be sent.');
+      } else if (/\b(watching|monitoring)\b/i.test(text)) {
+        const names = state.workflows.filter(flow =>
+          state.threads.some(row => row.workflowID === flow.id && canWatch(state, row))).map(flow => flow.name);
+        push('router', names.length ? 'Active workflows include ' + names.join(', ') + '.' : 'No active workflows.');
+      } else if (/^(hi|hello|hey|thanks|thank you)\b[!. ]*$/i.test(text)) {
+        push('router', /^th/i.test(text) ? 'Anytime.' : 'Hi! I can check on the launch, Acme’s renewal or the board meeting.');
+      } else if (/^(?:(?:can|could|would) you )?(?:please )?(prepare|draft|assemble|create|write|make|compile|build|put together|delegate)\b/i.test(text) &&
+                 /\b(brief|report|analysis|summary)\b/i.test(text)) {
+        delegate(threadID);
+      } else if (/\b(jobs?|tasks?|progress|working|running|brief status)\b/i.test(text)) {
+        const active = jobs.filter(isRunning);
+        push('router', active.length ? active.map(j => j.title + ' is with the ' + j.agent.toLowerCase() + '.').join('\n') : 'No work is running.');
+      } else if (/\b(attention|urgent|priorit(?:y|ies)|focus)\b/i.test(text)) {
+        const first = state.threads.find(row => row.status === 'review' && canWatch(state, row));
+        push('router', first?.summary || 'No active drafts need your review.', {threadID:first?.id});
+      } else if (!canWatch(state, item)) {
+        push('router', blockedBy(state, item)?.message || 'That thread is closed or snoozed. Check Activity for details.');
+      } else if (/\b(why|reason|trigger)\b/i.test(text)) {
+        push('router', item.reason, {threadID});
+      } else if (/\b(changed|latest|update|new|qa)\b/i.test(text)) {
+        push('router', item.sources.at(-1).excerpt, {threadID});
+      } else if (topic || /\b(who|when|blocked|status)\b/i.test(text)) {
+        push('router', item.summary, {threadID});
+      } else {
+        push('router', followUp(state, item, text), {threadID});
+      }
+      break;
+    }
+    default: return false;
+  }
+  return true;
+}
+
 // Recheck the revision and every required scope at confirmation. A typed
 // follow-up is always a question, never permission to act.
-function apply(state, {type, id, text, enabled, revision}) {
+function apply(state, command) {
+  const {type, id, text, enabled, revision} = command;
   if (state.sandbox !== true || revision !== state.revision) return false;
-  if (type === 'connectors' || type === 'workflows') {
+  if (['chat','watch','tick','schedule','acceptHelp','dismissHelp','cancelJob','cancelReminder'].includes(type)) {
+    if (!applyChat(state, command)) return false;
+  } else if (type === 'connectors' || type === 'workflows') {
     const target = byID(state[type], id);
     if (!target || typeof enabled !== 'boolean' || target.enabled === enabled) return false;
     target.enabled = enabled;
@@ -69,6 +279,21 @@ function apply(state, {type, id, text, enabled, revision}) {
       thread.status = 'done';
     }
   }
+  // A later reconnect cannot revive a brief whose evidence was revoked.
+  if (['connectors','workflows','snooze','approve','decline'].includes(type)) {
+    for (const job of state.assistant.jobs) {
+      if (isRunning(job) && !canWatch(state, byID(state.threads, job.threadID))) {
+        job.status = 'cancelled';
+        state.assistant.messages.push({
+          id:'stop-' + job.id, role:'router', at:command.at,
+          text:job.title + ' stopped because its thread or access changed.'
+        });
+      }
+    }
+    for (const message of state.assistant.messages) {
+      if (message.offer === 'pending' && byID(state.threads, message.threadID).status === 'done') message.offer = 'dismissed';
+    }
+  }
   state.revision++;
   return true;
 }
@@ -80,7 +305,8 @@ function restore(sample, raw) {
   const operations = [];
   if (raw) {
     const saved = JSON.parse(raw);
-    if (saved.base === JSON.stringify(sample)) {
+    const {assistant, ...previousSample} = sample;
+    if (saved.base === JSON.stringify(sample) || saved.base === JSON.stringify(previousSample)) {
       for (const command of saved.operations) {
         if (!apply(state, command)) throw new Error('Invalid saved decision');
         operations.push(command);
@@ -97,14 +323,20 @@ function startPhone(sample) {
   const $ = selector => document.querySelector(selector);
   const top = $('#top'), stream = $('#stream'), bottom = $('#bottom'), sheet = $('#sheet');
   let state, stored, operations = [], persistent = true;
-  let page = 'inbox', filter = 'open', threadID, search = null, toastTimer, inboxScroll = 0;
+  let page = 'chat', filter = 'open', threadID, search = null, toastTimer, inboxScroll = 0;
+  const now = () => Math.floor(Date.now() / 1000);
   const drafts = new Map(), questions = new Map();
+  const rendered = new WeakMap();
   const current = () => byID(state.threads, threadID);
   const app = id => byID(state.connectors, id);
   const flow = item => byID(state.workflows, item.workflowID);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch =>
     ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[ch]);
   const icons = {
+    chat:'M4 17a9 9 0 1 1 4 3l-5 1z M8 10h8m-8 4h5',
+    bell:'M4 17c2-3 2-4 2-8a6 6 0 0 1 12 0c0 4 0 5 2 8z M10 20q2 3 4 0 M12 2v1',
+    brief:'M3 4h18v16H3z M7 8h10m-10 4h10m-10 4h5',
+    task:'M3 7h4l1-3h8l1 3h4v13H3z M3 11q9 5 18 0 M12 12v3',
     inbox:'M3 13 6.7 4h10.6l3.7 9v7H3z M3 13h5l2 3h4l2-3h5',
     workflows:'M3 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M17 19a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M7 5h9a3.5 3.5 0 0 1 0 7H8a3.5 3.5 0 0 0 0 7h9',
     connectors:'m7 12 9-5 M7 12l9 5 M2 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M15 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
@@ -132,7 +364,7 @@ function startPhone(sample) {
   const pill = (action, label, content, id = '') =>
     `<button type="button" data-go="${action}" data-id="${esc(id)}" aria-label="${esc(label)}" class="tool">${content}</button>`;
   const brand = '<img src="apple-touch-icon.png" width="27" height="27" alt="" class="brand">';
-  const names = {inbox:'Inbox', workflows:'Workflows', connectors:'Connectors'};
+  const names = {chat:'Chat', inbox:'Activity', workflows:'Workflows', connectors:'Connectors'};
   const menu = () => `<nav>${Object.entries(names).map(([id, label]) =>
     `<button data-go="page" data-id="${id}" ${id === page ? 'aria-current="page"' : ''}>${icon(id, 23)}${label}</button>`).join('')}</nav>`;
 
@@ -165,12 +397,12 @@ function startPhone(sample) {
           drafts.clear();
           sheet.close();
           render();
-          notice('The inbox changed. Review again.');
+          notice('The workspace changed. Review again.');
           return false;
         }
       } catch { storageWarning(); }
     }
-    const command = {type, id, revision: state.revision, ...options};
+    const command = {type, id, at:now(), revision: state.revision, ...options};
     if (!apply(state, command)) {
       sheet.close();
       render();
@@ -187,10 +419,132 @@ function startPhone(sample) {
     return true;
   }
 
+  function timeLabel(seconds, detailed = false) {
+    return new Date(seconds * 1000).toLocaleString('en-US', {
+      hour:'numeric', minute:'2-digit',
+      ...(detailed ? {month:'short', day:'numeric', second:'2-digit'} : {})
+    });
+  }
+
+  function taskRow(item) {
+    const job = !!item.agent;
+    const active = job ? isRunning(item) : scheduled(item);
+    const action = job ? 'cancelJob' : 'cancelReminder';
+    const title = job ? item.title : item.text;
+    const detail = job ? item.agent : timeLabel(item.dueAt, true);
+    return `<div class="task ${active ? 'active' : ''}">
+      ${icon(job ? 'task' : 'bell')}
+      <div><b>${esc(title)}</b><small>${esc(detail)} · <span>${esc(item.status)}</span></small></div>
+      ${active ? `<button data-go="${action}" data-id="${esc(item.id)}" aria-label="Cancel ${esc(title)}">Cancel</button>` : ''}
+    </div>`;
+  }
+
+  function tracker() {
+    const {jobs, reminders} = state.assistant;
+    const items = [...jobs.filter(isRunning), ...reminders.filter(scheduled).sort((a,b) => a.dueAt - b.dueAt)];
+    return `<section id="tracker">
+      ${items.length ? items.map(taskRow).join('') : '<p>No jobs or reminders pending.</p>'}
+      <button class="secondary wide" data-go="remind">${icon('bell',18)} Set a reminder</button>
+      <p class="note">This sample runs in your browser. Come back here for results and reminders. Missed messages arrive when you reopen the page.</p>
+    </section>`;
+  }
+
+  function reminderSheet() {
+    const initial = new Date((now() + 600) * 1000);
+    const local = new Date(initial.getTime() - initial.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+    show('Set a reminder', `<form id="remind">
+      <label>Remind me to<input id="task" required maxlength="4000" placeholder="Check on the launch" autocomplete="off"></label>
+      <label>Local time<input id="when" required type="datetime-local" value="${local}"></label>
+      <p role="alert" id="error"></p>
+      <button class="primary wide" type="submit">Remind me in chat</button>
+      <p class="note">Reminders appear in this chat while it’s open or the next time you visit.</p>
+    </form>`);
+  }
+
+  function chatMessage(message) {
+    const {role, text, stamp, at, threadID, jobID, reminderID, offer, id} = message;
+    const item = byID(state.threads, threadID);
+    const job = byID(state.assistant.jobs, jobID);
+    const reminder = byID(state.assistant.reminders, reminderID);
+    const visibleOffer = offer === 'pending' && canWatch(state, item);
+    const sourceLink = item && (role === 'alert' || role === 'result')
+      ? `<button class="meta provenance" data-go="sources" data-id="${esc(item.id)}">
+        ${markStack(item.sources.map(s => s.connectorID))}<span>${role === 'alert' ? 'Why now · ' : ''}${item.sources.length} sources</span>${icon('next',15)}
+      </button>` : '';
+    const actions = visibleOffer ? `<div class="actions">
+      <button class="primary" data-go="acceptHelp" data-id="${esc(id)}">${icon('brief',18)} Prepare brief</button>
+      <button class="secondary" data-go="dismissHelp" data-id="${esc(id)}">Not now</button></div>` : '';
+    const label = {
+      router:'Proactive', alert:'Important update', reminder:'Reminder', result:job?.title
+    }[role];
+    const byline = role === 'user' ? '' : `<div class="byline">
+      ${role === 'router' ? brand : icon(role === 'result' ? 'brief' : 'bell',17)}
+      ${esc(label)}<small>${esc(stamp || timeLabel(at))}</small></div>`;
+    const status = role === 'router' && (job || reminder) ? taskRow(job || reminder) : '';
+    const review = role === 'result' && item.status === 'review'
+      ? `<button class="inline" data-go="thread" data-id="${esc(item.id)}">${mark(item.action.connectorID)} Review draft ${icon('next',16)}</button>` : '';
+    return `<article class="message ${role}" data-message="${esc(id)}">
+      ${byline}<p>${esc(text)}</p>${status}${sourceLink}${actions}${review}
+    </article>`;
+  }
+
+  function chat() {
+    const {jobs, reminders, messages} = state.assistant;
+    const count = jobs.filter(isRunning).length + reminders.filter(scheduled).length;
+    top.innerHTML = `<div class="bar chat-header">
+      <button data-go="about">${brand}<span><b>Proactive</b><small>${esc(state.workspace)} · Sandbox</small></span></button>
+      ${pill('tracker','Tasks and reminders, ' + count + ' active',icon('snooze',22) + (count ? `<span class="badge">${count}</span>` : ''))}
+      ${pill('page','Activity',icon('inbox',23),'inbox')}
+    </div>`;
+    if (!$('#chat-log')) {
+      stream.innerHTML = `<section id="chat-log" role="log" aria-label="Chat with Proactive">
+        <div class="day">Today · ${esc(messages[0].stamp)}</div></section>`;
+      bottom.innerHTML = `<div class="shortcuts">
+          <button data-go="remind">${icon('bell',16)}Remind me</button>
+          <button data-go="ask" data-id="What changed?">${icon('chat',16)}What changed?</button>
+          <button data-go="ask" data-id="Prepare a meeting brief.">${icon('brief',16)}Meeting brief</button>
+        </div>
+        <form id="composer">
+          <textarea aria-label="Message Proactive" maxlength="4000" rows="1" placeholder="Message Proactive…">${esc(questions.get('chat') || '')}</textarea>
+          <button aria-label="Send message" type="submit">${icon('send',23)}</button>
+        </form>`;
+      resizeComposer();
+    }
+    // Keep focus and the draft intact when work completes or a reminder fires.
+    const log = $('#chat-log');
+    const previous = Array.from(log.querySelectorAll('.message'));
+    messages.forEach((message, index) => {
+      const html = chatMessage(message);
+      if (rendered.get(previous[index]) === html) return;
+      if (previous[index]) previous[index].outerHTML = html;
+      else log.insertAdjacentHTML('beforeend', html);
+      rendered.set(log.children[index + 1], html);
+    });
+    previous.slice(messages.length).forEach(el => el.remove());
+  }
+
+  function send(type, id, options = {}) {
+    if (!change(type, id, options)) return;
+    if (sheet.open) sheet.close();
+    render({end:true});
+    return true;
+  }
+
+  function catchUp() {
+    const at = now();
+    if (!state.assistant.watchingSince && !change('watch', null, {at})) return;
+    if (!dueEvents(state, at).length) return;
+    const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 52;
+    if (!change('tick', null, {at})) return;
+    if (page === 'chat' && !current()) render({end:follow, offset:stream.scrollTop});
+    if ($('#tracker')) $('#tracker').outerHTML = tracker();
+    if (page !== 'chat' || current() || !follow) notice('New message in Chat');
+  }
+
   function header() {
     top.innerHTML = `<div class="bar">
       <button class="workspace" data-go="about">${brand}<b>${esc(state.workspace)}</b><span class="tag">Sandbox</span></button>
-      ${page === 'inbox' ? pill('search','Search inbox',icon('search',22)) : pill('about','About this sandbox', icon('info'))}
+      ${page === 'inbox' ? pill('search','Search Activity',icon('search',22)) : pill('about','About this sandbox', icon('info'))}
     </div><h1>${names[page]}</h1>`;
     if (page !== 'inbox') return;
     if (search !== null) {
@@ -242,7 +596,7 @@ function startPhone(sample) {
     const apps = page === 'connectors';
     stream.innerHTML = `<p class="intro">${apps ?
       'Sample permissions only. These switches never connect to a real account.' :
-      'Pausing a workflow blocks replies and approvals. Existing messages stay in your inbox.'}</p>
+      'Pausing a workflow stops new alerts, briefs and approvals for it. Existing messages stay in Activity.'}</p>
       <section class="preferences">${state[page].map(item => {
         const missing = item.connectorIDs?.filter(id => !app(id)?.enabled) || [];
         const names = item.connectorIDs?.map(id => app(id)?.name);
@@ -278,7 +632,7 @@ function startPhone(sample) {
     const snoozed = item.status === 'snoozed';
     const block = blockedBy(state, item);
     top.innerHTML = `<div class="bar thread-header">
-      ${pill('back','Back to inbox',icon('back',24))}
+      ${pill('back',page === 'chat' ? 'Back to chat' : 'Back to Activity',icon('back',24))}
       <div><b>${esc(flow(item).name)}</b><small>Sandbox</small></div>
       ${done ? icon('check') : snoozed ? pill('resume','Resume',icon('resume')) : pill('snooze','Snooze',icon('snooze',22))}
     </div>`;
@@ -297,7 +651,7 @@ function startPhone(sample) {
           ${m.role === 'user' ? '' : '<div class="byline">'+brand+'Proactive</div>'}<p>${esc(m.text)}</p></div>`).join('')}
     </section>`;
     if (done) {
-      bottom.innerHTML = `<button data-go="back" class="wide">${icon('back')} Back to inbox</button>`;
+      bottom.innerHTML = `<button data-go="back" class="wide">${icon('back')} Back to ${page === 'chat' ? 'chat' : 'Activity'}</button>`;
     } else if (snoozed) {
       bottom.innerHTML = '<button class="wide" data-go="resume">Resume thread</button>';
     } else if (block) {
@@ -312,7 +666,9 @@ function startPhone(sample) {
   }
 
   function render({end = false, offset = 0} = {}) {
+    $('#phone').classList.toggle('chat', page === 'chat' && !current());
     if (current()) thread(current());
+    else if (page === 'chat') chat();
     else {
       header();
       if (page === 'inbox') inbox();
@@ -363,9 +719,9 @@ function startPhone(sample) {
     } else if (action === 'decline') {
       show('Decline this draft?', `<p>This closes the request for ${esc(item.action.destination)}. Nothing will be sent.</p>`, 'Decline draft');
     } else if (action === 'snooze') {
-      show('Snooze thread?', '<p>This moves the thread to Snoozed until you resume it. You can find it in the inbox.</p>', 'Move to Snoozed');
+      show('Snooze thread?', '<p>This moves the thread to Snoozed until you resume it. You can find it in Activity.</p>', 'Move to Snoozed');
     } else if (action === 'reset') {
-      show('Reset sandbox?', '<p>This clears this preview’s edits, questions and decisions on this device. The Mac workspace stays unchanged.</p>', 'Reset sample data');
+      show('Reset sandbox?', '<p>This clears local messages, jobs, reminders and decisions. The Mac workspace stays unchanged.</p>', 'Reset sample data');
     }
   }
 
@@ -381,7 +737,9 @@ function startPhone(sample) {
       drafts.clear();
       questions.clear();
       sheet.close();
-      navigate('inbox');
+      stream.replaceChildren();
+      navigate('chat');
+      catchUp();
       return;
     }
     const item = current();
@@ -414,7 +772,7 @@ function startPhone(sample) {
     page = next;
     search = null;
     filter = 'open';
-    render();
+    render({end:page === 'chat'});
   }
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-go]');
@@ -422,6 +780,12 @@ function startPhone(sample) {
     const {go, id} = button.dataset;
     switch (go) {
       case 'page': navigate(id); break;
+      case 'ask': send('chat', null, {text:id}); break;
+      case 'tracker': show('Tasks and reminders', tracker()); break;
+      case 'remind': reminderSheet(); break;
+      case 'acceptHelp': case 'dismissHelp': case 'cancelJob': case 'cancelReminder':
+        send(go, id);
+        break;
       case 'filter': filter = id; render(); break;
       case 'search': search = ''; render(); $('#query').focus(); break;
       case 'cancel-search': search = null; render(); break;
@@ -433,12 +797,13 @@ function startPhone(sample) {
       case 'back': threadID = null; render({offset:inboxScroll}); break;
       case 'about':
         show('Sample workspace', `<p>Explore work from ${esc(state.workspace)} in a local sandbox. The sample uses saved excerpts and scripted replies. It can’t connect accounts or send messages.</p>
-          <p>Progress stays in this browser. The Mac app has a separate inbox. Use fictional details only.</p>
+          <p>Jobs and alerts are simulated. Reminders appear in this chat while it’s open or when you return.</p>
+          <p>Progress stays in this browser. The Mac app has a separate workspace. Use fictional details only.</p>
           <button class="secondary wide" data-go="reset">Reset sample data</button>`);
         break;
       case 'reset': sheet.close(); decision(null, go); break;
       case 'close': sheet.close(); break;
-      case 'sources': sources(current()); break;
+      case 'sources': sources(id ? byID(state.threads, id) : current()); break;
       case 'edit': case 'approve': case 'decline': case 'snooze':
         decision(current(), go);
         break;
@@ -474,14 +839,34 @@ function startPhone(sample) {
     } else if (target.id === 'editor') {
       $('#sheet .primary').disabled = !target.value.trim();
     } else if (target.closest('#composer')) {
-      questions.set(threadID, target.value);
+      questions.set(threadID || 'chat', target.value);
       resizeComposer();
     }
   });
   document.addEventListener('submit', event => {
+    if (event.target.id === 'remind') {
+      event.preventDefault();
+      const text = $('#task').value.trim();
+      const dueAt = Math.floor(new Date($('#when').value).getTime() / 1000);
+      if (!text || !validDelay(dueAt, now())) {
+        $('#error').textContent = 'Enter a reminder and choose a time in the next year.';
+        return;
+      }
+      send('schedule', null, {text, dueAt});
+      return;
+    }
     if (event.target.id !== 'composer') return;
     event.preventDefault();
-    const text = $('#composer textarea').value;
+    const field = $('#composer textarea');
+    const text = field.value;
+    if (!current()) {
+      if (text.trim() && send('chat', null, {text})) {
+        questions.delete('chat');
+        field.value = '';
+        resizeComposer();
+      }
+      return;
+    }
     if (!text.trim() || !change('reply', threadID, {text})) return;
     questions.delete(threadID);
     render({end:true});
@@ -501,14 +886,17 @@ function startPhone(sample) {
     style.setProperty('--height', viewport.height+'px');
     style.setProperty('--offset', viewport.offsetTop+'px');
     document.body.classList.toggle('typing', innerHeight - viewport.height > 100);
-    if (follow && current()) stream.scrollTop = stream.scrollHeight;
+    if (follow && (current() || page === 'chat')) stream.scrollTop = stream.scrollHeight;
     if (sheet.open && document.activeElement.id === 'editor') {
       document.activeElement.scrollIntoView({block:'nearest'});
     }
   }
   state = readState();
-  render();
+  render({end:true});
   fit();
+  catchUp();
+  window.setInterval(catchUp, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
   window.visualViewport?.addEventListener('resize', fit);
   window.visualViewport?.addEventListener('scroll', fit);
   window.addEventListener('resize', resizeComposer);
@@ -517,7 +905,7 @@ function startPhone(sample) {
     sheet.close();
     drafts.clear();
     state = readState();
-    render();
+    render({end:page === 'chat' && !current()});
     notice('Updated from another tab');
   });
   if (location.protocol !== 'file:' && isSecureContext && 'serviceWorker' in navigator) {

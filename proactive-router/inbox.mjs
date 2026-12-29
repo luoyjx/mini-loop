@@ -1,39 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { createAssistant } from './assistant-agent.mjs'
+import { available, item, validate, Rejection } from './commands.mjs'
 
-export class Rejection extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
-
-const fields = new Map([
-  ['approve', 'text'], ['reply', 'text'], ['workflow', 'enabled'], ['connector', 'enabled'],
-  ['decline', null], ['snooze', null], ['resume', null], ['refresh', null]
-])
-
-function validate(command) {
-  const { kind, id, revision, targetID, text, enabled } = command ?? {}
-  const extra = fields.get(kind)
-  if (!fields.has(kind) || typeof id !== 'string' ||
-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ||
-      !Number.isSafeInteger(revision) || typeof targetID !== 'string' ||
-      Object.keys(command).some(key => !['kind', 'id', 'revision', 'targetID', extra].includes(key)) ||
-      (extra === 'text' && (typeof text !== 'string' || !text.trim() || text.length > 4000)) ||
-      (extra === 'enabled' && typeof enabled !== 'boolean')) {
-    throw new Rejection(422, 'Invalid command or fields.')
-  }
-}
-
-function item(list, id) {
-  const found = list.find(entry => entry.id === id)
-  if (!found) throw new Rejection(404, 'Unknown item.')
-  return found
-}
-
-function available(state, flow) {
-  return flow.enabled && flow.connectorIDs.every(id => item(state.connectors, id).enabled)
-}
+export { Rejection }
 
 function append(thread, role, text) {
   thread.messages.push({ id: randomUUID(), role, text })
@@ -52,30 +21,42 @@ function answer(thread, question) {
   return source.title + ' · ' + source.stamp + '\n' + source.excerpt
 }
 
-export async function createInbox(mcp) {
+export async function createInbox(mcp, { runSpecialist } = {}) {
   const state = await mcp.bootstrap()
   if (!state.sandbox || state.version !== 1) throw new Error('Expected a sandbox workspace')
   // A restart must invalidate any approval dialog from the previous process.
   state.revision = Date.now()
   const accepted = new Map()
 
+  const assistant = createAssistant(state, serialize, runSpecialist)
+  const openThreads = flow => state.threads.filter(thread => thread.workflowID === flow.id &&
+    ['active', 'review'].includes(thread.status))
+
   async function check(flow, manual) {
-    const open = state.threads.filter(thread => thread.workflowID === flow.id &&
-      ['active', 'review'].includes(thread.status))
     if (!available(state, flow)) {
       if (manual) throw new Rejection(409, 'Resume the workflow and its connectors before checking.')
       return
     }
-    if (!open.length) return
+    if (!openThreads(flow).length) return
     const { signals } = await mcp.check(flow.id, manual)
+    // A background connector read does not occupy the conversation queue.
+    // Re-check scope at commit in case the user paused during the read.
+    if (manual) merge(flow, signals, true)
+    else await serialize(() => merge(flow, signals, false))
+  }
+
+  function merge(flow, signals, manual) {
+    if (!available(state, flow)) return
+    const open = openThreads(flow)
     let changed = false
-    for (const { threadID, source } of signals) {
+    for (const { threadID, source, priority } of signals) {
       const thread = open.find(row => row.id === threadID)
       if (!thread || !flow.connectorIDs.includes(source.connectorID) ||
           thread.sources.some(row => row.id === source.id)) continue
       thread.sources.push(source)
       thread.stamp = source.stamp
       append(thread, 'router', source.title + '\n' + source.excerpt)
+      if (priority === 'high') assistant.offer(thread, source)
       changed = true
     }
     if (manual) {
@@ -86,7 +67,9 @@ export async function createInbox(mcp) {
     }
   }
 
-  async function apply({ kind, targetID, text, id, enabled }) {
+  async function apply(command) {
+    if (assistant.handle(command) !== false) return
+    const { kind, targetID, text, id, enabled } = command
     if (kind === 'connector' || kind === 'workflow') {
       item(kind === 'connector' ? state.connectors : state.workflows, targetID).enabled = enabled
       return
@@ -132,7 +115,7 @@ export async function createInbox(mcp) {
     thread.status = 'done'
   }
 
-  // Keep revision checks, MCP calls and commits in the same serial queue.
+  // Keep revision checks, explicit MCP actions and commits in one serial queue.
   // A simultaneous check or double click cannot invoke two dispatches.
   let tail = Promise.resolve()
   function serialize(job) {
@@ -143,19 +126,21 @@ export async function createInbox(mcp) {
 
   return {
     snapshot: () => structuredClone(state),
-    poll: () => serialize(async () => {
+    close: assistant.close,
+    async poll() {
       for (const flow of state.workflows) await check(flow, false)
-    }),
+    },
     command: command => serialize(async () => {
       validate(command)
-      const { id, revision, targetID, kind, text, enabled } = command
+      const { id, revision, targetID, kind, text, enabled, dueAt } = command
       const key = id.toLowerCase()
-      const signature = JSON.stringify([revision, targetID, kind, text, enabled])
+      const signature = JSON.stringify([revision, targetID, kind, text, enabled, dueAt])
       if (accepted.get(key) === signature) return structuredClone(state)
       if (accepted.has(key) || revision !== state.revision) {
         throw new Rejection(409, 'Inbox changed. Refresh and review again.')
       }
       await apply(command)
+      assistant.reconcile()
       accepted.set(key, signature)
       if (accepted.size > 1024) accepted.delete(accepted.keys().next().value)
       state.revision++

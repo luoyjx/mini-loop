@@ -88,11 +88,11 @@ struct RouterSettings: View {
         }
         Divider()
         if store.session == nil {
-            Text("Connect a workspace Router").font(.headline)
-            Text("The Router supplies messages and manages MCP tools. Only connect to a server you trust. Your local sample stays separate.")
+            Text("Connect a workspace agent").font(.headline)
+            Text("The agent watches connected sources, answers questions and delegates briefs. Only connect to a server you trust. Your local sample stays separate.")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Router base URL").fontWeight(.medium)
+                Text("Agent address").fontWeight(.medium)
                 TextField("https://router.example.com", text: $address).textFieldStyle(.plain)
                     .autocorrectionDisabled()
                     #if os(iOS)
@@ -121,7 +121,7 @@ struct RouterSettings: View {
                 }
             }.disabled(store.busy)
         } else {
-            Text("The Router checks your sources. While this window is active, new messages are fetched every 15 seconds.")
+            Text("The agent checks your sources. This app checks for new messages every two seconds while running. On iPhone, updates resume when you reopen the app.")
             if let error = store.syncError { Text(error).foregroundStyle(.orange) }
             HStack {
                 Chip("Disconnect") { store.disconnect() }

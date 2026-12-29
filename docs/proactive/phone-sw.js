@@ -2,7 +2,7 @@
 
 // Keep the mobile shell and its public sample together across upgrades.
 const prefix = 'proactive-phone:' + self.registration.scope + ':';
-const revision = prefix + 'work-1';
+const revision = prefix + 'chat-2';
 const shell = [
   'phone.html', 'phone.webmanifest', 'phone.css', 'phone.js', 'apple-touch-icon.png', 'work-sample.js'
 ].map(path => new URL(path, self.location.href).href);

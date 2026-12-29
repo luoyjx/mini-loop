@@ -2,10 +2,11 @@ import SwiftUI
 import ProactiveDomain
 
 enum Destination: String, CaseIterable, Identifiable {
-    case inbox = "Inbox", workflows = "Workflows", connectors = "Connectors"
+    case chat = "Chat", inbox = "Inbox", workflows = "Workflows", connectors = "Connectors"
     var id: String { rawValue }
     var symbol: String {
         switch self {
+        case .chat: "bubble.left.and.bubble.right"
         case .inbox: "tray"
         case .workflows: "point.3.connected.trianglepath.dotted"
         case .connectors: "square.grid.2x2"
@@ -28,12 +29,15 @@ enum InboxFilter: String, CaseIterable, Identifiable {
 
 enum InboxPanel: Identifiable {
     case review(WorkThread, Int)
-    case router, preview, reset
+    case router, preview, reset, reminder, delegate, activity
     case sources(WorkThread)
     var id: String {
         switch self {
         case .review(let item, _): "review-" + item.id
         case .sources(let item): "sources-" + item.id
+        case .reminder: "reminder"
+        case .delegate: "delegate"
+        case .activity: "activity"
         case .router: "router"
         case .preview: "preview"
         case .reset: "reset"
@@ -53,7 +57,17 @@ final class InboxStore {
     private(set) var busy = false
     private var fetching = false
     private var generation = 0
-    var destination = Destination.inbox
+    var destination = Destination.chat {
+        didSet { if destination == .chat { newChat = false } }
+    }
+    var draft = ""
+    var newChat = false
+    var active = true
+    let alerts = LocalAlerts()
+    private var nextCheck = Date.now.addingTimeInterval(90)
+    var chat: AssistantChat? { inbox.assistant }
+    var pages: [Destination] { Destination.allCases.filter { $0 != .chat || chat != nil } }
+    var activityCount: Int { (chat?.running.count ?? 0) + (chat?.scheduled.count ?? 0) }
     var selection: String?
     private(set) var updates: Set<String> = []
     func read(_ id: String) { updates.remove(id) }
@@ -83,9 +97,12 @@ final class InboxStore {
             }
         } catch { warning = "Unable to open the saved sandbox. Changes will stay in memory." }
         storageWarning = warning
+        initial = initial.addingSampleChat(from: sample)
         offline = initial
         inbox = initial
         selection = initial.threads.first(where: InboxFilter.open.includes)?.id
+        if initial.assistant == nil { destination = .inbox }
+        alerts.schedule(initial.assistant?.scheduled ?? [], replacing: true)
     }
 
     static func start() throws -> InboxStore {
@@ -159,7 +176,11 @@ final class InboxStore {
         filter = .open
         query = ""
         selection = visible.first?.id
-        destination = .inbox
+        draft = ""
+        newChat = false
+        destination = value.assistant == nil ? .inbox : .chat
+        nextCheck = .now.addingTimeInterval(90)
+        alerts.schedule(value.assistant?.scheduled ?? [], replacing: true)
         showList = true
     }
 
@@ -179,8 +200,33 @@ final class InboxStore {
         notify("Back in the local sandbox")
     }
 
-    private func save(_ next: Inbox) {
+    func advanceLocal(at date: Date = .now) {
+        guard session == nil, !busy else { return }
+        let observe = date >= nextCheck
+        if observe { nextCheck = date.addingTimeInterval(90) }
+        guard let next = inbox.advancingSample(at: Int(date.timeIntervalSince1970), observe: observe) else { return }
+        save(next)
+    }
+
+    private func display(_ next: Inbox) {
+        let previous = inbox.assistant?.messages ?? []
         inbox = next
+        alerts.schedule(next.assistant?.scheduled ?? [])
+        let arrivals = (next.assistant?.messages ?? []).filter { line in
+            [.alert, .reminder, .result].contains(line.role) && !previous.contains(where: { $0.id == line.id })
+        }
+        for line in arrivals {
+            if !active { alerts.announce(line) }
+            if let thread = line.threadID, line.role == .alert { updates.insert(thread) }
+        }
+        if !arrivals.isEmpty, destination != .chat {
+            newChat = true
+            notify("You have a new message in Chat")
+        }
+    }
+
+    private func save(_ next: Inbox) {
+        display(next)
         offline = next
         guard storageWarning == nil else { return }
         do {
@@ -201,7 +247,8 @@ final class InboxStore {
               next.revision >= inbox.revision, next.revision != inbox.revision || next == inbox
         else { throw InboxError.stale }
         if next != inbox {
-            inbox = next
+            if next.assistant == nil && destination == .chat { destination = .inbox }
+            display(next)
             if let selection, next.thread(selection) == nil {
                 path = []
                 self.selection = visible.first?.id
@@ -225,9 +272,9 @@ final class InboxStore {
                 let fresh = next.threads.filter { old[$0.id] != $0 }
                 updates.formUnion(fresh.map(\.id))
                 updates.formIntersection(next.threads.map(\.id))
-                if fresh.count == 1, let item = fresh.first {
+                if fresh.count == 1, let item = fresh.first, destination != .chat {
                     notify("Updated · " + item.title)
-                } else {
+                } else if fresh.count > 1 && destination != .chat {
                     notify("New activity from the Router")
                 }
                 matchFilter()
@@ -246,6 +293,7 @@ final class InboxStore {
         }
         busy = true
         generation += 1
+        let priorMessage = chat?.messages.last?.id
         defer { busy = false }
         do {
             if let session {
@@ -267,6 +315,10 @@ final class InboxStore {
             }
             let id = command.targetID
             switch command.kind {
+            case .schedule, .delegate:
+                panel = nil
+                destination = .chat
+            case .chat, .cancelReminder, .cancelJob, .dismissHelp, .acceptHelp: break
             case .approve, .decline:
                 panel = nil
                 filter = .done
@@ -279,7 +331,10 @@ final class InboxStore {
                 notify(command.kind == .snooze ? "Moved to Later" : "Moved to Open")
             case .workflow, .connector: notify("Workspace updated", kind: .success)
             case .refresh:
-                if let checked = inbox.threads.first(where: {
+                if let line = chat?.messages.last, line.role == .alert, line.id != priorMessage {
+                    destination = .chat
+                    toast = nil
+                } else if let checked = inbox.threads.first(where: {
                     $0.workflowID == id && [.active, .review].contains($0.status)
                 }) {
                     query = ""

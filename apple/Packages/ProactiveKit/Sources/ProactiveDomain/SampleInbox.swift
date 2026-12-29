@@ -2,12 +2,16 @@ import Foundation
 
 /// A deterministic offline presentation fixture. Never dispatches an external action.
 extension Inbox {
-    public func preview(_ command: InboxCommand) throws -> Self {
+    public func preview(_ command: InboxCommand, at now: Int = Int(Date.now.timeIntervalSince1970)) throws -> Self {
         guard sandbox, revision == command.revision else { throw InboxError.stale }
         var next = self
         let target = command.targetID
         let kind = command.kind
         switch kind {
+        case .chat, .delegate, .acceptHelp, .dismissHelp, .schedule, .cancelJob, .cancelReminder:
+            guard var agent = assistant else { throw InboxError.invalid }
+            try agent.receive(command, in: self, at: now)
+            next.assistant = agent
         case .connector:
             guard let i = connectors.firstIndex(where: { $0.id == target }), let value = command.enabled
             else { throw InboxError.invalid }
@@ -19,7 +23,11 @@ extension Inbox {
         case .refresh:
             guard available(target) else { throw InboxError.unavailable }
             if let i = threads.firstIndex(where: { $0.workflowID == target && [.review, .active].contains($0.status) }) {
-                next.threads[i].record(.receipt, "Checked sample sources. Nothing has changed.")
+                if target == "release", next.observeRelease(at: now) {
+                    next.threads[i].record(.receipt, "QA added a new result.")
+                } else {
+                    next.threads[i].record(.receipt, "Checked sample sources. Nothing has changed.")
+                }
             }
         default:
             guard let i = threads.firstIndex(where: { $0.id == target }), threads[i].status != .done
@@ -64,6 +72,9 @@ extension Inbox {
             }
             next.threads[i] = item
         }
+        var chat = next.assistant
+        chat?.reconcile(with: next, at: now)
+        next.assistant = chat
         next.revision += 1
         return next
     }

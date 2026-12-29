@@ -31,12 +31,13 @@ struct ProactiveApp: App {
                 }.keyboardShortcut("r").disabled(store?.session == nil)
             }
             CommandMenu("Navigate") {
-                Button("Inbox") { store?.destination = .inbox }.keyboardShortcut("1")
-                Button("Workflows") { store?.destination = .workflows }.keyboardShortcut("2")
-                Button("Connectors") { store?.destination = .connectors }.keyboardShortcut("3")
+                Button("Chat") { store?.destination = .chat }.keyboardShortcut("1").disabled(store?.chat == nil)
+                Button("Inbox") { store?.destination = .inbox }.keyboardShortcut("2")
+                Button("Workflows") { store?.destination = .workflows }.keyboardShortcut("3")
+                Button("Connectors") { store?.destination = .connectors }.keyboardShortcut("4")
                 Divider()
-                Button("Next Thread") { store?.move(1) }.keyboardShortcut(.downArrow)
-                Button("Previous Thread") { store?.move(-1) }.keyboardShortcut(.upArrow)
+                Button("Next Thread") { store?.move(1) }.keyboardShortcut(.downArrow).disabled(store?.destination != .inbox)
+                Button("Previous Thread") { store?.move(-1) }.keyboardShortcut(.upArrow).disabled(store?.destination != .inbox)
                 Button("iPhone Preview") { store?.panel = .preview }
             }
             CommandGroup(replacing: .appSettings) {

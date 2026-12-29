@@ -2,12 +2,18 @@
 
 ## 摘要
 
-2026-12-29 的实现采用独立 Router 与 SwiftUI 消息端。用户界面只读取结构化收件箱并提交有限种类的命令。工具发现、凭证和执行权限属于 Router。原生端默认使用离线办公样例，连接 Router 后在内存中维护服务端快照。下方旧版 Go 规划留作历史对照。
+2026-12-29 的实现把对话、定时和事件判断放在独立 Router Agent 中。SwiftUI 端渲染消息和原生控件，专业 Harness 通过异步接口接收一项只读任务。客户端接入协议只传快照和有限命令。旧版 Go 规划留作历史对照。
 
 ## 当前代码入口
 
 | 文件 | 职责 |
 | --- | --- |
+| [ChatView.swift](../apple/Apps/Shared/ChatView.swift) 与 [ChatActivity.swift](../apple/Apps/Shared/ChatActivity.swift) | 主对话、主动邀请、简报、定时选择、任务历史与取消 |
+| [LocalAlerts.swift](../apple/Apps/Shared/LocalAlerts.swift) | 明确授权后安排设备本地提醒，通知正文不含工作内容 |
+| [AssistantChat.swift](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/AssistantChat.swift) 与 [SampleAgent.swift](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/SampleAgent.swift) | 消息、任务和提醒的类型，旧样例迁移，本机模拟与恢复 |
+| [assistant-agent.mjs](../proactive-router/assistant-agent.mjs) | 轻量问答、定时触发、重要邀请、任务登记、终态和结果消息 |
+| [commands.mjs](../proactive-router/commands.mjs) | 命令字段、线程和工作流的范围校验 |
+| [specialist-harness.mjs](../proactive-router/specialist-harness.mjs) 与 [specialist-worker.mjs](../proactive-router/specialist-worker.mjs) | 子进程启动、限时、取消、结果关联与只读简报样例 |
 | [Inbox.swift](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/Inbox.swift) | 定义版本化快照、工作流、连接器、证据、草稿及命令，校验标识唯一性和来源归属 |
 | [RouterClient.swift](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterClient.swift) | 通过 `GET /v1/inbox` 收取快照，向 `POST /v1/commands` 提交决定，拒绝重定向 |
 | [InboxStore.swift](../apple/Apps/Shared/InboxStore.swift) | 隔离本地和已连接的收件箱，协调刷新、命令与错误恢复 |
@@ -15,7 +21,15 @@
 | [router.mjs](../proactive-router/router.mjs) 和 [inbox.mjs](../proactive-router/inbox.mjs) | 参考服务的 HTTP 接口、主动检查、命令去重、版本校验和来源合并 |
 | [mcp-client.mjs](../proactive-router/mcp-client.mjs) 和 [sandbox-mcp.mjs](../proactive-router/sandbox-mcp.mjs) | 在参考服务中通过 stdio 发现工具、读取样例、接收已审阅的沙箱写入 |
 
-写入命令必须带请求标识、目标和版本。审批还带最终正文。命令无法改写收件人或指定任意工具。客户端遇到提交结果不明时先重新取回收件箱。正式部署仍需由服务端提供身份隔离、连接器授权、持久去重和真实交付回执。参见[协议及约束](../proactive-router/README.md)和[验证记录](audits/proactive-office-2026-12-29.md)。
+写入命令必须带请求标识、目标和版本。审批还带最终正文。命令无法改写收件人或指定任意工具。客户端遇到提交结果不明时先重新取回收件箱。正式部署仍需由服务端提供身份隔离、连接器授权、持久去重和真实交付回执。参见[协议及约束](../proactive-router/README.md)和[验证记录](audits/proactive-chat-2026-12-29.md)。
+
+### 任务交接与返回
+
+1. 客户端提交 `chat`、`schedule`、`acceptHelp`、`dismissHelp`、`delegate`、`cancelJob` 或 `cancelReminder`。服务先校验请求标识和版本。普通聊天没有批准外发动作的权限。
+2. Agent 在短事务中登记任务和确认消息，使用请求 UUID 关联任务。每个主题同时只运行一份简报。由 `createInbox(mcp, { runSpecialist })` 注入专业执行器。真实接入可在这个函数内部保存远端任务号并跟踪到终态。
+3. 执行器收到任务标识、类型和选中证据的标题、时间与摘录。子进程不接收用户聊天、审批草稿、凭证或工具句柄。默认实现以 20 秒为超时，校验结果标识和大小。子进程仍有当前操作系统用户的权限。
+4. 耗时工作在状态更新队列外完成。结果只在任务仍为运行中时写回，失败和取消也有明确记录。客户端可持续读写对话，重连到同一服务进程时获取当前状态。
+5. 独立服务只在内存中保留最近 80 条消息、最多各 24 个任务和提醒。清理时保留活动项。离线 SwiftUI 样例保存在设备文件里。网页独立保存事件并重放。三种模式之间没有自动同步。
 
 ## 历史提案 · 2026-12-28 个人助理
 

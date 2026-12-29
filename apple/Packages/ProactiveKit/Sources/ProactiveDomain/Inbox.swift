@@ -33,7 +33,7 @@ public struct WorkThread: Codable, Sendable, Identifiable, Equatable {
     public enum Status: String, Codable, Sendable { case review, active, done, snoozed }
     public let id, workflowID, title, summary, stamp, reason: String
     public internal(set) var status: Status
-    public let sources: [WorkSource]
+    public internal(set) var sources: [WorkSource]
     public internal(set) var action: WorkDraft?
     public internal(set) var messages: [WorkMessage]
 }
@@ -56,6 +56,7 @@ public enum InboxError: LocalizedError {
 public struct InboxCommand: Codable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case approve, decline, snooze, resume, reply, workflow, connector, refresh
+        case chat, delegate, acceptHelp, dismissHelp, schedule, cancelJob, cancelReminder
     }
     public let id: String
     public let revision: Int
@@ -63,14 +64,16 @@ public struct InboxCommand: Codable, Sendable {
     public let targetID: String
     public let text: String?
     public let enabled: Bool?
+    public let dueAt: Int?
 
-    public init(_ kind: Kind, _ target: String, revision: Int, text: String? = nil, enabled: Bool? = nil) {
+    public init(_ kind: Kind, _ target: String, revision: Int, text: String? = nil, enabled: Bool? = nil, dueAt: Int? = nil) {
         id = UUID().uuidString
         self.revision = revision
         self.kind = kind
         targetID = target
         self.text = text
         self.enabled = enabled
+        self.dueAt = dueAt
     }
 
     public static func accepts(_ value: String) -> Bool {
@@ -86,6 +89,7 @@ public struct Inbox: Codable, Sendable, Equatable {
     public internal(set) var connectors: [WorkConnector]
     public internal(set) var workflows: [Workflow]
     public internal(set) var threads: [WorkThread]
+    public internal(set) var assistant: AssistantChat?
 
     public static func sample(_ data: Data) throws -> Self {
         // The phone loads the same file as a script. Swift only decodes JSON.
@@ -126,6 +130,16 @@ public struct Inbox: Codable, Sendable, Equatable {
                 guard allowed.contains(action.connectorID), InboxCommand.accepts(action.body),
                       InboxCommand.accepts(action.destination), InboxCommand.accepts(action.verb) else { throw InboxError.invalid }
             }
+        }
+        if let chat = inbox.assistant {
+            let ids = Set(inbox.threads.map(\.id))
+            guard unique(chat.messages.map(\.id)), unique(chat.jobs.map(\.id)), unique(chat.reminders.map(\.id)),
+                  chat.jobs.allSatisfy({ ids.contains($0.threadID) && $0.startedAt >= 0 }),
+                  chat.reminders.allSatisfy({ (0...253402300799).contains($0.dueAt) && InboxCommand.accepts($0.text) }),
+                  chat.messages.allSatisfy({ msg in
+                      (msg.threadID.map(ids.contains) ?? true) && !msg.text.isEmpty &&
+                      (msg.offer == nil || (msg.role == .alert && msg.threadID != nil))
+                  }) else { throw InboxError.invalid }
         }
         return inbox
     }

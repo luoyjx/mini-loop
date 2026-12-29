@@ -1,8 +1,8 @@
 {
   "id": "./phone.html",
-  "name": "Proactive · Work inbox",
+  "name": "Proactive · Work chat",
   "short_name": "Proactive",
-  "description": "Review requests, inspect sources, and try workflow approvals in a local sample workspace.",
+  "description": "Chat with Proactive, set reminders and follow specialist work in a local sample workspace.",
   "lang": "en-US",
   "start_url": "./phone.html",
   "scope": "./phone.html",

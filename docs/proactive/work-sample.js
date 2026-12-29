@@ -233,5 +233,31 @@ globalThis.proactiveSample = {
         }
       ]
     }
-  ]
+  ],
+  "assistant": {
+    "messages": [
+      {
+        "id": "start-watch",
+        "role": "user",
+        "text": "Keep an eye on Friday’s launch. Let me know if anything puts the date at risk.",
+        "stamp": "9:02 AM"
+      },
+      {
+        "id": "watching",
+        "role": "router",
+        "text": "I’ll watch the release checks and #launch-team. I’ll only interrupt if something needs your attention.",
+        "stamp": "9:02 AM"
+      },
+      {
+        "id": "offer-launch",
+        "role": "alert",
+        "threadID": "launch",
+        "offer": "pending",
+        "text": "Friday’s launch is at risk. The checkout issue reopened and the latest fix failed a test. Alex needs an update by noon PT. Want me to put together a release brief?",
+        "stamp": "9:41 AM"
+      }
+    ],
+    "jobs": [],
+    "reminders": []
+  }
 }

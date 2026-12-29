@@ -37,11 +37,11 @@ function check({ workflowID, manual }) {
   released ||= manual || Date.now() >= nextSignal
   if (!released) return { signals: [] }
   return { signals: [{
-    threadID: launch.id,
+    threadID: launch.id, priority: 'high',
     source: {
       id: 'launch-qa-followup', connectorID: 'linear',
       title: 'ENG-482 · QA update', stamp: '10:12 AM',
-      excerpt: 'QA reproduced the blocker on the release build. A fix still needs verification before Friday’s launch.'
+      excerpt: 'QA reproduced the checkout failure on the release build. Friday’s launch is still blocked.'
     }
   }] }
 }

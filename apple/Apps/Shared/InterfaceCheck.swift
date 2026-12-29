@@ -25,6 +25,22 @@ func runInterfaceCheck(_ space: InboxStore) {
                 try bitmap.representation(using: .png, properties: [:])?.write(to: destination.appendingPathComponent(name + ".png"))
                 print("Captured \(name)")
             }
+            guard space.destination == .chat, space.chat?.messages.last?.offer == .pending else { throw InboxError.invalid }
+            try await capture("chat")
+            space.panel = .reminder
+            try await capture("reminder", sheet: true)
+            space.panel = .delegate
+            try await capture("delegate", sheet: true)
+            space.panel = nil
+            guard await space.submit(.init(.acceptHelp, "offer-launch", revision: space.inbox.revision)),
+                  let localJob = space.chat?.running.first, !space.busy else { throw InboxError.invalid }
+            guard await space.submit(.init(.cancelJob, localJob.id, revision: space.inbox.revision)),
+                  space.chat?.running.isEmpty == true else { throw InboxError.invalid }
+            space.advanceLocal(at: Date.now.addingTimeInterval(95))
+            precondition(space.chat?.messages.last?.id == "offer-launch-qa-followup")
+            space.reset()
+            space.toast = nil
+            space.destination = .inbox
             try await capture("mac")
             guard let item = space.current, item.id == "launch" else { throw InboxError.invalid }
             space.panel = .sources(item)
@@ -78,7 +94,32 @@ func runInterfaceCheck(_ space: InboxStore) {
                 let accepted = await space.submit(stale)
                 precondition(!accepted && space.current?.status == .review)
                 space.toast = nil
+                space.destination = .chat
                 try await capture("signal")
+                try await issue(.acceptHelp, "offer-launch-qa-followup")
+                guard let job = space.chat?.running.first, !space.busy else { throw InboxError.invalid }
+                try await issue(.chat, "main", text: "When is the board meeting?")
+                guard space.chat?.messages.last?.text.contains("1 PM PT") == true,
+                      space.chat?.running.first?.id == job.id else { throw InboxError.invalid }
+                try await capture("working")
+                let timer = InboxCommand(.schedule, "main", revision: space.inbox.revision,
+                                         text: "Review launch notes", dueAt: Int(Date.now.timeIntervalSince1970) + 3)
+                guard await space.submit(timer) else { throw InboxError.invalid }
+                space.panel = .activity
+                try await capture("activity", sheet: true)
+                space.panel = nil
+                for _ in 0..<36 {
+                    try await Task.sleep(for: .milliseconds(500))
+                    await space.sync()
+                    if space.chat?.running.isEmpty == true && space.chat?.scheduled.isEmpty == true { break }
+                }
+                guard let messages = space.chat?.messages,
+                      messages.filter({ $0.role == .reminder && $0.reminderID == timer.id }).count == 1,
+                      messages.filter({ $0.role == .result && $0.jobID == job.id }).count == 1,
+                      space.current?.status == .review else { throw InboxError.invalid }
+                try await capture("report")
+                print("PASS: independent agent, concurrent conversation, reminder and specialist result")
+                space.destination = .inbox
                 try await issue(.reply, text: "Why now?")
                 try await issue(.approve, text: "Check with QA before Friday.")
                 guard space.current?.messages.last?.role == .receipt else { throw InboxError.invalid }
