@@ -4,7 +4,7 @@ import ProactiveDomain
 
 // Launch a debug build with --ui-check. The app uses a temporary workspace.
 @MainActor
-func runInterfaceCheck(_ space: InboxStore) {
+func runInterfaceCheck(_ space: BotStore) {
     Task {
         let fm = FileManager.default
         let destination = fm.temporaryDirectory.appendingPathComponent("Proactive-Check-\(UUID().uuidString)")
@@ -25,113 +25,65 @@ func runInterfaceCheck(_ space: InboxStore) {
                 try bitmap.representation(using: .png, properties: [:])?.write(to: destination.appendingPathComponent(name + ".png"))
                 print("Captured \(name)")
             }
-            guard space.destination == .chat, space.chat?.messages.last?.offer == .pending else { throw InboxError.invalid }
-            try await capture("chat")
-            space.panel = .reminder
-            try await capture("reminder", sheet: true)
-            space.panel = .delegate
-            try await capture("delegate", sheet: true)
-            space.panel = nil
-            guard await space.submit(.init(.acceptHelp, "offer-launch", revision: space.inbox.revision)),
-                  let localJob = space.chat?.running.first, !space.busy else { throw InboxError.invalid }
-            guard await space.submit(.init(.cancelJob, localJob.id, revision: space.inbox.revision)),
-                  space.chat?.running.isEmpty == true else { throw InboxError.invalid }
-            space.advanceLocal(at: Date.now.addingTimeInterval(95))
-            precondition(space.chat?.messages.last?.id == "offer-launch-qa-followup")
-            space.reset()
-            space.toast = nil
-            space.destination = .inbox
-            try await capture("mac")
-            guard let item = space.current, item.id == "launch" else { throw InboxError.invalid }
-            space.panel = .sources(item)
-            try await capture("sources", sheet: true)
-            space.panel = .review(item, space.inbox.revision)
-            try await capture("review", sheet: true)
-            space.panel = nil
-            @MainActor func issue(_ kind: InboxCommand.Kind, _ target: String = "launch", text: String? = nil,
-                                  enabled: Bool? = nil) async throws {
-                let command = InboxCommand(kind, target, revision: space.inbox.revision, text: text, enabled: enabled)
-                guard await space.submit(command) else { throw InboxError.invalid }
-                space.toast = nil
+            guard space.current.id == Bot.originalID, space.bots.count == 1 else { throw BotError.missing }
+            try await capture("welcome")
+            space.creating = true
+            try await capture("create", sheet: true)
+            space.creating = false
+            try await Task.sleep(for: .milliseconds(380))
+            @MainActor func say(_ message: String) {
+                space.updateDraft(message, for: space.current.id)
+                space.send(to: space.current.id)
+                precondition(space.draft.isEmpty)
             }
-            try await issue(.reply, text: "What changed on GitHub?")
-            precondition(space.current?.messages.last?.role == .router)
-            try await capture("reply")
-            try await issue(.snooze)
-            precondition(space.filter == .snoozed && space.current?.status == .snoozed)
-            try await issue(.resume)
-            try await issue(.approve, text: "Wait for checkout checks.")
-            precondition(space.current?.messages.last?.role == .receipt && space.current?.status == .done)
-            try await capture("receipt")
-            space.destination = .connectors
-            try await issue(.connector, "drive", enabled: false)
-            precondition(!space.inbox.available("renewals"))
-            try await capture("connectors")
-            space.destination = .workflows
-            try await capture("workflows")
-            space.reset()
-            space.toast = nil
-            main.setContentSize(NSSize(width: 860, height: 620))
+            say("Remember that the team meets on Wednesdays.")
+            let original = space.current.id
+            space.updateDraft("Ask Jordan about the agenda", for: original)
+            try space.create("Product launch")
+            let launch = space.current.id
+            precondition(space.draft.isEmpty && space.messages.isEmpty)
+            try await capture("new-bot")
+            say("Remember that the release date is October 14.")
+            say("Remember that Maya owns the launch notes.")
+            say("What do you remember?")
+            guard let answer = space.messages.last?.text, answer.contains("October 14"), answer.contains("Maya"),
+                  !answer.contains("Wednesdays") else { throw BotError.storage }
+            space.updateDraft("Can we move the date?", for: launch)
+            try await capture("bots")
+            try space.create("Hiring")
+            let hiring = space.current.id
+            say("What do you remember?")
+            guard space.messages.last?.text.contains("haven’t") == true else { throw BotError.storage }
+            @MainActor func switchTo(_ id: String) throws {
+                guard let target = space.bots.first(where: { $0.id == id }) else { throw BotError.missing }
+                space.open(target)
+            }
+            try switchTo(original)
+            precondition(space.draft == "Ask Jordan about the agenda")
+            say("What do you remember?")
+            precondition(space.messages.last?.text.contains("Wednesdays") == true)
+            try switchTo(launch)
+            space.updateDraft("stale input", for: original)
+            precondition(space.draft == "Can we move the date?")
+            main.setContentSize(NSSize(width: 710, height: 510))
             try await capture("compact")
-            main.setContentSize(NSSize(width: 1280, height: 820))
+            main.setContentSize(NSSize(width: 1060, height: 730))
             main.appearance = NSAppearance(named: .darkAqua)
             try await capture("dark")
             main.appearance = NSAppearance(named: .aqua)
-            space.panel = .router
-            try await capture("router", sheet: true)
-            space.panel = nil
-            if CommandLine.arguments.contains("--router-check") {
-                guard let port = UInt16(ProcessInfo.processInfo.environment["PROACTIVE_TEST_PORT"] ?? "")
-                else { throw InboxError.invalid }
-                let client = try RouterClient(address: "http://127.0.0.1:\(port)")
-                try await space.connect(client)
-                guard space.inbox.sandbox else { throw InboxError.invalid }
-                space.toast = nil
-                let initial = space.inbox.revision
-                let stale = InboxCommand(.approve, "launch", revision: initial, text: "Outdated")
-                try await issue(.refresh, "release")
-                precondition(space.current?.sources.contains(where: { $0.id == "launch-qa-followup" }) == true)
-                let accepted = await space.submit(stale)
-                precondition(!accepted && space.current?.status == .review)
-                space.toast = nil
-                space.destination = .chat
-                try await capture("signal")
-                try await issue(.acceptHelp, "offer-launch-qa-followup")
-                guard let job = space.chat?.running.first, !space.busy else { throw InboxError.invalid }
-                try await issue(.chat, "main", text: "When is the board meeting?")
-                guard space.chat?.messages.last?.text.contains("1 PM PT") == true,
-                      space.chat?.running.first?.id == job.id else { throw InboxError.invalid }
-                try await capture("working")
-                let timer = InboxCommand(.schedule, "main", revision: space.inbox.revision,
-                                         text: "Review launch notes", dueAt: Int(Date.now.timeIntervalSince1970) + 3)
-                guard await space.submit(timer) else { throw InboxError.invalid }
-                space.panel = .activity
-                try await capture("activity", sheet: true)
-                space.panel = nil
-                for _ in 0..<36 {
-                    try await Task.sleep(for: .milliseconds(500))
-                    await space.sync()
-                    if space.chat?.running.isEmpty == true && space.chat?.scheduled.isEmpty == true { break }
-                }
-                guard let messages = space.chat?.messages,
-                      messages.filter({ $0.role == .reminder && $0.reminderID == timer.id }).count == 1,
-                      messages.filter({ $0.role == .result && $0.jobID == job.id }).count == 1,
-                      space.current?.status == .review else { throw InboxError.invalid }
-                try await capture("report")
-                print("PASS: independent agent, concurrent conversation, reminder and specialist result")
-                space.destination = .inbox
-                try await issue(.reply, text: "Why now?")
-                try await issue(.approve, text: "Check with QA before Friday.")
-                guard space.current?.messages.last?.role == .receipt else { throw InboxError.invalid }
-                try await capture("mcp")
-                space.disconnect()
-                space.toast = nil
-                precondition(space.current?.status == .review)
-                print("PASS: Router sync, MCP update and receipt, sample isolation")
-            }
+            try switchTo(hiring)
+            for index in 1...47 { say("Hiring note \(index)") }
+            try switchTo(launch)
+            try switchTo(hiring)
+            precondition(space.hasEarlier && space.messages.count == 60)
+            try await capture("long")
+            space.loadEarlier()
+            precondition(!space.hasEarlier && space.messages.count == 96 && space.messages.allSatisfy { $0.botID == hiring })
+            try switchTo(launch)
+            print("PASS: creation, drafts, isolated recall, stale composer and paginated history")
             if CommandLine.arguments.contains("--phone-preview") {
                 space.preview.start()
-                space.panel = .preview
+                space.previewOpen = true
                 try await Task.sleep(for: .milliseconds(900))
                 try await capture("phone", sheet: true)
                 guard let address = space.preview.url else {
@@ -144,7 +96,7 @@ func runInterfaceCheck(_ space: InboxStore) {
                 let http = URLSession(configuration: config)
                 let (data, _) = try await http.data(from: address)
                 precondition(String(decoding: data, as: UTF8.self).contains("Proactive"))
-                let (_, unavailable) = try await http.data(from: address.deletingLastPathComponent().appendingPathComponent("office-v1.json"))
+                let (_, unavailable) = try await http.data(from: address.deletingLastPathComponent().appendingPathComponent(BotArchive.filename))
                 precondition((unavailable as? HTTPURLResponse)?.statusCode == 404)
                 let base = address.deletingLastPathComponent()
                 let bundled = Bundle.main.resourceURL!.appendingPathComponent("Phone")
@@ -163,22 +115,15 @@ func runInterfaceCheck(_ space: InboxStore) {
                 try await capture("offline", sheet: true)
                 print("PASS: loopback preview, 7 static assets, POST rejection and private snapshot exclusion")
             }
-            space.panel = nil
-            try await Task.sleep(for: .milliseconds(450))
+            space.previewOpen = false
+            try await Task.sleep(for: .milliseconds(350))
             let folder = destination.appendingPathComponent("restore")
-            let local = InboxStore(directory: folder, sample: space.inbox)
-            let saved = await local.submit(InboxCommand(.snooze, "launch", revision: local.inbox.revision))
-            precondition(saved && local.storageWarning == nil)
-            let reopened = InboxStore(directory: folder, sample: space.inbox)
-            precondition(reopened.inbox.thread("launch")?.status == .snoozed)
-            let file = folder.appendingPathComponent("office-v1.json")
-            let damaged = Data("{".utf8)
-            try damaged.write(to: file)
-            let fallback = InboxStore(directory: folder, sample: space.inbox)
-            fallback.reset()
-            let original = try Data(contentsOf: file)
-            precondition(fallback.storageWarning != nil && original == damaged)
-            print("PASS: inbox interactions, sample persistence and recovery")
+            let local = try BotStore(directory: folder)
+            try local.create("Private notes")
+            local.updateDraft("Keep for later", for: local.current.id)
+            let reopened = try BotStore(directory: folder)
+            precondition(reopened.current.id == local.current.id && reopened.draft == "Keep for later")
+            print("PASS: selection and draft recovery")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

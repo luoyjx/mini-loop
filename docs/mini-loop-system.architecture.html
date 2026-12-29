@@ -4498,7 +4498,7 @@
         <div class="pulse-dot"></div>
         <h1>mini-loop Runtime Architecture</h1>
       </div>
-      <p class="subtitle">Python, Go and Rust runtimes, independent services and the Proactive Router Agent</p>
+      <p class="subtitle">Python, Go and Rust runtimes, independent services and Proactive’s local bot conversations</p>
     </div>
 
     <script id="archify-guided-views-data" type="application/json">[{"id":"turn-path","label":"One agent turn","focus":["clients","entry","authority","manager","session","agent","context","provider"],"note":"Authenticated owner → serialized session → provider. Nonfinite encoding fails before credentials/HTTP with bounded named error detail."},{"id":"tool-path","label":"Guarded tool execution","focus":["agent","toolPolicy","toolBackends","state","decisions","rustPolicy","rustExec","rustConfine","rustHarness","rustKnowledge","rustCoord","rustFlows","rustAssistant"],"note":"The permission gate admits tools. Rust requires shell confinement by default. Python and Go can select the same Linux helper."},{"id":"async-path","label":"Optional orchestration","focus":["manager","coordination","session","state"],"note":"Background, cron, teams, subagents, and the default-off workflow runtime feed later session turns."},{"id":"go-path","label":"Go port in progress","focus":["goEntry","goManaged","goFake","goSession","goGate","goBash","goFiles","goResources","goContext","goArchives","goChildren","goActions","goApprovals","goSecrets","goCron","goTeams","goPythonParser"],"note":"Explicit native SQLite; goals restore disarmed. Syntax/public/private/variable audits grant no authority. Final port acceptance open."},{"id":"personal-skill","label":"Capture a personal skill","focus":["clients","entry","authority","manager","session","skillDrafts","state","context"],"note":"Follow the authenticated-turn ledger, explicit user commit, durable owner file, and next-session activation without live rebinding."}]</script>
@@ -4546,7 +4546,7 @@
     <div class="diagram-container" data-detail-level="read">
       <svg viewBox="0 0 2500 7875" role="img" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="blueprint" data-quality-profile="showcase">
         <title id="archify-diagram-title">mini-loop Runtime Architecture</title>
-        <desc id="archify-diagram-description">Python, Go and Rust runtimes, independent services and the Proactive Router Agent</desc>
+        <desc id="archify-diagram-description">Python, Go and Rust runtimes, independent services and Proactive’s local bot conversations</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -4600,8 +4600,11 @@
         <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="9" x="35" y="6505" width="2310" height="742" rx="12" class="c-region" stroke-width="1"/>
         <text x="43" y="6523" class="t-cloud" font-size="9" font-weight="600">Rust runtime · configured extensions · shared Linux helper</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="10" x="35" y="7395" width="2310" height="357" rx="12" class="c-region" stroke-width="1"/>
-        <text x="43" y="7413" class="t-cloud" font-size="9" font-weight="600">Proactive chat and Router Agent · independent of the mini-loop runtimes</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="10" x="35" y="7395" width="2380" height="147" rx="12" class="c-region" stroke-width="1"/>
+        <text x="43" y="7413" class="t-cloud" font-size="9" font-weight="600">Proactive · one continuous conversation per bot</text>
+
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="11" x="505" y="7605" width="1360" height="147" rx="12" class="c-region" stroke-width="1"/>
+        <text x="513" y="7623" class="t-cloud" font-size="9" font-weight="600">Router Agent research sample · standalone, no client connection</text>
 
         <!-- Connection paths (before components for correct z-order) -->
         <path data-edge-from="clients" data-edge-to="entry" data-edge-label="request" data-edge-key="0" data-edge-id="request" data-composition-points="210,296;330,296" d="M 210 296 L 330 296" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
@@ -4736,11 +4739,11 @@
         <path data-edge-from="rustHarness" data-edge-to="rustAssistant" data-edge-key="129" data-edge-id="rust-rustAssistant" data-composition-points="726,6932;726,7038.5;1665,7038.5;1665,7145" d="M 726 6932 L 726 7030.5 Q 726 7038.5 734 7038.5 L 1657 7038.5 Q 1665 7038.5 1665 7046.5 L 1665 7145" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustAssistant" data-edge-to="rustInitiative" data-edge-key="130" data-edge-id="rust-watches" data-composition-points="1820,7186;1990,7186" d="M 1820 7186 L 1990 7186" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="rustInitiative" data-edge-to="rustProvider" data-edge-key="131" data-edge-id="rust-review" data-composition-points="2145,7145;2145,7121;1844,7121;1844,6891;1820,6891" d="M 2145 7145 L 2145 7129 Q 2145 7121 2137 7121 L 1852 7121 Q 1844 7121 1844 7113 L 1844 6899 Q 1844 6891 1836 6891 L 1820 6891" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Default" data-edge-key="132" data-edge-id="proactive-actions" data-composition-points="1030,7481;860,7481" d="M 1030 7481 L 860 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="AppleDomain" data-edge-to="AppleJSON" data-edge-label="Save locally" data-edge-key="133" data-edge-id="proactive-state" data-composition-points="550,7481;390,7481" d="M 550 7481 L 390 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="AppleUI" data-edge-to="ApplePreview" data-edge-label="Open preview" data-edge-key="134" data-edge-id="proactive-enable" data-composition-points="1340,7481;1510,7481" d="M 1340 7481 L 1510 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="ApplePreview" data-edge-to="PhoneWeb" data-edge-label="Bundled assets" data-edge-key="135" data-edge-id="proactive-assets" data-composition-points="1820,7481;1990,7481" d="M 1820 7481 L 1990 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="AppleUI" data-edge-to="ReferenceRouter" data-edge-label="Opt-in HTTP" data-edge-key="136" data-edge-id="proactive-connect" data-composition-points="1185,7522;1185,7650" d="M 1185 7522 L 1185 7650" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Select bot" data-edge-key="132" data-edge-id="proactive-actions" data-composition-points="1295,7481;1155,7481" d="M 1295 7481 L 1155 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="AppleDomain" data-edge-to="AppleStore" data-edge-label="Load and save" data-edge-key="133" data-edge-id="proactive-state" data-composition-points="890,7481;750,7481" d="M 890 7481 L 750 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="AppleUI" data-edge-to="ApplePreview" data-edge-label="Mac menu" data-edge-key="134" data-edge-id="proactive-enable" data-composition-points="1560,7481;1700,7481" d="M 1560 7481 L 1700 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="ApplePreview" data-edge-to="PhoneWeb" data-edge-label="Static files" data-edge-key="135" data-edge-id="proactive-assets" data-composition-points="1965,7481;2105,7481" d="M 1965 7481 L 2105 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="AppleJSON" data-edge-to="AppleStore" data-edge-label="Import once" data-edge-key="136" data-edge-id="proactive-import" data-composition-points="345,7481;485,7481" d="M 345 7481 L 485 7481" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="ReferenceRouter" data-edge-to="SpecialistHarness" data-edge-label="Job and result" data-edge-key="137" data-edge-id="proactive-delegate" data-composition-points="1340,7691;1510,7691" d="M 1340 7691 L 1510 7691" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="ReferenceRouter" data-edge-to="ConnectorFixture" data-edge-label="MCP · stdio" data-edge-key="138" data-edge-id="proactive-tools" data-composition-points="1030,7691;860,7691" d="M 1030 7691 L 860 7691" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
@@ -6028,73 +6031,85 @@
         <text data-detail="context" x="2145" y="7200" class="t-muted" font-size="9" text-anchor="middle">Evidence · tool-free review</text>
         </g>
 
-        <g id="node-AppleJSON" data-node-id="AppleJSON" data-node-label="Device-local JSON" tabindex="0" role="button" aria-label="Focus Device-local JSON, office-v1.json · sample only, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="database" data-node-sublabel="office-v1.json · sample only" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Device-local JSON · office-v1.json · sample only · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
-          <rect x="80" y="7440" width="310" height="82" rx="6" class="c-mask"/>
-          <rect x="80" y="7440" width="310" height="82" rx="6" class="c-database" stroke-width="1.5"/>
+        <g id="node-AppleJSON" data-node-id="AppleJSON" data-node-label="Legacy chat" tabindex="0" role="button" aria-label="Focus Legacy chat, office-v1.json · read only, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="database" data-node-sublabel="office-v1.json · read only" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Legacy chat · office-v1.json · read only · Proactive · one continuous conversation per bot</title>
+          <rect x="80" y="7440" width="265" height="82" rx="6" class="c-mask"/>
+          <rect x="80" y="7440" width="265" height="82" rx="6" class="c-database" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(86 7446) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-detail-anchor x="235" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Device-local JSON</text>
-        <text data-detail="context" x="235" y="7495" class="t-muted" font-size="9" text-anchor="middle">office-v1.json · sample only</text>
+          <text data-detail-anchor x="212.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Legacy chat</text>
+        <text data-detail="context" x="212.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">office-v1.json · read only</text>
         </g>
 
-        <g id="node-AppleDomain" data-node-id="AppleDomain" data-node-label="Offline simulation" tabindex="0" role="button" aria-label="Focus Offline simulation, Sample chat, reminders and jobs, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Sample chat, reminders and jobs" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Offline simulation · Sample chat, reminders and jobs · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
-          <rect x="550" y="7440" width="310" height="82" rx="6" class="c-mask"/>
-          <rect x="550" y="7440" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(556 7446) scale(0.6875)">
+        <g id="node-AppleStore" data-node-id="AppleStore" data-node-label="Device-local SQLite" tabindex="0" role="button" aria-label="Focus Device-local SQLite, bots-v1.sqlite · ordered history, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="database" data-node-sublabel="bots-v1.sqlite · ordered history" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Device-local SQLite · bots-v1.sqlite · ordered history · Proactive · one continuous conversation per bot</title>
+          <rect x="485" y="7440" width="265" height="82" rx="6" class="c-mask"/>
+          <rect x="485" y="7440" width="265" height="82" rx="6" class="c-database" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(491 7446) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-detail-anchor x="617.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Device-local SQLite</text>
+        <text data-detail="context" x="617.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">bots-v1.sqlite · ordered history</text>
+        </g>
+
+        <g id="node-AppleDomain" data-node-id="AppleDomain" data-node-label="Offline replies" tabindex="0" role="button" aria-label="Focus Offline replies, Only the selected bot’s history, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Only the selected bot’s history" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Offline replies · Only the selected bot’s history · Proactive · one continuous conversation per bot</title>
+          <rect x="890" y="7440" width="265" height="82" rx="6" class="c-mask"/>
+          <rect x="890" y="7440" width="265" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(896 7446) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-detail-anchor x="705" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Offline simulation</text>
-        <text data-detail="context" x="705" y="7495" class="t-muted" font-size="9" text-anchor="middle">Sample chat, reminders and jobs</text>
+          <text data-detail-anchor x="1022.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Offline replies</text>
+        <text data-detail="context" x="1022.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Only the selected bot’s history</text>
         </g>
 
-        <g id="node-AppleUI" data-node-id="AppleUI" data-node-label="Proactive · SwiftUI chat" tabindex="0" role="button" aria-label="Focus Proactive · SwiftUI chat, macOS 14+ · iOS 17+ unverified, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="macOS 14+ · iOS 17+ unverified" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Proactive · SwiftUI chat · macOS 14+ · iOS 17+ unverified · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
-          <rect x="1030" y="7440" width="310" height="82" rx="6" class="c-mask"/>
-          <rect x="1030" y="7440" width="310" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1036 7446) scale(0.6875)">
+        <g id="node-AppleUI" data-node-id="AppleUI" data-node-label="SwiftUI bot list and chat" tabindex="0" role="button" aria-label="Focus SwiftUI bot list and chat, macOS 14+ · iOS 17+ unverified, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="macOS 14+ · iOS 17+ unverified" data-node-context="Proactive · one continuous conversation per bot">
+          <title>SwiftUI bot list and chat · macOS 14+ · iOS 17+ unverified · Proactive · one continuous conversation per bot</title>
+          <rect x="1295" y="7440" width="265" height="82" rx="6" class="c-mask"/>
+          <rect x="1295" y="7440" width="265" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1301 7446) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-detail-anchor x="1185" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Proactive · SwiftUI chat</text>
-        <text data-detail="context" x="1185" y="7495" class="t-muted" font-size="9" text-anchor="middle">macOS 14+ · iOS 17+ unverified</text>
+          <text data-detail-anchor x="1427.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">SwiftUI bot list and chat</text>
+        <text data-detail="context" x="1427.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">macOS 14+ · iOS 17+ unverified</text>
         </g>
 
-        <g id="node-ApplePreview" data-node-id="ApplePreview" data-node-label="Mac phone preview" tabindex="0" role="button" aria-label="Focus Mac phone preview, Local WebKit · optional LAN, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Local WebKit · optional LAN" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Mac phone preview · Local WebKit · optional LAN · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
-          <rect x="1510" y="7440" width="310" height="82" rx="6" class="c-mask"/>
-          <rect x="1510" y="7440" width="310" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1516 7446) scale(0.6875)">
+        <g id="node-ApplePreview" data-node-id="ApplePreview" data-node-label="Mac menu · iPhone preview" tabindex="0" role="button" aria-label="Focus Mac menu · iPhone preview, Local WebKit · optional LAN, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Local WebKit · optional LAN" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Mac menu · iPhone preview · Local WebKit · optional LAN · Proactive · one continuous conversation per bot</title>
+          <rect x="1700" y="7440" width="265" height="82" rx="6" class="c-mask"/>
+          <rect x="1700" y="7440" width="265" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1706 7446) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-detail-anchor x="1665" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Mac phone preview</text>
-        <text data-detail="context" x="1665" y="7495" class="t-muted" font-size="9" text-anchor="middle">Local WebKit · optional LAN</text>
+          <text data-detail-anchor x="1832.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Mac menu · iPhone preview</text>
+        <text data-detail="context" x="1832.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Local WebKit · optional LAN</text>
         </g>
 
-        <g id="node-PhoneWeb" data-node-id="PhoneWeb" data-node-label="Phone web demo" tabindex="0" role="button" aria-label="Focus Phone web demo, Separate localStorage, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Separate localStorage" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Phone web demo · Separate localStorage · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
-          <rect x="1990" y="7440" width="310" height="82" rx="6" class="c-mask"/>
-          <rect x="1990" y="7440" width="310" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(1996 7446) scale(0.6875)">
+        <g id="node-PhoneWeb" data-node-id="PhoneWeb" data-node-label="Phone web demo" tabindex="0" role="button" aria-label="Focus Phone web demo, Separate browser storage, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Separate browser storage" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Phone web demo · Separate browser storage · Proactive · one continuous conversation per bot</title>
+          <rect x="2105" y="7440" width="265" height="82" rx="6" class="c-mask"/>
+          <rect x="2105" y="7440" width="265" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(2111 7446) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-detail-anchor x="2145" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Phone web demo</text>
-        <text data-detail="context" x="2145" y="7495" class="t-muted" font-size="9" text-anchor="middle">Separate localStorage</text>
+          <text data-detail-anchor x="2237.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Phone web demo</text>
+        <text data-detail="context" x="2237.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Separate browser storage</text>
         </g>
 
-        <g id="node-ReferenceRouter" data-node-id="ReferenceRouter" data-node-label="Router Agent · Node.js sample" tabindex="0" role="button" aria-label="Focus Router Agent · Node.js sample, Replies, reminders and triage, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Replies, reminders and triage" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Router Agent · Node.js sample · Replies, reminders and triage · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
+        <g id="node-ReferenceRouter" data-node-id="ReferenceRouter" data-node-label="Router Agent · Node.js sample" tabindex="0" role="button" aria-label="Focus Router Agent · Node.js sample, Replies, reminders and triage, Router Agent research sample · standalone, no client connection" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Replies, reminders and triage" data-node-context="Router Agent research sample · standalone, no client connection">
+          <title>Router Agent · Node.js sample · Replies, reminders and triage · Router Agent research sample · standalone, no client connection</title>
           <rect x="1030" y="7650" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1030" y="7650" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1036 7656) scale(0.6875)">
@@ -6104,8 +6119,8 @@
         <text data-detail="context" x="1185" y="7705" class="t-muted" font-size="9" text-anchor="middle">Replies, reminders and triage</text>
         </g>
 
-        <g id="node-SpecialistHarness" data-node-id="SpecialistHarness" data-node-label="Specialist harness" tabindex="0" role="button" aria-label="Focus Specialist harness, Read-only sample · child process, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Read-only sample · child process" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>Specialist harness · Read-only sample · child process · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
+        <g id="node-SpecialistHarness" data-node-id="SpecialistHarness" data-node-label="Specialist harness" tabindex="0" role="button" aria-label="Focus Specialist harness, Read-only sample · child process, Router Agent research sample · standalone, no client connection" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Read-only sample · child process" data-node-context="Router Agent research sample · standalone, no client connection">
+          <title>Specialist harness · Read-only sample · child process · Router Agent research sample · standalone, no client connection</title>
           <rect x="1510" y="7650" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="1510" y="7650" width="310" height="82" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1516 7656) scale(0.6875)">
@@ -6115,8 +6130,8 @@
         <text data-detail="context" x="1665" y="7705" class="t-muted" font-size="9" text-anchor="middle">Read-only sample · child process</text>
         </g>
 
-        <g id="node-ConnectorFixture" data-node-id="ConnectorFixture" data-node-label="MCP sample server" tabindex="0" role="button" aria-label="Focus MCP sample server, Simulated office connectors, Proactive chat and Router Agent · independent of the mini-loop runtimes" aria-pressed="false" data-node-kind="external" data-node-sublabel="Simulated office connectors" data-node-context="Proactive chat and Router Agent · independent of the mini-loop runtimes">
-          <title>MCP sample server · Simulated office connectors · Proactive chat and Router Agent · independent of the mini-loop runtimes</title>
+        <g id="node-ConnectorFixture" data-node-id="ConnectorFixture" data-node-label="MCP sample server" tabindex="0" role="button" aria-label="Focus MCP sample server, Simulated office connectors, Router Agent research sample · standalone, no client connection" aria-pressed="false" data-node-kind="external" data-node-sublabel="Simulated office connectors" data-node-context="Router Agent research sample · standalone, no client connection">
+          <title>MCP sample server · Simulated office connectors · Router Agent research sample · standalone, no client connection</title>
           <rect x="550" y="7650" width="310" height="82" rx="6" class="c-mask"/>
           <rect x="550" y="7650" width="310" height="82" rx="6" class="c-external" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(556 7656) scale(0.6875)">
@@ -6509,25 +6524,25 @@
 
 
 
-        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Default" data-edge-key="132" data-edge-id="proactive-actions">
-          <rect x="923.2" y="7461" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="945" y="7471" class="t-muted" font-size="8" text-anchor="middle">Default</text>
+        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="AppleDomain" data-edge-label="Select bot" data-edge-key="132" data-edge-id="proactive-actions">
+          <rect x="1196" y="7461" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="1225" y="7471" class="t-muted" font-size="8" text-anchor="middle">Select bot</text>
         </g>
-        <g data-detail="context" data-edge-from="AppleDomain" data-edge-to="AppleJSON" data-edge-label="Save locally" data-edge-key="133" data-edge-id="proactive-state">
-          <rect x="436.2" y="7461" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="470" y="7471" class="t-muted" font-size="8" text-anchor="middle">Save locally</text>
+        <g data-detail="context" data-edge-from="AppleDomain" data-edge-to="AppleStore" data-edge-label="Load and save" data-edge-key="133" data-edge-id="proactive-state">
+          <rect x="783.8" y="7461" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="820" y="7471" class="t-muted" font-size="8" text-anchor="middle">Load and save</text>
         </g>
-        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="ApplePreview" data-edge-label="Open preview" data-edge-key="134" data-edge-id="proactive-enable">
-          <rect x="1391.2" y="7461" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="1425" y="7471" class="t-muted" font-size="8" text-anchor="middle">Open preview</text>
+        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="ApplePreview" data-edge-label="Mac menu" data-edge-key="134" data-edge-id="proactive-enable">
+          <rect x="1605.8" y="7461" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1630" y="7471" class="t-muted" font-size="8" text-anchor="middle">Mac menu</text>
         </g>
-        <g data-detail="context" data-edge-from="ApplePreview" data-edge-to="PhoneWeb" data-edge-label="Bundled assets" data-edge-key="135" data-edge-id="proactive-assets">
-          <rect x="1866.4" y="7461" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="1905" y="7471" class="t-muted" font-size="8" text-anchor="middle">Bundled assets</text>
+        <g data-detail="context" data-edge-from="ApplePreview" data-edge-to="PhoneWeb" data-edge-label="Static files" data-edge-key="135" data-edge-id="proactive-assets">
+          <rect x="2001.2" y="7461" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="2035" y="7471" class="t-muted" font-size="8" text-anchor="middle">Static files</text>
         </g>
-        <g data-detail="context" data-edge-from="AppleUI" data-edge-to="ReferenceRouter" data-edge-label="Opt-in HTTP" data-edge-key="136" data-edge-id="proactive-connect">
-          <rect x="1153.6" y="7576" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="1185" y="7586" class="t-muted" font-size="8" text-anchor="middle">Opt-in HTTP</text>
+        <g data-detail="context" data-edge-from="AppleJSON" data-edge-to="AppleStore" data-edge-label="Import once" data-edge-key="136" data-edge-id="proactive-import">
+          <rect x="383.6" y="7461" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="415" y="7471" class="t-muted" font-size="8" text-anchor="middle">Import once</text>
         </g>
         <g data-detail="context" data-edge-from="ReferenceRouter" data-edge-to="SpecialistHarness" data-edge-label="Job and result" data-edge-key="137" data-edge-id="proactive-delegate">
           <rect x="1386.4" y="7671" width="77.2" height="14" rx="3" class="c-mask"/>
@@ -6756,14 +6771,14 @@
       <div class="card">
         <div class="card-header">
           <div class="card-dot orange"></div>
-          <h3>Proactive chat and independent Router Agent</h3>
+          <h3>Proactive · one conversation per bot</h3>
         </div>
         <ul>
-          <li>&bull; SwiftUI shows one conversation on macOS 14+ and in the unverified iOS 17+ target. The offline simulation saves progress on the device in office-v1.json.</li>
-          <li>&bull; The Router Agent replies to short requests, schedules reminders and offers help when important events arrive. The sample uses a bundled MCP server over stdio to simulate office tools.</li>
-          <li>&bull; The agent delegates longer work to a read-only specialist child process. It can answer other messages, track or cancel jobs and return results to the same conversation.</li>
-          <li>&bull; When connected, the active client polls GET /v1/inbox and sends commands to POST /v1/commands. The Node.js sample listens on 127.0.0.1:48761 and keeps state in memory. It uses no live provider or mini-loop runtime.</li>
-          <li>&bull; The Mac opens the bundled phone page in a WKWebView and can share its static files over the LAN by QR code. Each browser stores demo progress in its own localStorage, separate from native chat.</li>
+          <li>&bull; The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Creating another bot starts a separate topic with its own history and draft.</li>
+          <li>&bull; The macOS 14+ and unverified iOS 17+ targets share local logic. Replies use fixed rules and only the selected bot’s history. The client works independently of mini-loop and the Router Agent.</li>
+          <li>&bull; On each device, bots-v1.sqlite stores the bots, selection, drafts and ordered messages with no 80-message cutoff. The first import reads the chat in office-v1.json if present and leaves the original file intact.</li>
+          <li>&bull; The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.</li>
+          <li>&bull; The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services.</li>
         </ul>
       </div>
 

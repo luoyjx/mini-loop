@@ -1,0 +1,219 @@
+import Foundation
+import ProactiveDomain
+import Testing
+
+private func withBotDirectory(_ test: (URL) throws -> Void) throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: folder) }
+    try test(folder)
+}
+
+private func legacyBotSample() throws -> Inbox {
+    let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    let file = tests.appendingPathComponent("../../../../../docs/proactive/work-sample.js").standardizedFileURL
+    return try Inbox.sample(Data(contentsOf: file))
+}
+
+@Test func reopeningRestoresSelectionAndIndependentDrafts() throws {
+    try withBotDirectory { folder in
+        let original = Bot.originalID
+        let second: String
+        do {
+            let archive = try BotArchive(directory: folder)
+            let initial = try archive.bots()
+            #expect(initial.map(\.name) == ["Proactive"])
+            #expect(try archive.selectedID() == original)
+            try archive.saveDraft("Unfinished proposal", for: original)
+            second = try archive.create(named: "Design")
+            #expect(try archive.selectedID() == second)
+            #expect(try archive.messages(for: second).isEmpty)
+            try archive.saveDraft("Color ideas\n  🔵", for: second)
+            try archive.create(named: "Research")
+            try archive.select(second)
+        }
+        let reopened = try BotArchive(directory: folder)
+        let bots = try reopened.bots()
+        #expect(try reopened.selectedID() == second)
+        #expect(bots.first { $0.id == original }?.draft == "Unfinished proposal")
+        #expect(bots.first { $0.id == second }?.draft == "Color ideas\n  🔵")
+        let sent = try reopened.send("  Choose blue. \n", to: second)
+        #expect(sent.map(\.isUser) == [true, false])
+        #expect(sent.first?.text == "Choose blue.")
+        #expect(try reopened.messages(for: second) == sent)
+        let updated = try reopened.bots()
+        #expect(updated.first { $0.id == original }?.draft == "Unfinished proposal")
+        #expect(updated.first { $0.id == second }?.draft == "")
+        #expect(updated.first { $0.id == second }?.lastMessage == sent.last?.text)
+    }
+}
+
+@Test func historyPagesUseSequenceAcrossEqualTimesAndOtherBots() throws {
+    try withBotDirectory { folder in
+        let id: String
+        var expected: [BotMessage] = []
+        do {
+            let archive = try BotArchive(directory: folder)
+            id = try archive.create(named: "Project")
+            for index in 0..<53 {
+                let text = index == 0 ? "Remember that the pilot starts in May" : "Entry \(index)"
+                let turn = try archive.send(text, to: id)
+                #expect(turn.first?.time == turn.last?.time)
+                expected += turn
+                if index == 20 { try archive.send("Other conversation", to: Bot.originalID) }
+            }
+        }
+        let archive = try BotArchive(directory: folder)
+        let latest = try archive.messages(for: id)
+        #expect(latest.count == 60)
+        let cursor = try #require(latest.first?.id)
+        let older = try archive.messages(for: id, before: cursor)
+        #expect(older.count == 46)
+        #expect(older + latest == expected)
+        let start = try #require(older.first?.id)
+        #expect(try archive.messages(for: id, before: start).isEmpty)
+        for limit in [0, 501] {
+            #expect(throws: BotError.input) { try archive.messages(for: id, limit: limit) }
+        }
+        let first = try archive.send("What did I say first?", to: id)
+        let notes = try archive.send("What do you remember?", to: id)
+        #expect(first.last?.text.contains("pilot starts in May") == true)
+        #expect(notes.last?.text == "• the pilot starts in May")
+    }
+}
+
+@Test func botRecallNeverUsesAnotherBotsMessagesOrNotes() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let a = Bot.originalID
+        try archive.send("Remember that room A is booked", to: a)
+        let b = try archive.create(named: "Home")
+        let first = try archive.send("What did I say?", to: b)
+        #expect(first.last?.text.contains("first message") == true)
+        try archive.send("记住：带上雨伞", to: b)
+        let home = try archive.messages(for: b)
+        try archive.select(a)
+        let recent = try archive.send("What did I say last?", to: a)
+        #expect(recent.last?.text.contains("room A is booked") == true)
+        let notes = try archive.send("What do you remember?", to: a)
+        #expect(notes.last?.text == "• room A is booked")
+        #expect(try archive.messages(for: b) == home)
+        try archive.select(b)
+        let other = try archive.send("你记得什么？", to: b)
+        #expect(other.last?.text == "• 带上雨伞")
+        #expect(other.allSatisfy { $0.botID == b })
+    }
+}
+
+@Test func botNamesTrimAndRejectCanonicalDuplicatesWithoutChangingFocus() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = try archive.create(named: "\n Café Plan \t")
+        for duplicate in ["  CAFE\u{301} PLAN  ", "Café Plan", " proactive "] {
+            #expect(throws: BotError.duplicate) { try archive.create(named: duplicate) }
+        }
+        let limit = String(repeating: "🌱", count: 24)
+        for invalid in ["", " \n ", "a\nb", "a\u{0}b", limit + "x"] {
+            #expect(throws: BotError.name) { try archive.create(named: invalid) }
+        }
+        #expect(try archive.selectedID() == id)
+        let bots = try archive.bots()
+        #expect(bots.count == 2)
+        #expect(bots.first { $0.id == id }?.name == "Café Plan")
+        let atLimit = try archive.create(named: limit)
+        #expect(try archive.selectedID() == atLimit)
+    }
+}
+
+@Test func rejectedOperationsKeepHistoryAndDraftsAndBoundTextRoundTrips() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = try archive.create(named: "O'Brien’s SQL notes")
+        let draft = "SELECT '🌱';\u{0}still here"
+        try archive.saveDraft(draft, for: id)
+        let limit = String(repeating: "🌱", count: 2000)
+        for invalid in [" \n", limit + "x"] {
+            #expect(throws: BotError.input) { try archive.send(invalid, to: id) }
+        }
+        #expect(throws: BotError.missing) { try archive.select("absent") }
+        #expect(throws: BotError.missing) { try archive.saveDraft(draft, for: "absent") }
+        #expect(throws: BotError.missing) { try archive.send(draft, to: "absent") }
+        #expect(try archive.selectedID() == id)
+        #expect(try archive.messages(for: id).isEmpty)
+        let bots = try archive.bots()
+        #expect(bots.first { $0.id == id }?.draft == draft)
+        try archive.send(draft, to: id)
+        try archive.send(limit, to: id)
+        let rows = try archive.messages(for: id)
+        #expect(rows.filter(\.isUser).map(\.text) == [draft, limit])
+    }
+}
+
+@Test func scriptedLaunchAndAutomaticFollowUpStartWithACleanWelcome() throws {
+    let seed = try legacyBotSample()
+    let observed = try #require(seed.advancingSample(at: 100, observe: true))
+    for sample in [seed, observed] {
+        try withBotDirectory { folder in
+            let file = folder.appendingPathComponent("office-v1.json")
+            let original = try JSONEncoder().encode(sample)
+            try original.write(to: file)
+            let archive = try BotArchive(directory: folder)
+            let rows = try archive.messages(for: Bot.originalID)
+            #expect(!archive.importWarning)
+            #expect(rows.count == 1)
+            #expect(rows.first?.isUser == false)
+            #expect(rows.first?.text.contains("Proactive") == true)
+            #expect(try Data(contentsOf: file) == original)
+        }
+    }
+}
+
+@Test func realLegacyConversationImportsOnceInOrderAndPreservesBothFiles() throws {
+    try withBotDirectory { folder in
+        let file = folder.appendingPathComponent("office-v1.json")
+        let personal = folder.appendingPathComponent("workspace-v1.json")
+        let untouched = Data("personal workspace".utf8)
+        try untouched.write(to: personal)
+        let seed = try legacyBotSample()
+        let command = InboxCommand(.chat, "main", revision: seed.revision, text: "Remember that May 8 is reserved")
+        let prior = try seed.preview(command, at: 12345)
+        let lines = try #require(prior.assistant?.messages)
+        let original = try JSONEncoder().encode(prior)
+        try original.write(to: file)
+        let imported: [BotMessage]
+        do {
+            let archive = try BotArchive(directory: folder)
+            #expect(!archive.importWarning)
+            imported = try archive.messages(for: Bot.originalID)
+            #expect(imported.map(\.text) == lines.map(\.text))
+            #expect(imported.map(\.isUser) == lines.map { $0.role == .user })
+            #expect(imported.map(\.originalStamp) == lines.map(\.stamp))
+            #expect(imported.last?.time == Date(timeIntervalSince1970: 12345))
+        }
+        let reopened = try BotArchive(directory: folder)
+        #expect(try reopened.messages(for: Bot.originalID) == imported)
+        let recalled = try reopened.send("What do you remember?", to: Bot.originalID)
+        #expect(recalled.last?.text == "• May 8 is reserved")
+        #expect(try Data(contentsOf: file) == original)
+        #expect(try Data(contentsOf: personal) == untouched)
+    }
+}
+
+@Test func corruptLegacyDataIsPreservedAndAnInvalidDatabaseIsNeverReset() throws {
+    let invalid = Data(repeating: 0x7f, count: 1024)
+    try withBotDirectory { folder in
+        let file = folder.appendingPathComponent("office-v1.json")
+        try invalid.write(to: file)
+        let archive = try BotArchive(directory: folder)
+        #expect(archive.importWarning)
+        #expect(try archive.selectedID() == Bot.originalID)
+        #expect(try Data(contentsOf: file) == invalid)
+    }
+    try withBotDirectory { folder in
+        let database = folder.appendingPathComponent(BotArchive.filename)
+        try invalid.write(to: database)
+        #expect(throws: BotError.storage) { try BotArchive(directory: folder) }
+        #expect(try Data(contentsOf: database) == invalid)
+    }
+}

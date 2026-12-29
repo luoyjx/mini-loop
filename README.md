@@ -21,7 +21,7 @@ orchestration remain explicit choices.
 | Run the opt-in Temporal Task HTTP server | [Task server](deepagents-server/TASK_SERVER.md) |
 | Inspect the optional Temporal experiment | [Temporal fault prototype](deepagents-server/TEMPORAL_PROTOTYPE.md) |
 | Try the proactive personal-assistant demo (Go) | [Go assistant demo](go/assistant/README.md) |
-| Try Proactive chat on a Mac or in an iPhone browser | [Apple clients](apple/README.md) · [Router Agent example](proactive-router/README.md) |
+| Keep a separate conversation for each bot | [Proactive Apple client](apple/README.md) · [iPhone web preview](docs/proactive/phone.html) |
 | Understand one request | [How one turn works](#how-one-turn-works) |
 | Decide what to enable | [Runtime posture](#runtime-posture) |
 | Integrate over HTTP or Python | [Use the runtime](#use-the-runtime) |
@@ -275,19 +275,23 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-29**, baseline `815328a`. The
-[Proactive chat](apple/README.md) keeps replies, reminders, offers of help
-and delegated results in one conversation. The independent
-[Router Agent](proactive-router/README.md) can answer new messages while a
-specialist works in a separate process. The Apple clients default to an
-offline simulation. See the [implementation checks](docs/audits/proactive-chat-2026-12-29.md).
+Architecture review **2026-12-29**, baseline `833ea8f`. The
+[Proactive client](apple/README.md) now has a bot list and one continuous
+conversation per bot. SQLite stores messages and drafts locally. The
+[Router Agent research sample](proactive-router/README.md) runs separately
+and has no connection to this client. The mini-loop runtimes are unchanged.
+See the [implementation checks](docs/audits/proactive-bots-2026-12-29.md).
 
-Previous review **2026-12-29**, baseline `f0c59c3`. The
-[Proactive work inbox](apple/README.md) opens a local sample by default.
-Users can connect the native client to an independent Router that owns
-workflows and connector access. The [reference Router](proactive-router/README.md)
-uses a bundled MCP server with sample data. The mini-loop runtimes remain
-unchanged. See the [implementation checks](docs/audits/proactive-office-2026-12-29.md).
+Previous review **2026-12-29**, baseline `815328a`. The earlier
+[chat prototype](docs/audits/proactive-chat-2026-12-29.md) combined
+reminders, offers of help and delegated results in one conversation.
+The independent Router Agent could answer new messages while a specialist
+worked in a separate process.
+
+Previous review **2026-12-29**, baseline `f0c59c3`. The earlier
+[work inbox](docs/audits/proactive-office-2026-12-29.md) offered an
+optional connection to a standalone Router with a bundled MCP server
+and sample office data.
 
 Previous review **2026-12-29**, baseline `9ebb802`. The
 [Apple client design review](docs/audits/proactive-apple-client-design-2026-12-29.md)
@@ -2051,61 +2055,56 @@ flowchart LR
     GoCI["Operator GitHub arm64 acceptance job<br/>fixed public images · Source then full / vet / race<br/>3 GiB · two cores · offline test containers"]
     GoContractInputs --> GoCI --> GoContractEvidence
 
-    subgraph Proactive["Proactive chat and Router Agent · independent of the mini-loop runtimes"]
+    subgraph Proactive["Proactive · one continuous conversation per bot"]
         direction LR
-        AppleJSON["Device-local JSON<br/>office-v1.json · sample only"]
-        AppleDomain["Offline simulation<br/>sample chat, reminders and jobs"]
-        AppleUI["Proactive · SwiftUI chat<br/>macOS 14+ · iOS 17+ source unverified"]
+        AppleJSON["Legacy chat<br/>office-v1.json · read only"]
+        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
+        AppleDomain["Offline replies<br/>only the selected bot’s history"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified"]
+        ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
+        PhoneWeb["Phone web demo<br/>separate browser storage"]
+        AppleUI -->|select bot| AppleDomain
+        AppleDomain -->|load and save| AppleStore
+        AppleJSON -->|import once| AppleStore
+        AppleUI -->|Mac menu| ApplePreview
+        ApplePreview -->|static files| PhoneWeb
+    end
+
+    subgraph RouterResearch["Router Agent research sample · standalone, no client connection"]
+        direction LR
         ReferenceRouter["Router Agent · Node.js sample<br/>replies, reminders and triage"]
         ConnectorFixture["MCP sample server<br/>simulated office connectors"]
         SpecialistHarness["Specialist harness<br/>read-only sample · child process"]
-        ApplePreview["Mac phone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>separate localStorage"]
-        AppleUI -->|default| AppleDomain
-        AppleDomain -->|save locally| AppleJSON
-        AppleUI -->|opt-in HTTP| ReferenceRouter
         ReferenceRouter -->|MCP · stdio| ConnectorFixture
         ReferenceRouter -->|job and result| SpecialistHarness
-        AppleUI -->|open preview| ApplePreview
-        ApplePreview -->|bundled assets only| PhoneWeb
     end
 ```
 <!-- architecture-map:end -->
 
-**Proactive boundary.** The [Apple client](apple/README.md) presents one
-work conversation. The independent [Router Agent](proactive-router/README.md)
-answers lightweight requests, schedules reminders and asks whether the
-user wants help with important events. It delegates longer work to a
-read-only specialist harness in a child process. The agent can keep
-chatting, track or cancel the job and post its result in the same
-conversation. Neither component depends on a mini-loop runtime.
+**Proactive boundary.** The [Apple client](apple/README.md) starts with one
+bot named Proactive. Selecting a bot resumes its single conversation and
+restores its draft. Create another bot to keep a new topic separate.
+Replies use local rules and draw only on the selected bot’s history.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.
-By default an offline simulation saves progress in `office-v1.json` on the
-device, leaving the earlier prototype's `workspace-v1.json` untouched.
-After an explicit connection, the active native client polls `GET /v1/inbox`
-and submits commands to `POST /v1/commands` over HTTPS or local HTTP on
-`127.0.0.1`. The client keeps the connected conversation in memory.
+On each device, `bots-v1.sqlite` stores the bot list, selected bot, drafts
+and ordered messages. The history can grow past the previous 80-message
+limit. On first setup, the client imports the main chat from
+`office-v1.json` if it contains prior user interactions. If the chat
+contains only the scripted launch example and its automatic QA update,
+Proactive starts with a fresh welcome. The client leaves the original
+file and the personal prototype’s `workspace-v1.json` untouched.
 
-With permission, the native client schedules local reminder notifications.
-It can also notify the user of important events and completed briefs when
-the app is running and sees those messages. The prototype has no APNs
-integration.
+The Mac menu opens the bundled [iPhone preview](docs/proactive/phone.html)
+in a local `WKWebView`. The optional read-only LAN preview serves only the
+static web assets. Each browser keeps its own data, separate from the
+native database.
 
-The Node.js 22 sample listens on `127.0.0.1:48761` and keeps reminders
-and job state for the lifetime of that process. Replies use local rules.
-The agent polls a bundled MCP server over stdio for simulated office
-events. Only high-priority events prompt an offer to prepare a brief.
-The user can dismiss the offer or request the brief. Approving a draft
-requires a separate review. The sample uses no live provider accounts
-and sends nothing to outside recipients.
-
-On the Mac, opening the [phone demo](docs/proactive/phone.html) loads the
-bundled page in a 402-point-wide `WKWebView` without starting a network
-listener. Enabling QR preview starts a read-only LAN listener for those
-same static files. WebKit on the Mac and Safari on the iPhone each keep
-their own progress in `localStorage` for the page's origin. Neither can
-read or update the native chat. The QR preview only shares sample assets.
+**Router research boundary.** The [Node.js Router Agent](proactive-router/README.md)
+remains a standalone research example with a bundled MCP sample server and
+a read-only specialist child process. The current Apple client and browser
+preview have no Router connection, remote push integration or dependency
+on a mini-loop runtime.
 
 **Rust boundary.** `mini-loop` runs independently. Its server and CLI use
 the same runtime, with shared message types in `ml-protocol`. The model
@@ -4544,8 +4543,8 @@ separate acceptance.
 
 | Path | Responsibility |
 |---|---|
-| [`apple/`](apple/README.md) | Proactive SwiftUI chat, offline simulation, optional Router Agent connection and local WebKit phone preview with optional LAN access |
-| [`proactive-router/`](proactive-router/README.md) | Standalone Node.js Router Agent, sample MCP server and read-only specialist harness |
+| [`apple/`](apple/README.md) | SwiftUI bot list, one conversation per bot, device-local SQLite storage and Mac menu access to the iPhone preview |
+| [`proactive-router/`](proactive-router/README.md) | Standalone research example with a Node.js Router Agent, sample MCP server and read-only specialist harness |
 | [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |
@@ -4693,7 +4692,8 @@ Check the Python contract snapshot before extending the Go port:
 | How do typed judgments and Jev integrate? | [Typed decisions](docs/DECISIONS.md) |
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
-| How does the Router Agent keep chatting while a specialist works? | [Proactive chat](apple/README.md) · [Router Agent contract](proactive-router/README.md) · [Implementation checks](docs/audits/proactive-chat-2026-12-29.md) |
+| How do I keep topics separate and resume a conversation? | [Proactive bots](apple/README.md) · [Implementation checks](docs/audits/proactive-bots-2026-12-29.md) |
+| How did the earlier prototype delegate work? | [Standalone Router Agent](proactive-router/README.md) · [Earlier chat checks](docs/audits/proactive-chat-2026-12-29.md) |
 | What did the earlier Go assistant proposal cover? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
 | How was the earlier integration structured? | [Proposed packages, interfaces and tests](docs/PROACTIVE_CODE_ARCHITECTURE.md) · [Dependency diagram](docs/proactive/modules.html) |
 | What did the original Apple prototype demonstrate? | [Earlier client design review](docs/audits/proactive-apple-client-design-2026-12-29.md) |

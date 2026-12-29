@@ -2,9 +2,9 @@
 
 ## 摘要
 
-美国办公版以持续对话为首页。Router Agent 在重要事件发生时解释原因，主动询问是否需要帮助，也能即时回答问题和安排提醒。用户确认后，专业 Agent 异步处理简报，结果回到原对话。收件箱负责证据、草稿和审批。参见 [Apple 客户端](../../apple/README.md)、[独立 Router Agent 与 MCP 示例](../../proactive-router/README.md)和[本轮交互验证](../audits/proactive-chat-2026-12-29.md)。
+一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。对话中只保留消息和输入框。
 
-在[手机网页](phone.html)点 **Prepare brief**，接着问 “When is the board meeting?”，再输入 “Remind me in 10 seconds to check QA”。后台任务、回答、提醒和报告出现在同一页。点击右上角时钟可以取消任务或提醒，托盘可打开工作记录。网页和 SwiftUI 共用[初始内容](work-sample.js)。网页只使用浏览器本地记录，重开时补发到期消息。Mac 版有 402 点 WebKit 预览。原生 iOS 目标仍待 iOS SDK 构建和设备验证。
+在[手机网页](phone.html)用 “Remember that Maya owns the launch notes.” 留下一条记录，换一个 Bot 后再问 “What do you remember?”。本地规则只访问当前 Bot 的历史。浏览器与原生客户端各自保存数据，不互相同步。Mac 版可以从 Window 菜单打开 iPhone Preview。参见 [Apple 客户端](../../apple/README.md)和[本轮交互验证](../audits/proactive-bots-2026-12-29.md)。
 
 ## 历史个人版网页原型
 

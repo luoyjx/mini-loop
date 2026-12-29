@@ -164,7 +164,7 @@ private struct PhonePage: NSViewRepresentable {
 }
 
 struct PhoneView: View {
-    @Environment(InboxStore.self) private var space
+    @Environment(BotStore.self) private var space
 
     var body: some View {
         let server = space.preview
@@ -174,7 +174,7 @@ struct PhoneView: View {
             ScrollView {
                 VStack(spacing: 17) {
                     Text("iPhone 16 Pro").font(.title2.bold())
-                    Text("Interactive web preview at 402 pt. Sample data is separate from the Mac inbox.")
+                    Text("Interactive web preview at 402 pt. Bot histories are separate from the Mac app.")
                         .foregroundStyle(.secondary)
                     Divider()
                     if let url = server.url {
@@ -203,7 +203,7 @@ struct PhoneView: View {
                         if let error = server.error { Text(error) }
                         Chip("Share QR code", "iphone", prominent: true) { server.start() }
                     }
-                    Text("Sharing makes sample files available over HTTP to devices on your subnet. The preview has no access to your Router. Use sample data only.")
+                    Text("Sharing makes sample files available over HTTP to devices on your subnet. The preview cannot read your Mac conversations. Use sample data only.")
                         .foregroundStyle(.secondary)
                 }.multilineTextAlignment(.center).padding(22).lineSpacing(4)
             }

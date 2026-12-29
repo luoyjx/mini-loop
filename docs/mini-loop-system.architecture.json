@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "mini-loop Runtime Architecture",
-    "subtitle": "Python, Go and Rust runtimes, independent services and the Proactive Router Agent",
+    "subtitle": "Python, Go and Rust runtimes, independent services and Proactive’s local bot conversations",
     "output": "mini-loop-system.architecture.html",
     "animation": "none",
     "visual_preset": "blueprint",
@@ -1618,56 +1618,70 @@
     {
       "id": "AppleJSON",
       "type": "database",
-      "label": "Device-local JSON",
-      "sublabel": "office-v1.json · sample only",
+      "label": "Legacy chat",
+      "sublabel": "office-v1.json · read only",
       "pos": [
         80,
         7440
       ],
       "size": [
-        310,
+        265,
+        82
+      ]
+    },
+    {
+      "id": "AppleStore",
+      "type": "database",
+      "label": "Device-local SQLite",
+      "sublabel": "bots-v1.sqlite · ordered history",
+      "pos": [
+        485,
+        7440
+      ],
+      "size": [
+        265,
         82
       ]
     },
     {
       "id": "AppleDomain",
       "type": "backend",
-      "label": "Offline simulation",
-      "sublabel": "Sample chat, reminders and jobs",
+      "label": "Offline replies",
+      "sublabel": "Only the selected bot’s history",
       "pos": [
-        550,
+        890,
         7440
       ],
       "size": [
-        310,
+        265,
         82
       ]
     },
     {
       "id": "AppleUI",
       "type": "frontend",
-      "label": "Proactive · SwiftUI chat",
+      "label": "SwiftUI bot list and chat",
       "sublabel": "macOS 14+ · iOS 17+ unverified",
       "pos": [
-        1030,
+        1295,
         7440
       ],
       "size": [
-        310,
+        265,
         82
       ]
     },
     {
       "id": "ApplePreview",
       "type": "frontend",
-      "label": "Mac phone preview",
+      "label": "Mac menu · iPhone preview",
       "sublabel": "Local WebKit · optional LAN",
       "pos": [
-        1510,
+        1700,
         7440
       ],
       "size": [
-        310,
+        265,
         82
       ]
     },
@@ -1675,13 +1689,13 @@
       "id": "PhoneWeb",
       "type": "frontend",
       "label": "Phone web demo",
-      "sublabel": "Separate localStorage",
+      "sublabel": "Separate browser storage",
       "pos": [
-        1990,
+        2105,
         7440
       ],
       "size": [
-        310,
+        265,
         82
       ]
     },
@@ -1885,13 +1899,21 @@
     },
     {
       "kind": "region",
-      "label": "Proactive chat and Router Agent · independent of the mini-loop runtimes",
+      "label": "Proactive · one continuous conversation per bot",
       "wraps": [
         "AppleJSON",
+        "AppleStore",
         "AppleDomain",
         "AppleUI",
         "ApplePreview",
-        "PhoneWeb",
+        "PhoneWeb"
+      ],
+      "pad": 45
+    },
+    {
+      "kind": "region",
+      "label": "Router Agent research sample · standalone, no client connection",
+      "wraps": [
         "ReferenceRouter",
         "SpecialistHarness",
         "ConnectorFixture"
@@ -3486,35 +3508,31 @@
       "id": "proactive-actions",
       "from": "AppleUI",
       "to": "AppleDomain",
-      "label": "Default"
+      "label": "Select bot"
     },
     {
       "id": "proactive-state",
       "from": "AppleDomain",
-      "to": "AppleJSON",
-      "label": "Save locally"
+      "to": "AppleStore",
+      "label": "Load and save"
     },
     {
       "id": "proactive-enable",
       "from": "AppleUI",
       "to": "ApplePreview",
-      "label": "Open preview"
+      "label": "Mac menu"
     },
     {
       "id": "proactive-assets",
       "from": "ApplePreview",
       "to": "PhoneWeb",
-      "label": "Bundled assets"
+      "label": "Static files"
     },
     {
-      "id": "proactive-connect",
-      "from": "AppleUI",
-      "to": "ReferenceRouter",
-      "label": "Opt-in HTTP",
-      "labelAt": [
-        1185,
-        7586
-      ]
+      "id": "proactive-import",
+      "from": "AppleJSON",
+      "to": "AppleStore",
+      "label": "Import once"
     },
     {
       "id": "proactive-delegate",
@@ -3532,13 +3550,13 @@
   "cards": [
     {
       "dot": "orange",
-      "title": "Proactive chat and independent Router Agent",
+      "title": "Proactive · one conversation per bot",
       "items": [
-        "SwiftUI shows one conversation on macOS 14+ and in the unverified iOS 17+ target. The offline simulation saves progress on the device in office-v1.json.",
-        "The Router Agent replies to short requests, schedules reminders and offers help when important events arrive. The sample uses a bundled MCP server over stdio to simulate office tools.",
-        "The agent delegates longer work to a read-only specialist child process. It can answer other messages, track or cancel jobs and return results to the same conversation.",
-        "When connected, the active client polls GET /v1/inbox and sends commands to POST /v1/commands. The Node.js sample listens on 127.0.0.1:48761 and keeps state in memory. It uses no live provider or mini-loop runtime.",
-        "The Mac opens the bundled phone page in a WKWebView and can share its static files over the LAN by QR code. Each browser stores demo progress in its own localStorage, separate from native chat."
+        "The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Creating another bot starts a separate topic with its own history and draft.",
+        "The macOS 14+ and unverified iOS 17+ targets share local logic. Replies use fixed rules and only the selected bot’s history. The client works independently of mini-loop and the Router Agent.",
+        "On each device, bots-v1.sqlite stores the bots, selection, drafts and ordered messages with no 80-message cutoff. The first import reads the chat in office-v1.json if present and leaves the original file intact.",
+        "The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.",
+        "The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services."
       ]
     },
     {

@@ -12,7 +12,7 @@ resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$root/Assets/macOS-Info.plist" "$app/Contents/Info.plist"
 cp "$root/Assets/AppIcon.icns" "$resources/"
-cp "$root"/../docs/proactive/{work-sample.js,apple-touch-icon.png} "$resources/"
+cp "$root"/../docs/proactive/apple-touch-icon.png "$resources/"
 "$root/scripts/copy-phone.sh" "$resources/Phone"
 
 compiler=(xcrun --sdk macosx swiftc -j 2 -parse-as-library -swift-version 6

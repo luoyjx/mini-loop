@@ -1,9 +1,9 @@
 # Proactive Router Agent sandbox
 
-The Router Agent is the person-facing part of a sample US office assistant.
+This independent research example preserves the 0.3.0 workplace assistant.
+The [current bot client](../apple/README.md) uses its own local history and has no connection to this sample.
 It answers short questions, keeps track of reminders and asks before starting
-a specialist brief. It can keep working while the [Apple client](../apple/README.md)
-is closed. This Node.js example uses deterministic rules and fictional
+a specialist brief. It keeps working as long as its Node process is alive. This Node.js example uses deterministic rules and fictional
 evidence. It runs independently of mini-loop, model providers and real accounts.
 
 ## Try a launch conversation
@@ -14,7 +14,9 @@ Start the agent from the repository root with Node.js 22.
 node proactive-router/router.mjs
 ```
 
-1. Connect the Mac app to `http://127.0.0.1:48761` with a blank token. In
+The following walkthrough describes the archived 0.3.0 UI at commit `681ea79`. To exercise the service in the current tree, run `node --test proactive-router/router.test.mjs` or use the HTTP transport below.
+
+1. Connect the 0.3.0 Mac app to `http://127.0.0.1:48761` with a blank token. In
    Northstar, ask “Why is Friday’s launch at risk?” or “When is the board meeting?”
 2. Check **Release watch** or wait about 90 seconds. The agent polls the MCP
    fixture every 15 seconds while running. A new high-priority QA finding
@@ -35,7 +37,7 @@ This server accepts requests only on IPv4 loopback. Local processes can read
 and change the sample workspace without authentication. Use fictional text.
 The listener checks the Host and any Origin header and does not enable CORS.
 The phone web preview uses separate browser storage. A physical iPhone's
-loopback address points to the phone itself. Native clients can also use
+loopback address points to the phone itself. The old native client could also use
 their own operator's HTTPS Router with a session token.
 
 ## Supported conversation
@@ -120,7 +122,7 @@ a real worker with a shortened delay and a cancellation race.
 Both routes return `200 application/json` with a full v1 inbox snapshot.
 [The shared sample](../docs/proactive/work-sample.js) shows the initial state after
 the `globalThis.proactiveSample = ` prefix. Wire responses contain only JSON.
-The native client accepts snapshots up to 2 MiB. It checks identifiers and
+The 0.3.0 native client accepts snapshots up to 2 MiB. It checks identifiers and
 source and action references against each workflow's declared connectors.
 
 | Route | Behavior |

@@ -1,214 +1,147 @@
 'use strict';
 
-const { test } = require('node:test');
+const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { apply, blockedBy, restore } = require('./phone.js');
+const {load, nameError, createBot, selectBot, selected, send} = require('./phone.js');
 
-const context = {};
-vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), context);
-const sample = JSON.parse(JSON.stringify(context.proactiveSample));
+const fixture = {};
+vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
+const sample = JSON.parse(JSON.stringify(fixture.proactiveSample));
+const fresh = () => load(null, null, sample, 1000);
+const reopen = state => load(JSON.stringify(state));
+const legacy = operations => JSON.stringify({
+  base:JSON.stringify(sample),
+  operations:operations.map((op, i) => ({revision:sample.revision + i, at:1000 + i, ...op}))
+});
 
-function inbox() {
-  const {state} = restore(sample);
-  const submit = (type, id = 'launch', options = {}) =>
-    apply(state, {type, id, revision:state.revision, ...options});
-  return {state, submit, launch:state.threads.find(t => t.id === 'launch')};
+function say(state, text) {
+  selected(state).draft = text;
+  assert.ok(send(state, 1200));
+  return selected(state).messages.at(-1).text;
 }
 
-test('follow-ups cite source excerpts and can never approve a draft', () => {
-  const {submit, launch} = inbox();
-  assert.ok(submit('reply', 'launch', {text:'Why now?'}));
-  assert.equal(launch.messages.at(-1).text, launch.reason);
-  assert.ok(submit('reply', 'launch', {text:'Show sources'}));
-  for (const source of launch.sources) assert.ok(launch.messages.at(-1).text.includes(source.excerpt));
-  assert.ok(submit('reply', 'launch', {text:'Approve and send to Slack'}));
-  assert.equal(launch.status, 'review');
-  assert.ok(launch.messages.every(m => m.role !== 'receipt'));
+test('a fresh install and untouched old walkthrough open only the Proactive greeting', () => {
+  const state = fresh();
+  assert.equal(state.bots.length, 1);
+  assert.equal(selected(state).name, 'Proactive');
+  assert.deepEqual(selected(state).messages, [
+    {role:'bot', text:'Hi, I’m Proactive. What are we working on?', at:1000}
+  ]);
+  const walkthrough = legacy([{type:'watch'}, {type:'tick', at:1090}]);
+  assert.deepEqual(load(null, walkthrough, sample, 1000), state);
+  assert.deepEqual(load(null, 'invalid', sample, 1000), state);
 });
 
-test('approval requires all connector scopes, an enabled workflow and a fresh revision', () => {
-  const {submit, state, launch} = inbox();
-  const approval = {text:'An updated message'};
-  const revision = state.revision;
-  for (const id of ['github', launch.action.connectorID]) {
-    assert.ok(submit('connectors', id, {enabled:false}));
-    assert.equal(blockedBy(state, launch).page, 'connectors');
-    assert.equal(submit('approve', 'launch', approval), false);
-    assert.equal(submit('reply', 'launch', {text:'Why now?'}), false);
-    assert.ok(submit('connectors', id, {enabled:true}));
+test('names trim, normalize, and reject duplicates, controls and overlong UTF-16 input', () => {
+  const state = fresh();
+  for (const invalid of ['', '  ', ' proACTive\n', 'a\nb', 'a\u0000b', 'a'.repeat(49), '🦊'.repeat(25)]) {
+    assert.ok(nameError(state, invalid));
+    assert.equal(createBot(state, invalid), false);
   }
-  assert.ok(submit('workflows', launch.workflowID, {enabled:false}));
-  assert.equal(blockedBy(state, launch).page, 'workflows');
-  assert.equal(submit('approve', 'launch', approval), false);
-  assert.ok(submit('workflows', launch.workflowID, {enabled:true}));
-  assert.equal(submit('approve', 'launch', {...approval, revision}), false);
-  assert.equal(submit('approve', 'launch', {text:' '}), false);
-  assert.equal(submit('approve', 'launch', {text:'a'.repeat(4001)}), false);
-  assert.equal(launch.status, 'review');
-  assert.ok(submit('approve', 'launch', approval));
-  assert.equal(launch.action.body, approval.text);
-  assert.equal(launch.messages.at(-1).role, 'receipt');
-  assert.match(launch.messages.at(-1).text, /Nothing was sent/);
-  assert.equal(submit('approve', 'launch', approval), false);
-  assert.equal(submit('decline'), false);
+  assert.equal(state.bots.length, 1);
+  assert.ok(createBot(state, '  Café  '));
+  assert.equal(selected(state).name, 'Café');
+  assert.deepEqual(selected(state).messages, []);
+  assert.equal(createBot(state, 'CAFE\u0301'), false);
+  assert.ok(createBot(state, '🦊'.repeat(24)));
+  assert.equal(state.bots.length, 3);
+  assert.deepEqual(reopen(state), state);
 });
 
-test('decline closes a blocked request without altering its original proposal', () => {
-  const {submit, launch} = inbox();
-  const draft = launch.action.body;
-  assert.ok(submit('connectors', 'slack', {enabled:false}));
-  assert.ok(submit('decline'));
-  assert.equal(launch.status, 'done');
-  assert.equal(launch.action.body, draft);
-  assert.match(launch.messages.at(-1).text, /Declined/);
+test('switches and reloads isolate drafts, history and contextual replies by bot', () => {
+  let state = fresh();
+  say(state, 'Remember that Atlas is due Friday.');
+  selected(state).draft = 'Unsent Atlas question';
+  assert.ok(createBot(state, 'Studio'));
+  const studio = state.selectedID;
+  assert.equal(selected(state).draft, '');
+  assert.equal(say(state, 'What did I say?'), 'This is your first message here.');
+  assert.match(say(state, 'What do you remember?'), /haven’t asked/);
+  say(state, 'Remember that blue is our accent.');
+  selected(state).draft = 'What did I say?';
+  state = reopen(state);
+  assert.equal(state.selectedID, studio);
+  assert.equal(selected(state).draft, 'What did I say?');
+  assert.ok(send(state, 1201));
+  assert.equal(selected(state).draft, '');
+  assert.equal(selected(state).messages.at(-1).text, 'You said “Remember that blue is our accent.”');
+  assert.equal(say(state, 'What do you remember?'), '• blue is our accent.');
+  assert.ok(selectBot(state, 'proactive'));
+  state = reopen(state);
+  assert.equal(selected(state).name, 'Proactive');
+  assert.equal(selected(state).draft, 'Unsent Atlas question');
+  assert.equal(say(state, 'What do you remember?'), '• Atlas is due Friday.');
+  assert.equal(selectBot(state, 'missing'), false);
+  assert.equal(state.selectedID, 'proactive');
+  assert.ok(selectBot(state, studio));
+  assert.equal(say(state, 'What was my first message?'), 'Your first message was “What did I say?”');
+  assert.equal(JSON.stringify(selected(state)).includes('Atlas'), false);
 });
 
-test('manual resume restores the right status and cannot reopen completed work', () => {
-  const {state, submit} = inbox();
-  for (const item of state.threads.filter(t => ['active', 'review'].includes(t.status))) {
-    const status = item.status;
-    assert.ok(submit('snooze', item.id));
-    assert.equal(item.status, 'snoozed');
-    assert.equal(submit('approve', item.id, {text:'Hello'}), false);
-    assert.ok(submit('resume', item.id));
-    assert.equal(item.status, status);
+test('long transcripts retain the earliest turn, all notes, and ordering even with equal timestamps', () => {
+  const state = fresh();
+  say(state, 'Remember that the kickoff is at 10.');
+  for (let i = 0; i < 100; i++) say(state, 'Line ' + i);
+  say(state, 'Remember that the review follows.');
+  const saved = reopen(state);
+  assert.equal(selected(saved).messages.length, 205);
+  assert.equal(say(saved, 'What was my first message?'), 'Your first message was “Remember that the kickoff is at 10.”');
+  assert.equal(say(saved, 'What do you remember?'), '• the kickoff is at 10.\n• the review follows.');
+  assert.equal(say(saved, 'What did I say?'), 'You said “What do you remember?”');
+});
+
+test('invalid drafts never append either side of a turn or clear the text', () => {
+  const state = fresh();
+  const bot = selected(state);
+  for (const draft of [' ', 'a'.repeat(4001)]) {
+    bot.draft = draft;
+    assert.equal(send(state, 1200), false);
+    assert.equal(bot.draft, draft);
+    assert.equal(bot.messages.length, 1);
   }
-  const done = state.threads.find(t => t.status === 'done');
-  assert.equal(submit('resume', done.id), false);
+  assert.ok(say(state, 'a'.repeat(4000)));
+  assert.equal(bot.messages.length, 3);
 });
 
-test('only valid decisions for the original sandbox replay on reload', () => {
-  const command = {type:'approve', id:'launch', text:'Exact final draft', revision:sample.revision};
-  const save = operations => JSON.stringify({base:JSON.stringify(sample), operations});
-  const {state} = restore(sample, save([command]));
-  assert.equal(state.threads.find(t => t.id === 'launch').action.body, command.text);
-  assert.throws(() => restore(sample, save([command, command])), /Invalid saved decision/);
-  assert.throws(() => restore(sample, save([{...command, type:'unknown'}])), /Invalid saved decision/);
-  const next = {...sample, revision:sample.revision + 1};
-  assert.deepEqual(restore(next, save([command])).state, next);
-  assert.equal(apply({...sample, sandbox:false}, command), false);
-  assert.equal(sample.threads.find(t => t.id === 'launch').status, 'review');
+test('0.3 import preserves a used conversation once and never resumes a pending reminder', () => {
+  const old = legacy([
+    {type:'watch'},
+    {type:'chat', text:'Remember that Atlas ships Friday.'},
+    {type:'chat', text:'Remind me in 10 seconds to check on Atlas'}
+  ]);
+  const state = load(null, old, sample, 5000);
+  const messages = selected(state).messages;
+  assert.equal(messages.length, sample.assistant.messages.length + 4);
+  assert.equal(messages[0].text, sample.assistant.messages[0].text);
+  assert.equal(messages.at(-1).text, 'I’ll remind you here.');
+  assert.equal(messages.at(-2).at, 1002);
+  assert.equal('reminders' in state, false);
+  assert.equal(say(state, 'What do you remember?'), '• Atlas ships Friday.');
+  const updated = JSON.stringify(state);
+  assert.equal(JSON.stringify(load(updated, old, sample, 6000)), updated);
+  assert.equal(sample.assistant.messages.length, 3);
+  assert.equal(sample.assistant.reminders.length, 0);
 });
 
-function chatSession() {
-  const {state} = restore(sample);
-  const operations = [];
-  function submit(type, fields = {}) {
-    const command = {type, at:1000, revision:state.revision, ...fields};
-    const ok = apply(state, command);
-    if (ok) operations.push(command);
-    return ok;
-  }
-  const reload = () => restore(sample, JSON.stringify({base:JSON.stringify(sample), operations})).state;
-  assert.ok(submit('watch'));
-  return {state, ...state.assistant, submit, reload};
-}
-
-test('short answers only accept or dismiss a directly preceding offer, never approve the draft', () => {
-  for (const text of ['yes', 'Yes, please!', 'SURE.', 'Go ahead', 'no', 'No, thanks.', 'Not now!']) {
-    const {state, messages, jobs, submit, reload} = chatSession();
-    const offer = messages.at(-1);
-    const accept = !/^no/i.test(text);
-    assert.ok(submit('chat', {text}));
-    assert.equal(offer.offer, accept ? 'accepted' : 'dismissed');
-    assert.equal(jobs.length, accept ? 1 : 0);
-    if (accept) assert.equal(jobs[0].threadID, offer.threadID);
-    assert.equal(messages.findLast(m => m.role === 'user').text, text);
-    assert.equal(state.threads[0].status, 'review');
-    assert.deepEqual(reload(), state);
-  }
-  for (const text of ['Yes, send the draft.', 'No changes?', 'Sure about the launch?', 'Why now?']) {
-    const {state, messages, jobs, submit} = chatSession();
-    const offer = messages.at(-1);
-    assert.ok(submit('chat', {text}));
-    assert.ok(submit('chat', {text:'Yes, please.'}));
-    assert.ok(submit('chat', {text:'No'}));
-    assert.equal(offer.offer, 'pending');
-    assert.equal(jobs.length, 0);
-    assert.equal(state.threads[0].status, 'review');
-  }
+test('a previously delivered result imports as text with no new work or alerts', () => {
+  const old = legacy([
+    {type:'watch'},
+    {type:'acceptHelp', id:'offer-launch'},
+    {type:'tick', at:1010}
+  ]);
+  const state = load(null, old, sample, 5000);
+  assert.equal(selected(state).messages.length, 6);
+  assert.match(selected(state).messages.at(-1).text, /ENG-482/);
+  assert.equal(selected(state).messages.at(-1).role, 'bot');
+  assert.equal('jobs' in state, false);
 });
 
-test('chat stays available during a specialist handoff and receives exactly one result', () => {
-  const {state, messages, jobs, submit, reload} = chatSession();
-  assert.ok(submit('acceptHelp', {id:'offer-launch'}));
-  assert.equal(submit('acceptHelp', {id:'offer-launch'}), false);
-  assert.equal(jobs[0].status, 'running');
-  assert.ok(submit('chat', {text:'Prepare a launch brief'}));
-  assert.equal(jobs.length, 1);
-  assert.ok(submit('chat', {text:'What are you working on?'}));
-  assert.match(messages.at(-1).text, /release analyst/);
-  assert.ok(submit('chat', {text:'Why now?'}));
-  assert.equal(messages.at(-1).text, state.threads[0].reason);
-  assert.ok(submit('chat', {text:'Send the draft'}));
-  assert.equal(state.threads[0].status, 'review');
-  assert.equal(submit('tick', {at:1008}), false);
-  assert.ok(submit('tick', {at:1009}));
-  assert.equal(jobs[0].status, 'completed');
-  assert.equal(messages.at(-1).role, 'result');
-  assert.equal(messages.at(-1).jobID, jobs[0].id);
-  assert.match(messages.at(-1).text, /ENG-482/);
-  assert.equal(submit('tick', {at:1010}), false);
-  assert.deepEqual(reload(), state);
-});
-
-test('chat and picker reminders replay, cancel and arrive in due order', () => {
-  const {state, messages, reminders, submit, reload} = chatSession();
-  assert.ok(submit('chat', {text:'Remind me in 10 seconds to check QA'}));
-  assert.ok(submit('schedule', {text:'Check with Jordan', dueAt:1007}));
-  assert.ok(submit('chat', {text:'Remind me to call Priya in 2 minutes'}));
-  assert.equal(reminders[2].dueAt, 1120);
-  assert.ok(submit('cancelReminder', {id:reminders[2].id}));
-  assert.equal(submit('schedule', {text:'Past', dueAt:999}), false);
-  assert.equal(submit('schedule', {text:'Empty', dueAt:NaN}), false);
-  assert.deepEqual(reload(), state);
-  assert.ok(submit('tick', {at:1011}));
-  assert.equal(submit('cancelReminder', {id:reminders[0].id}), false);
-  assert.deepEqual(messages.filter(m => m.role === 'reminder').map(m => m.text), ['Check with Jordan', 'check QA']);
-  assert.deepEqual(reminders.map(r => r.status), ['delivered','delivered','cancelled']);
-  assert.deepEqual(reload(), state);
-});
-
-test('cancellation and scope changes stop work without blocking independent chat', () => {
-  const {messages, jobs, submit} = chatSession();
-  assert.ok(submit('chat', {text:'Prepare a meeting brief'}));
-  assert.ok(submit('cancelJob', {id:jobs[0].id}));
-  assert.ok(submit('chat', {text:'Prepare a launch brief'}));
-  assert.ok(submit('connectors', {id:'github', enabled:false}));
-  assert.equal(submit('acceptHelp', {id:'offer-launch'}), false);
-  assert.ok(submit('chat', {text:'What is the Acme renewal rate?'}));
-  assert.match(messages.at(-1).text, /2,400/);
-  assert.ok(submit('connectors', {id:'github', enabled:true}));
-  assert.equal(submit('tick', {at:1017}), false);
-  assert.deepEqual(jobs.map(j => j.status), ['cancelled','cancelled']);
-  assert.equal(messages.some(m => m.role === 'result'), false);
-});
-
-test('a single high-priority QA update offers help without starting a job', () => {
-  const {state, messages, jobs, submit, reload} = chatSession();
-  assert.equal(submit('tick', {at:1089}), false);
-  assert.ok(submit('tick', {at:1090}));
-  const offer = messages.at(-1);
-  assert.equal(offer.role, 'alert');
-  assert.match(offer.text, /QA/);
-  assert.equal(messages.filter(m => m.offer === 'pending').length, 1);
-  assert.equal(jobs.length, 0);
-  assert.ok(submit('dismissHelp', {id:offer.id, at:1091}));
-  assert.equal(submit('acceptHelp', {id:offer.id, at:1092}), false);
-  assert.equal(submit('tick', {at:1270}), false);
-  assert.deepEqual(reload(), state);
-  const paused = chatSession();
-  assert.ok(paused.submit('workflows', {id:'release', enabled:false}));
-  assert.equal(paused.submit('tick', {at:1090}), false);
-});
-
-test('pre-chat decisions survive the fixture upgrade and completed offers stay closed', () => {
-  const {assistant, ...previous} = sample;
-  const command = {type:'approve', id:'launch', text:'Saved draft', revision:previous.revision};
-  const {state} = restore(sample, JSON.stringify({base:JSON.stringify(previous), operations:[command]}));
-  assert.equal(state.threads[0].action.body, command.text);
-  assert.equal(state.assistant.messages.find(m => m.id === 'offer-launch').offer, 'dismissed');
-  assert.equal(assistant.messages.find(m => m.id === 'offer-launch').offer, 'pending');
+test('corrupt or ambiguous bot data does not silently reset or mix conversations', () => {
+  const state = fresh();
+  assert.throws(() => load('{bad'));
+  assert.throws(() => load(JSON.stringify({...state, selectedID:'other'})));
+  state.bots.push({...state.bots[0], name:'Other'});
+  assert.throws(() => reopen(state));
 });

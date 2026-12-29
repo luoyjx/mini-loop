@@ -1,227 +1,222 @@
 import SwiftUI
 import ProactiveDomain
 
-private struct CompactInboxKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-extension EnvironmentValues {
-    var compactInbox: Bool {
-        get { self[CompactInboxKey.self] }
-        set { self[CompactInboxKey.self] = newValue }
-    }
-}
-
 struct WorkspaceView: View {
-    @Environment(InboxStore.self) private var store
-    @Environment(\.scenePhase) private var phase
+    @Environment(BotStore.self) private var store
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    private var tint: Color { scheme == .dark ? .iris : .violet }
 
     var body: some View {
         @Bindable var store = store
-        VStack(spacing: 0) {
-            if let warning = store.syncError ?? (store.session == nil ? store.storageWarning : nil) {
-                HStack {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                    if store.session != nil {
-                        Button("Refresh") { Task { await store.sync(manual: true) } }.interactive(.pill)
-                        Button("Settings") { store.panel = .router }.interactive(.pill)
-                    }
-                }.font(.callout).padding(9).frame(maxWidth: .infinity).background(.orange.opacity(0.12))
-            }
+        let tint: Color = scheme == .dark ? .iris : .violet
+        Group {
             #if os(macOS)
-            GeometryReader { geo in
+            GeometryReader { geometry in
                 HStack(spacing: 0) {
-                    if geo.size.width >= 1070 {
-                        Sidebar().frame(width: geo.size.width >= 1220 ? 208 : 184)
-                        Divider()
-                    } else {
-                        CompactSidebar().frame(width: 58)
-                        Divider()
-                    }
-                    if store.destination == .chat {
-                        ChatView()
-                    } else if store.destination == .inbox {
-                        if store.showList {
-                            ThreadList().frame(width: min(365, max(298, geo.size.width * 0.27)))
-                                .transition(.move(edge: .leading).combined(with: .opacity))
-                            Divider()
-                        }
-                        if let item = store.current {
-                            ConversationView(item: item).id(item.id)
-                                .environment(\.compactInbox, geo.size.height < 715 || geo.size.width < 1110)
-                        } else {
-                            ContentUnavailableView("No thread selected", systemImage: "tray",
-                                description: Text("Choose a thread in your inbox."))
-                                .overlay(alignment: .topLeading) {
-                                    if !store.showList {
-                                        IconButton("sidebar.left", "Show inbox") { store.showList = true }.padding()
-                                    }
-                                }
-                        }
-                    } else {
-                        LibraryView()
-                    }
-                }.animation(reduced ? nil : .smooth(duration: 0.18), value: store.showList)
+                    BotList()
+                        .frame(width: min(302, max(235, geometry.size.width * 0.255)))
+                        .background(Color.accentColor.opacity(0.035).ignoresSafeArea())
+                    Divider()
+                    ChatView(bot: store.current).id(store.current.id)
+                }
+            }
+            .sheet(isPresented: $store.previewOpen) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("iPhone preview").font(.title2.bold())
+                        Spacer()
+                        IconButton("xmark", "Close") { store.previewOpen = false }.keyboardShortcut(.cancelAction)
+                    }.padding(.horizontal, 20).padding(.vertical, 10)
+                    Divider()
+                    PhoneView()
+                }
+                .environment(store).background(Color.paper).notice(store.toast)
+                .frame(width: 748, height: min(933, max(520, (NSScreen.main?.visibleFrame.height ?? 820) - 140)))
             }
             #else
-            TabView(selection: $store.destination) {
-                if store.chat != nil {
-                    ChatView().tag(Destination.chat).tabItem {
-                        Label("Chat", systemImage: Destination.chat.symbol)
-                    }.badge(store.newChat ? 1 : 0)
-                }
-                NavigationStack(path: $store.path) {
-                    ThreadList().navigationTitle("Inbox").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .topBarTrailing) { routerButton } }
-                        .navigationDestination(for: String.self) { id in
-                            if let item = store.inbox.thread(id) {
-                                ConversationView(item: item).id(item.id).toolbar(.hidden, for: .tabBar)
-                                    .navigationTitle(store.inbox.workflow(item.workflowID)?.name ?? "Thread")
-                                    .navigationBarTitleDisplayMode(.inline)
-                            }
+            NavigationStack(path: $store.path) {
+                BotList().navigationTitle("Bots")
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { NewBotButton() } }
+                    .navigationDestination(for: String.self) { id in
+                        if id == store.current.id {
+                            ChatView(bot: store.current).id(id).navigationBarTitleDisplayMode(.inline)
                         }
-                }.tag(Destination.inbox).tabItem { Label("Inbox", systemImage: "tray") }.badge(store.reviewCount)
-                ForEach([Destination.workflows, .connectors]) { page in
-                    NavigationStack {
-                        LibraryView(section: page).navigationTitle(page.rawValue)
-                            .toolbar { ToolbarItem(placement: .topBarTrailing) { routerButton } }
-                    }.tag(page).tabItem { Label(page.rawValue, systemImage: page.symbol) }
-                }
+                    }
             }
             #endif
         }
         .background(Color.paper)
-        .notice(store.panel == nil ? store.toast : nil)
-        .sheet(item: $store.panel) { panel in
-            PanelView(panel: panel).environment(store).tint(tint).accentColor(tint)
+        .notice(store.toast)
+        .sheet(isPresented: $store.creating) {
+            NewBotForm().environment(store).tint(tint).accentColor(tint)
         }
         .tint(tint).accentColor(tint)
-        .onChange(of: phase, initial: true) { _, phase in store.active = phase == .active }
-        .task(id: phase) {
-            #if os(iOS)
-            guard phase == .active else { return }
-            #endif
-            while !Task.isCancelled {
-                if store.session != nil { await store.sync() }
-                else { store.advanceLocal() }
-                do { try await Task.sleep(for: .seconds(store.session == nil ? 1 : 2)) } catch { return }
-            }
+    }
+}
+
+struct BotAvatar: View {
+    let name: String
+    var original = false
+    let size: CGFloat
+    private var tint: Color {
+        let colors: [Color] = [.teal, .indigo, .pink, .blue, .orange, .purple, .cyan]
+        let tone = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % colors.count }
+        return colors[tone]
+    }
+    private var letters: String {
+        name.split(whereSeparator: \.isWhitespace).prefix(2).map { String($0.prefix(1)) }.joined().uppercased()
+    }
+
+    var body: some View {
+        if original {
+            Brand(size: size)
+        } else {
+            Text(letters)
+                .font(.system(size: size * 0.39, weight: .semibold, design: .rounded))
+                .lineLimit(1).minimumScaleFactor(0.55).frame(width: size, height: size)
+                .foregroundStyle(tint)
+                .background(tint.opacity(0.145), in: RoundedRectangle(cornerRadius: size * 0.31, style: .continuous))
+                .accessibilityHidden(true)
         }
     }
-
-    private var routerButton: some View {
-        Button { store.panel = .router } label: { Brand(size: 28) }.accessibilityLabel("Router settings")
-    }
 }
 
-#if os(macOS)
-private struct CompactSidebar: View {
-    @Environment(InboxStore.self) private var store
-    var body: some View {
-        VStack(spacing: 18) {
-            Brand(size: 31).padding(.bottom, 10)
-            ForEach(store.pages) { page in
-                IconButton(page.symbol, page.rawValue) { store.destination = page }
-                    .foregroundStyle(store.destination == page ? Color.accentColor : .secondary)
-                    .background(Color.accentColor.opacity(store.destination == page ? 0.10 : 0),
-                                in: RoundedRectangle(cornerRadius: 10))
-            }
-            Spacer()
-            IconButton("iphone", "iPhone preview") { store.panel = .preview }
-            IconButton("gearshape", "Router settings") { store.panel = .router }
-        }.padding(.vertical, 20).frame(maxWidth: .infinity)
-            .background(Color.accentColor.opacity(0.035).ignoresSafeArea())
-    }
-}
-
-private struct Sidebar: View {
-    @Environment(InboxStore.self) private var store
-    @Namespace private var tabs
-    @Environment(\.accessibilityReduceMotion) private var reduced
+private struct BotList: View {
+    @Environment(BotStore.self) private var store
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Brand(size: 31)
-                Text("Proactive").font(.system(size: 19, weight: .bold)).tracking(-0.5)
-            }.padding(.horizontal, 9).padding(.top, 16).padding(.bottom, 29)
+        VStack(spacing: 0) {
+            #if os(macOS)
+            HStack {
+                Text("Bots").font(.system(size: 23, weight: .bold)).tracking(-0.6)
+                Spacer()
+                NewBotButton()
+            }.padding(.horizontal, 19).frame(height: 74)
+            #endif
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(store.pages) { page in
-                        let selected = store.destination == page
-                        Button { store.destination = page; store.showList = true } label: {
-                            HStack(spacing: 11) {
-                                Image(systemName: page.symbol).font(.system(size: 15)).frame(width: 18)
-                                Text(page.rawValue)
-                                Spacer()
-                                if page == .chat && store.newChat {
-                                    Circle().fill(Color.violet).frame(width: 8, height: 8)
-                                }
-                                if page == .inbox && store.reviewCount > 0 {
-                                    Text("\(store.reviewCount)").monospacedDigit().font(.caption.bold())
-                                        .foregroundStyle(.white).padding(.horizontal, 7).frame(height: 20)
-                                        .background(Color.violet, in: Capsule())
-                                }
-                            }.font(.system(size: 14, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? Color.accentColor : Color.primary.opacity(0.76))
-                                .padding(.horizontal, 11).frame(height: 39).contentShape(Rectangle())
-                                .background {
-                                    if selected {
-                                        RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.105))
-                                            .matchedGeometryEffect(id: "page", in: tabs)
-                                    }
-                                }
-                        }.interactive(.sidebar).accessibilityAddTraits(selected ? .isSelected : [])
+                LazyVStack(spacing: 4) {
+                    ForEach(store.bots) { bot in
+                        BotRow(bot: bot)
                     }
-                    Text("WORKFLOWS").font(.system(size: 10.5, weight: .semibold)).tracking(0.9)
-                        .foregroundStyle(.secondary).padding(.leading, 12).padding(.top, 29).padding(.bottom, 8)
-                    ForEach(store.inbox.workflows) { flow in
-                        Button {
-                            store.query = flow.name
-                            store.destination = .inbox
-                            store.filter = .open
-                            store.showList = true
-                            store.matchFilter()
-                        } label: {
-                            HStack(spacing: 10) {
-                                FlowIcon(id: flow.id, size: 18, plain: true)
-                                Text(flow.name).lineLimit(1)
-                                Spacer(minLength: 0)
-                                if !store.inbox.available(flow.id) {
-                                    Image(systemName: "pause.fill").font(.caption2)
-                                }
-                            }.foregroundStyle(Color.primary.opacity(0.78)).padding(.horizontal, 11)
-                                .frame(height: 33).contentShape(Rectangle())
-                        }.interactive(.sidebar).help("Find open threads from " + flow.name)
-                    }
-                }.animation(reduced ? nil : .smooth(duration: 0.18), value: store.destination)
+                }.padding(.horizontal, 11).padding(.vertical, 6)
             }
-            Spacer(minLength: 14)
-            Button { store.panel = .preview } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "iphone").frame(width: 18)
-                    Text(store.preview.url == nil ? "iPhone preview" : "Sharing preview")
-                    Spacer()
-                }.padding(10).foregroundStyle(.secondary).contentShape(Rectangle())
-            }.interactive(.sidebar)
-            Divider().padding(.vertical, 12)
-            Button { store.panel = .router } label: {
-                HStack(spacing: 9) {
-                    Text(String(store.inbox.workspace.prefix(1)).uppercased()).font(.headline)
-                        .frame(width: 30, height: 30).background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(store.inbox.workspace).font(.body.weight(.semibold)).lineLimit(1)
-                        Text(store.mode).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 1)
-                    Image(systemName: "gearshape").foregroundStyle(.secondary)
-                }.padding(8).contentShape(Rectangle())
-            }.interactive(.sidebar).help("Router settings")
-        }.padding(.horizontal, 12).padding(.bottom, 14)
-            .background(Color.accentColor.opacity(0.036).ignoresSafeArea())
+            .scrollIndicators(.hidden)
+        }
     }
 }
-#endif
+
+private struct BotRow: View {
+    @Environment(BotStore.self) private var store
+    let bot: Bot
+
+    private var timestamp: String {
+        let today = Calendar.current.isDateInToday(bot.updatedAt)
+        return bot.updatedAt.formatted(date: today ? .omitted : .abbreviated, time: today ? .shortened : .omitted)
+    }
+
+    private var selected: Bool {
+        #if os(macOS)
+        store.current.id == bot.id
+        #else
+        false
+        #endif
+    }
+
+    var body: some View {
+        Button { store.open(bot) } label: {
+            HStack(spacing: 12) {
+                BotAvatar(name: bot.name, original: bot.id == Bot.originalID, size: 42)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: bot.name).font(.headline).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if bot.lastMessage != nil {
+                            Text(timestamp)
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    if bot.draft.isEmpty {
+                        Text(verbatim: bot.lastMessage ?? "No messages yet")
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        HStack(spacing: 5) {
+                            Text("Draft").fontWeight(.semibold).foregroundStyle(Color.accentColor)
+                            Text(verbatim: bot.draft).foregroundStyle(.secondary).lineLimit(1)
+                        }.font(.callout)
+                    }
+                }
+            }.padding(12).contentShape(Rectangle())
+                .background(Color.accentColor.opacity(selected ? 0.095 : 0),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }.interactive(.row).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct NewBotButton: View {
+    @Environment(BotStore.self) private var store
+    var body: some View {
+        Button { store.creating = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "plus").fontWeight(.semibold)
+                Text("New bot").fontWeight(.medium)
+            }
+            #if os(macOS)
+            .padding(.horizontal, 10).frame(height: 31)
+            .background(Color.accentColor.opacity(0.095), in: RoundedRectangle(cornerRadius: 9))
+            #else
+            .frame(minHeight: 44)
+            #endif
+            .foregroundStyle(Color.accentColor).contentShape(Rectangle())
+        }.interactive(.pill).help("Create a bot with its own conversation").accessibilityLabel("New bot")
+    }
+}
+
+private struct NewBotForm: View {
+    @Environment(BotStore.self) private var store
+    @ViewState private var name = ""
+    @ViewState private var failure: String?
+    @FocusState private var focused: Bool
+
+    private var issue: String? {
+        if let failure { return failure }
+        guard !name.isEmpty else { return nil }
+        guard let cleaned = Bot.cleanName(name) else { return BotError.name.localizedDescription }
+        let key = Bot.key(cleaned)
+        return store.bots.contains(where: { Bot.key($0.name) == key }) ? BotError.duplicate.localizedDescription : nil
+    }
+
+    private func create() {
+        guard store.creating, issue == nil, !name.isEmpty else { return }
+        do { try store.create(name) } catch { failure = error.localizedDescription }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("New bot").font(.title2.bold())
+            HStack(spacing: 12) {
+                BotAvatar(name: Bot.cleanName(name) ?? "?", size: 42)
+                TextField("Bot name", text: $name)
+                    .textFieldStyle(.plain).focused($focused)
+                    .autocorrectionDisabled().font(.title3).padding(12)
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+                    .fieldOutline($focused, invalid: issue != nil).onSubmit(create)
+                    .onChange(of: name) { failure = nil }
+            }
+            Text(issue ?? "This bot will have its own conversation history.")
+                .font(.callout).foregroundStyle(issue == nil ? Color.secondary : .red)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Chip("Cancel") { store.creating = false }.keyboardShortcut(.cancelAction)
+                Chip("Create", prominent: true, action: create).disabled(name.isEmpty || issue != nil)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).background(Color.paper)
+            .onAppear { focused = true }
+            #if os(macOS)
+            .frame(width: 405)
+            #else
+            .presentationDetents([.height(285), .medium, .large])
+            #endif
+    }
+}

@@ -1,0 +1,202 @@
+import Foundation
+
+public struct Bot: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public var draft: String
+    public let lastMessage: String?
+    public let updatedAt: Date
+
+    public static let originalID = "proactive"
+
+    public static func cleanName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf16.count <= 48,
+              name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
+        return name
+    }
+
+    public static func key(_ name: String) -> String {
+        name.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+    }
+}
+
+public struct BotMessage: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let botID: String
+    public let isUser: Bool
+    public let text: String
+    public let time: Date
+    public let originalStamp: String?
+}
+
+public enum BotError: LocalizedError {
+    case storage, name, duplicate, missing, input
+    public var errorDescription: String? {
+        switch self {
+        case .storage: "Couldn’t access local conversations. Check device storage and try again."
+        case .name: "Choose a name of up to 48 characters."
+        case .duplicate: "A bot already has this name."
+        case .missing: "This bot is unavailable."
+        case .input: "Enter a message of up to 4,000 characters."
+        }
+    }
+}
+
+/// One owner per UI store. No server, session reset, topic split, or retention limit.
+/// The message sequence is the cursor, even for imported or equal timestamps.
+public final class BotArchive {
+    private let db: BotDatabase
+    public private(set) var importWarning = false
+    public static let filename = "bots-v1.sqlite"
+    public static let greeting = "Hi, I’m Proactive. What are we working on?"
+
+    public init(directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        db = try BotDatabase(file: directory.appendingPathComponent(Self.filename))
+        try db.run("PRAGMA foreign_keys = ON")
+        let version = try db.read("PRAGMA user_version") { $0.integer(0) }.first
+        guard version == 1 || version == 0 else { throw BotError.storage }
+        try db.run("PRAGMA journal_mode = WAL")
+        try db.run("PRAGMA synchronous = NORMAL")
+        if version == 0 {
+            let legacy = directory.appendingPathComponent("office-v1.json")
+            let imported: [AgentLine]
+            do { imported = try Self.readLegacy(legacy) }
+            catch { imported = []; importWarning = true }
+            try db.transaction {
+                try db.run("""
+                    CREATE TABLE bots (
+                      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, name_key TEXT UNIQUE NOT NULL,
+                      draft TEXT NOT NULL DEFAULT '', updated REAL NOT NULL
+                    )
+                    """)
+                try db.run("""
+                    CREATE TABLE messages (
+                      seq INTEGER PRIMARY KEY, bot TEXT NOT NULL REFERENCES bots(id),
+                      is_user INTEGER NOT NULL, body TEXT NOT NULL, sent REAL NOT NULL,
+                      original_stamp TEXT, note INTEGER NOT NULL
+                    )
+                    """)
+                try db.run("CREATE INDEX history ON messages(bot, seq)")
+                try db.run("CREATE INDEX user_history ON messages(bot, seq) WHERE is_user = 1")
+                try db.run("CREATE INDEX notes ON messages(bot, seq) WHERE note = 1")
+                try db.run("CREATE TABLE focus (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), bot TEXT NOT NULL REFERENCES bots(id))")
+                let now = Date.now
+                try insertBot(id: Bot.originalID, name: "Proactive", time: now)
+                if imported.isEmpty {
+                    try append(Self.greeting, to: Bot.originalID, user: false, at: now)
+                } else {
+                    for line in imported {
+                        let date = line.at.map { Date(timeIntervalSince1970: Double($0)) } ?? now
+                        try append(line.text, to: Bot.originalID, user: line.role == .user, at: date, stamp: line.stamp)
+                    }
+                }
+                try db.run("PRAGMA user_version = 1")
+            }
+        }
+    }
+
+    /// Import only conversations with real participation, never timers, draft
+    /// approvals or the automatic launch walkthrough. Both old files stay intact.
+    private static func readLegacy(_ url: URL) throws -> [AgentLine] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let old = try Inbox.decode(Data(contentsOf: url), local: true)
+        let lines = old.assistant?.messages ?? []
+        let fixtures: Set<String> = ["start-watch", "watching", "offer-launch", "offer-launch-qa-followup"]
+        return lines.contains(where: { !fixtures.contains($0.id) }) ? lines : []
+    }
+
+    public func bots() throws -> [Bot] {
+        try db.read("""
+            SELECT b.id, b.name, b.draft, b.updated,
+                   (SELECT substr(body, 1, 128) FROM messages WHERE bot=b.id ORDER BY seq DESC LIMIT 1)
+            FROM bots AS b ORDER BY b.updated DESC, b.rowid DESC
+            """) { row in
+                Bot(id: row.text(0), name: row.text(1), draft: row.text(2), lastMessage: row.optional(4),
+                    updatedAt: row.date(3))
+            }
+    }
+
+    public func selectedID() throws -> String {
+        guard let id = try db.read("SELECT bot FROM focus WHERE singleton=1", [], { $0.text(0) }).first
+        else { throw BotError.storage }
+        return id
+    }
+
+    @discardableResult public func create(named raw: String) throws -> String {
+        guard let name = Bot.cleanName(raw) else { throw BotError.name }
+        let id = UUID().uuidString
+        try db.transaction {
+            let matching = try db.read("SELECT id FROM bots WHERE name_key=?", [.string(Bot.key(name))]) { $0.text(0) }
+            guard matching.isEmpty else { throw BotError.duplicate }
+            try insertBot(id: id, name: name, time: .now)
+        }
+        return id
+    }
+
+    private func insertBot(id: String, name: String, time: Date) throws {
+        try db.run("INSERT INTO bots(id,name,name_key,updated) VALUES (?,?,?,?)",
+                   [.string(id), .string(name), .string(Bot.key(name)), .date(time)])
+        try select(id)
+    }
+
+    public func select(_ id: String) throws {
+        try db.run("""
+            INSERT INTO focus(singleton,bot) SELECT 1, id FROM bots WHERE id=?
+            ON CONFLICT(singleton) DO UPDATE SET bot=excluded.bot
+            """, [.string(id)])
+        guard db.updated else { throw BotError.missing }
+    }
+
+    public func saveDraft(_ text: String, for id: String) throws {
+        try db.run("UPDATE bots SET draft=? WHERE id=?", [.string(text), .string(id)])
+        guard db.updated else { throw BotError.missing }
+    }
+
+    public func messages(for id: String, before cursor: Int64 = .max, limit: Int = 60) throws -> [BotMessage] {
+        guard (1...500).contains(limit) else { throw BotError.input }
+        return try db.read("""
+            SELECT seq, is_user, body, sent, original_stamp FROM messages
+            WHERE bot=? AND seq<? ORDER BY seq DESC LIMIT ?
+            """, [.string(id), .number(cursor), .number(Int64(limit))]) { row in
+                BotMessage(id: row.integer(0), botID: id, isUser: row.integer(1) == 1,
+                           text: row.text(2), time: row.date(3), originalStamp: row.optional(4))
+            }.reversed()
+    }
+
+    /// Commit both lines and clear only this bot's draft as one unit.
+    @discardableResult public func send(_ raw: String, to id: String) throws -> [BotMessage] {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, raw.utf16.count <= 4000 else { throw BotError.input }
+        return try db.transaction {
+            guard let name = try db.read("SELECT name FROM bots WHERE id=?", [.string(id)], { $0.text(0) }).first
+            else { throw BotError.missing }
+            let previous: [String]
+            let context = BotReply.context(for: text)
+            switch context {
+            case .none: previous = []
+            case .first, .last:
+                let order = context == .first ? "ASC" : "DESC"
+                previous = try db.read("SELECT body FROM messages WHERE bot=? AND is_user=1 ORDER BY seq \(order) LIMIT 1",
+                                       [.string(id)]) { $0.text(0) }
+            case .notes:
+                previous = try db.read("SELECT body FROM messages WHERE bot=? AND note=1 ORDER BY seq",
+                                       [.string(id)]) { $0.text(0) }
+            }
+            let response = BotReply.answer(to: text, botName: name, previous: previous)
+            let now = Date.now
+            try append(text, to: id, user: true, at: now)
+            try append(response, to: id, user: false, at: now)
+            try db.run("UPDATE bots SET draft='', updated=? WHERE id=?", [.date(now), .string(id)])
+            return try messages(for: id, limit: 2)
+        }
+    }
+
+    private func append(_ text: String, to id: String, user: Bool, at date: Date, stamp: String? = nil) throws {
+        try db.run("INSERT INTO messages(bot,is_user,body,sent,original_stamp,note) VALUES (?,?,?,?,?,?)",
+                   [.string(id), .number(user ? 1 : 0), .string(text), .date(date),
+                    stamp.map(BotValue.string) ?? .null, .number(user && BotReply.isNote(text) ? 1 : 0)])
+    }
+}

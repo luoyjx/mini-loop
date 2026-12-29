@@ -1,14 +1,14 @@
 {
   "id": "./phone.html",
-  "name": "Proactive · Work chat",
+  "name": "Proactive",
   "short_name": "Proactive",
-  "description": "Chat with Proactive, set reminders and follow specialist work in a local sample workspace.",
+  "description": "Create bots and keep a separate conversation with each one on this device.",
   "lang": "en-US",
   "start_url": "./phone.html",
   "scope": "./phone.html",
   "display": "standalone",
-  "theme_color": "#fafafd",
-  "background_color": "#fafafd",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
   "icons": [
     { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
   ]
