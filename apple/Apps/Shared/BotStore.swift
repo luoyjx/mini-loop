@@ -16,6 +16,9 @@ final class BotStore {
     private(set) var draft: String
     private(set) var hasEarlier: Bool
     private static let pageSize = 60
+    // The viewport is local to this run. Save IDs only, never retain inactive transcripts.
+    @ObservationIgnored private var reading: [String: Int64] = [:]
+
     var nameEditor: BotNameEditor?
     var path: [String] = []
     var toast: Notice?
@@ -57,7 +60,7 @@ final class BotStore {
         let id = try archive.create(named: name)
         bots = try archive.bots()
         guard let bot = bots.first(where: { $0.id == id }) else { throw BotError.missing }
-        show(bot, recent: [])
+        show(bot, history: [], hasEarlier: false)
         nameEditor = nil
     }
 
@@ -72,20 +75,38 @@ final class BotStore {
         nameEditor = nil
     }
 
+    func readingPosition(for id: String) -> Int64? { reading[id] }
+
+    func markReading(_ position: Int64?, for id: String) {
+        guard id == current.id else { return }
+        reading[id] = position
+    }
+
     func open(_ bot: Bot) {
         guard let bot = bots.first(where: { $0.id == bot.id }) else { return }
+        if bot.id == current.id {
+            if path.isEmpty { path = [bot.id] }
+            return
+        }
         do {
-            let recent = try archive.messages(for: bot.id, limit: Self.pageSize + 1)
+            let anchor = reading[bot.id]
+            var page = try archive.messages(for: bot.id, limit: Self.pageSize + 1)
+            var pages = [page.suffix(Self.pageSize)]
+            // Reopen only as far back as the reading point, even beyond the first page.
+            while let anchor, page.count > Self.pageSize, let first = pages.last?.first, anchor < first.id {
+                page = try archive.messages(for: bot.id, before: first.id, limit: Self.pageSize + 1)
+                pages.append(page.suffix(Self.pageSize))
+            }
             try archive.select(bot.id)
-            show(bot, recent: recent)
+            show(bot, history: pages.reversed().flatMap { $0 }, hasEarlier: page.count > Self.pageSize)
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
-    private func show(_ bot: Bot, recent: [BotMessage]) {
+    private func show(_ bot: Bot, history: [BotMessage], hasEarlier: Bool) {
         current = bot
         draft = bot.draft
-        messages = Array(recent.suffix(Self.pageSize))
-        hasEarlier = recent.count > Self.pageSize
+        messages = history
+        self.hasEarlier = hasEarlier
         path = [bot.id]
         toast = nil
     }
@@ -116,6 +137,7 @@ final class BotStore {
         do {
             let pair = try archive.send(draft, to: id)
             draft = ""
+            reading[id] = nil
             messages.append(contentsOf: pair)
             bots = try archive.bots()
             if let updated = bots.first(where: { $0.id == id }) { current = updated }

@@ -6775,6 +6775,7 @@
         </div>
         <ul>
           <li>&bull; The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.</li>
+          <li>&bull; Reading positions are per bot, in memory only. SwiftUI restores a message ID, loading older pages as needed. The web demo uses a message index and offset. Restarting or refreshing opens the latest message.</li>
           <li>&bull; The macOS 14+ and unverified iOS 17+ targets share local logic. Replies use fixed rules and only the selected bot’s history. The client works independently of mini-loop and the Router Agent.</li>
           <li>&bull; On each device, bots-v1.sqlite stores the bots, selection, drafts and ordered messages with no 80-message cutoff. The first import reads the chat in office-v1.json if present and leaves the original file intact.</li>
           <li>&bull; The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.</li>

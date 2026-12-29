@@ -57,7 +57,7 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 [data-tone="4"] { --color:#975912; --tint:#ffebc9; }
 [data-tone="5"] { --color:#83449c; --tint:#f6defb; }
 #warning { background:var(--bubble); padding:7px var(--gutter); font-size:.83rem; }
-#stream { flex:1; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; outline:none; }
+#stream { flex:1; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; overflow-anchor:none; outline:none; }
 #log { min-height:100%; padding:15px var(--gutter); display:flex; flex-direction:column; }
 .date { text-align:center; margin:7px auto 16px; font-weight:520; }
 .message+.date { margin-top:23px; }
@@ -69,7 +69,12 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 .empty .avatar { margin:0 auto 12px; width:62px; height:62px; font-size:1.35rem; }
 .empty h2 { font-size:1.28rem; }
 .empty p { margin-top:5px; color:var(--muted); font-size:.94rem; }
-#bottom { flex:none; padding:7px 14px max(12px,var(--bottom)); }
+#bottom { position:relative; flex:none; padding:7px 14px max(12px,var(--bottom)); }
+#latest {
+  position:absolute; bottom:calc(100% + 4px); left:calc(50% - 22px); width:44px; height:44px;
+  color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:50%;
+  box-shadow:0 2px 9px #0b0a291f;
+}
 #composer { border:1px solid var(--line); display:flex; align-items:flex-end; border-radius:26px; gap:5px; padding:2px 2px 2px 16px; }
 #composer:focus-within { border-color:var(--accent); }
 textarea { flex:1; min-width:0; line-height:22px; max-height:min(132px,26dvh); padding:11px 0; resize:none; outline:none; }

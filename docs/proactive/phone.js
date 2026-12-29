@@ -114,13 +114,59 @@ function send(state, at = now()) {
   return true;
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send};
+// Positions belong to this page only. Message indices are stable in the
+// append-only transcript, even when two messages have identical timestamps.
+function readingPositions(stream, latest) {
+  const anchors = new Map();
+  const lines = stream.getElementsByClassName('message');
+
+  function remember(id) {
+    const remaining = stream.scrollHeight - stream.clientHeight - Math.max(0, stream.scrollTop);
+    latest.hidden = remaining <= 48 || !lines.length;
+    if (latest.hidden) {
+      anchors.delete(id);
+      return;
+    }
+    // Find the first visible bubble without walking the entire conversation.
+    const top = stream.getBoundingClientRect().top;
+    let low = 0, high = lines.length - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (lines[mid].getBoundingClientRect().bottom <= top) low = mid + 1;
+      else high = mid;
+    }
+    anchors.set(id, {index:low, offset:lines[low].getBoundingClientRect().top - top});
+  }
+
+  function jump(id) {
+    anchors.delete(id);
+    stream.scrollTop = stream.scrollHeight;
+    latest.hidden = true;
+  }
+
+  function resume(id) {
+    const anchor = anchors.get(id);
+    const line = anchor && lines[anchor.index];
+    if (!line) return jump(id);
+    const rect = line.getBoundingClientRect();
+    // Keep some of the anchored bubble visible if a wider layout shortened it.
+    const offset = Math.max(anchor.offset, 1 - rect.height);
+    stream.scrollTop += rect.top - stream.getBoundingClientRect().top - offset;
+    remember(id);
+  }
+
+  return {remember, resume, jump};
+}
+
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, readingPositions};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
   const $ = selector => document.querySelector(selector);
   const stream = $('#stream'), sheet = $('#sheet'), name = $('#name'), composer = $('#composer');
   const field = $('textarea'), sendButton = $('#composer button');
+  const latest = $('#latest');
+  const reading = readingPositions(stream, latest);
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
     node.className = className;
@@ -260,6 +306,7 @@ function startPhone() {
     $('#bottom').hidden = listing;
     if (listing) {
       document.title = 'Bots · Local demo';
+      latest.hidden = true;
       stream.replaceChildren(...state.bots.map(row));
       stream.scrollTop = 0;
       return;
@@ -277,7 +324,7 @@ function startPhone() {
     updateIdentity(bot);
     field.value = bot.draft;
     resizeField();
-    stream.scrollTop = stream.scrollHeight;
+    reading.resume(bot.id);
   }
 
   function validateName() {
@@ -291,7 +338,12 @@ function startPhone() {
     const button = event.target.closest('[data-go]');
     if (!button) return;
     switch (button.dataset.go) {
+      case 'latest':
+        if (document.activeElement === latest) stream.focus({preventScroll:true});
+        reading.jump(state.selectedID);
+        break;
       case 'bots':
+        reading.remember(state.selectedID);
         listing = true;
         render();
         break;
@@ -324,10 +376,12 @@ function startPhone() {
       save();
       // Keep the transcript, reading position and unsent draft in place.
       const bot = selected(state);
+      reading.remember(bot.id);
       updateIdentity(bot);
       for (const line of stream.querySelectorAll('.message.bot')) {
         line.setAttribute('aria-label', bot.name + ' · ' + line.textContent);
       }
+      reading.resume(bot.id);
       sheet.close();
       $('[data-go="rename"]').focus({preventScroll:true});
       return;
@@ -358,20 +412,25 @@ function startPhone() {
     appendMessages(bot, bot.messages.length - 2);
     field.value = '';
     resizeField();
-    stream.scrollTop = stream.scrollHeight;
+    reading.jump(bot.id);
   });
 
   function fit() {
     const viewport = window.visualViewport;
     if (!viewport || Math.abs(viewport.scale - 1) > 0.01) return;
-    const atEnd = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
     document.body.style.setProperty('--height', viewport.height + 'px');
     document.body.style.setProperty('--offset', viewport.offsetTop + 'px');
     document.body.classList.toggle('typing', innerHeight - viewport.height > 100);
-    if (!listing && !sheet.open && atEnd) stream.scrollTop = stream.scrollHeight;
   }
   render();
   fit();
+  stream.addEventListener('scroll', () => {
+    if (!listing) reading.remember(state.selectedID);
+  }, {passive:true});
+  // Covers rotation, keyboard changes, and a growing multiline composer.
+  new ResizeObserver(() => {
+    if (!listing) reading.resume(state.selectedID);
+  }).observe(stream);
   window.visualViewport?.addEventListener('resize', fit);
   window.visualViewport?.addEventListener('scroll', fit);
   window.addEventListener('resize', resizeField);
@@ -379,6 +438,7 @@ function startPhone() {
     if (!persistent || event.key !== storageKey || event.newValue === stored) return;
     try {
       const next = load(event.newValue);
+      if (!listing) reading.remember(state.selectedID);
       selectBot(next, state.selectedID);
       state = next;
       stored = event.newValue;

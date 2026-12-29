@@ -4,7 +4,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {load, nameError, createBot, renameBot, selectBot, selected, send} = require('./phone.js');
+const {load, nameError, createBot, renameBot, selectBot, selected, send, readingPositions} = require('./phone.js');
 
 const fixture = {};
 vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
@@ -126,6 +126,56 @@ test('long transcripts retain the earliest turn, all notes, and ordering even wi
   assert.equal(say(saved, 'What was my first message?'), 'Your first message was “Remember that the kickoff is at 10.”');
   assert.equal(say(saved, 'What do you remember?'), '• the kickoff is at 10.\n• the review follows.');
   assert.equal(say(saved, 'What did I say?'), 'You said “What do you remember?”');
+});
+
+test('reading resumes on the same bubble after switching bots, reflow and an appended turn', () => {
+  let height = 80, y = 0;
+  const latest = {};
+  const bubble = i => ({
+    getBoundingClientRect() {
+      const top = 64 + i * height - y;
+      return {top, bottom:top + height, height};
+    }
+  });
+  const lines = Array.from({length:100}, (_, i) => bubble(i));
+  const stream = {
+    clientHeight:480,
+    get scrollHeight() { return height * lines.length; },
+    get scrollTop() { return y; },
+    set scrollTop(value) { y = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); },
+    getBoundingClientRect:() => ({top:64}),
+    getElementsByClassName:() => lines
+  };
+  const end = () => stream.scrollHeight - stream.clientHeight;
+  const reading = readingPositions(stream, latest);
+  reading.resume('a');
+  assert.equal(y, end());
+  assert.equal(latest.hidden, true);
+  stream.scrollTop = 18 * height + 12;
+  reading.remember('a');
+  assert.equal(latest.hidden, false);
+  reading.resume('b');
+  assert.equal(y, end());
+  stream.scrollTop = 6 * height;
+  reading.remember('b');
+  height = 60;
+  lines.push(bubble(100), bubble(101));
+  reading.resume('a');
+  assert.equal(y, 18 * height + 12);
+  reading.jump('a');
+  assert.equal(y, end());
+  assert.equal(latest.hidden, true);
+  reading.resume('b');
+  assert.equal(y, 6 * height);
+  assert.equal(latest.hidden, false);
+  stream.scrollTop = end() - 48;
+  reading.remember('b');
+  assert.equal(latest.hidden, true);
+  stream.clientHeight = 300;
+  reading.resume('b');
+  assert.equal(y, end());
+  reading.resume('a');
+  assert.equal(y, end());
 });
 
 test('invalid drafts never append either side of a turn or clear the text', () => {

@@ -12,7 +12,9 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 4. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
 5. Switch back to Proactive. The first draft is still there. Ask the same question and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
 
-On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat initially reads the latest 60 messages. Use **Earlier messages** to page back through older history. The prototype uses a small offline reply grammar and readable local storage. Use sample data.
+On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat initially reads the latest 60 messages. Use **Earlier messages** to page back through older history. Scroll up, switch bots, and return to the earlier message. Use the down arrow above the composer (**Jump to latest**) to return to the end. Sending a message also returns you to the end. Reading positions are held in memory while the app or browser page stays open. Restarting or reloading restores the bot and draft at the latest message.
+
+The prototype uses a small offline reply grammar and readable local storage. Use sample data.
 
 ## Build and test
 

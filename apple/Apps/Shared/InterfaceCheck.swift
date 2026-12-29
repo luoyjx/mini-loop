@@ -85,10 +85,64 @@ func runInterfaceCheck(_ space: BotStore) {
             try switchTo(hiring)
             precondition(space.hasEarlier && space.messages.count == 60)
             try await capture("long")
+            guard space.readingPosition(for: hiring) == nil else { throw BotError.storage }
+            @MainActor func transcript(_ view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView, scroll.bounds.width > 400,
+                   scroll.documentView?.bounds.height ?? 0 > scroll.bounds.height * 2 { return scroll }
+                for child in view.subviews {
+                    if let scroll = transcript(child) { return scroll }
+                }
+                return nil
+            }
+            @MainActor func inspectReading(_ phase: String, move: Bool = false) async throws {
+                guard let content = main.contentView, let view = transcript(content) else { throw BotError.storage }
+                if move {
+                    // Move a screen at a time so lazy rows can settle.
+                    for _ in 0..<4 {
+                        let y = view.documentVisibleRect.minY - view.bounds.height * 0.8
+                        view.contentView.scroll(to: NSPoint(x: 0, y: y))
+                        view.reflectScrolledClipView(view.contentView)
+                        try await Task.sleep(for: .milliseconds(160))
+                    }
+                }
+                try await capture(phase)
+                print("Reading \(phase): \(view.documentVisibleRect) extent \(view.documentView?.bounds.height ?? 0) at \(space.readingPosition(for: hiring) ?? -1)")
+            }
+            try await inspectReading("reading", move: true)
+            guard let anchor = space.readingPosition(for: hiring) else { throw BotError.missing }
+            main.setContentSize(NSSize(width: 910, height: 600))
+            try await inspectReading("resized")
+            guard space.readingPosition(for: hiring) == anchor else { throw BotError.storage }
+            try switchTo(launch)
+            space.markReading(nil, for: hiring) // A late callback from the previous chat.
+            guard space.readingPosition(for: launch) == nil, space.readingPosition(for: hiring) == anchor
+            else { throw BotError.storage }
+            try await Task.sleep(for: .milliseconds(290))
+            try switchTo(hiring)
+            try await Task.sleep(for: .milliseconds(290))
+            try await inspectReading("resumed")
+            guard space.readingPosition(for: hiring) == anchor else { throw BotError.storage }
+            main.setContentSize(NSSize(width: 1060, height: 730))
             space.loadEarlier()
             precondition(!space.hasEarlier && space.messages.count == 96 && space.messages.allSatisfy { $0.botID == hiring })
             try space.rename(hiring, to: "Hiring plan")
             precondition(!space.hasEarlier && space.messages.count == 96)
+            try await Task.sleep(for: .milliseconds(400))
+            let old = space.messages[10].id
+            space.markReading(old, for: hiring)
+            try switchTo(launch)
+            try await Task.sleep(for: .milliseconds(290))
+            try switchTo(hiring)
+            try await capture("old-page")
+            guard !space.hasEarlier, space.messages.count == 96, space.readingPosition(for: hiring) == old else {
+                throw BotError.storage
+            }
+            say("Thanks")
+            try await capture("sent")
+            guard space.readingPosition(for: hiring) == nil, let content = main.contentView,
+                  let scroll = transcript(content), let document = scroll.documentView,
+                  document.bounds.maxY - scroll.documentVisibleRect.maxY <= 2 else { throw BotError.storage }
+            print("PASS: reading position across resize, switch, older page and send")
             do {
                 try space.rename(launch, to: "Wrong bot")
                 throw BotError.storage

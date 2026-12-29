@@ -38,6 +38,9 @@
     <aside id="warning" role="alert" hidden></aside>
     <main id="stream" tabindex="-1"></main>
     <footer id="bottom">
+      <button id="latest" type="button" data-go="latest" aria-label="Jump to latest" aria-controls="stream" title="Jump to latest" hidden>
+        <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
+      </button>
       <form id="composer">
         <textarea rows="1" maxlength="4000" enterkeyhint="send"></textarea>
         <button type="submit" aria-label="Send message" disabled>

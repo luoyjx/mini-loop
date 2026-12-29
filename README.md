@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `2fd235a`. The
+Architecture review **2026-12-30**, baseline `818504e`. The
+[Proactive client](apple/README.md) keeps a reading position per bot in
+memory across switches and layout changes. Jumping to the latest message
+or sending a message ends history review. See the
+[before and after checks](docs/audits/proactive-reading-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `2fd235a`. The
 [Proactive client](apple/README.md) and its browser preview can rename
 the selected bot without changing its ID, draft, history or place in the
 bot list. The existing storage schema and runtime boundaries are unchanged.
@@ -2067,9 +2073,9 @@ flowchart LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
         AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
         AppleDomain["Offline replies<br/>only the selected bot’s history"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>in-memory reading positions"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>separate browser storage"]
+        PhoneWeb["Phone web demo<br/>separate browser storage<br/>in-page reading positions"]
         AppleUI -->|select or rename| AppleDomain
         AppleDomain -->|load and save| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2093,6 +2099,11 @@ bot named Proactive. Selecting a bot resumes its single conversation and
 restores its draft. Renaming it updates the display name and its uniqueness
 key. Messages, notes and drafts remain associated with the same bot ID.
 Create another bot to keep a new topic separate.
+
+During a run, the SwiftUI store remembers the top visible message ID per
+bot and reopens earlier pages as needed. The web preview tracks an index
+and offset per bot in the current page. Neither writes the reading position
+to disk. On relaunch or refresh the conversation opens at the latest message.
 Replies use local rules and draw only on the selected bot’s history.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.

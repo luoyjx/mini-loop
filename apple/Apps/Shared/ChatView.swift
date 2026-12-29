@@ -88,46 +88,95 @@ struct ChatView: View {
 private struct Timeline: View {
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @ViewState private var viewport = CGSize.zero
+    private let spacing: CGFloat = 15
+    @ViewState private var firstVisible: Int64?
+    @ViewState private var reviewing = false
+    @ViewState private var ready = false
     let bot: Bot
     let inset: CGFloat
 
     var body: some View {
         let snapshot = store.messages
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 15) {
-                    if store.hasEarlier {
-                        Button("Earlier messages") {
-                            let anchor = store.messages.first?.id
-                            store.loadEarlier()
-                            if let anchor { proxy.scrollTo(anchor, anchor: .bottom) }
-                        }.interactive(.link).foregroundStyle(Color.accentColor).padding(.vertical, 10)
+            GeometryReader { viewport in
+                let height = viewport.size.height
+                ScrollView {
+                    LazyVStack(spacing: spacing) {
+                        if store.hasEarlier {
+                            Button("Earlier messages") {
+                                let anchor = store.messages.first?.id
+                                store.loadEarlier()
+                                if let anchor { proxy.scrollTo(anchor, anchor: .bottom) }
+                            }.interactive(.link).foregroundStyle(Color.accentColor).padding(.vertical, 10)
+                        }
+                        ForEach(Array(snapshot.enumerated()), id: \.element.id) { index, line in
+                            let previous = index == 0 ? nil : snapshot[index - 1]
+                            ConversationLine(line: line, bot: bot, previous: previous)
+                                .id(line.id)
+                                .onGeometryChange(for: Bool.self) { [spacing] item in
+                                    let bounds = item.frame(in: .scrollView)
+                                    // Include the gap before this bubble and the earlier-page control.
+                                    return bounds.maxY > 0 && (index == 0 || bounds.minY <= spacing)
+                                } action: { isFirst in
+                                    guard isFirst else { return }
+                                    firstVisible = line.id
+                                    if ready && reviewing { store.markReading(line.id, for: bot.id) }
+                                }
+                        }
+                        Color.clear.frame(height: 1).id("tail")
                     }
-                    ForEach(Array(snapshot.enumerated()), id: \.element.id) { index, line in
-                        let previous = index == 0 ? nil : snapshot[index - 1]
-                        ConversationLine(line: line, bot: bot, previous: previous)
+                    .frame(maxWidth: 735).padding(.horizontal, inset).padding(.top, 24)
+                    .frame(maxWidth: .infinity)
+                    .onGeometryChange(for: Bool.self) { layout in
+                        layout.frame(in: .scrollView).maxY > height + 48
+                    } action: { reviewing = $0 }
+                }
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .overlay(alignment: .bottom) {
+                    if reviewing && ready {
+                        Button { jumpToLatest(proxy) } label: {
+                            Image(systemName: "arrow.down").font(.body.weight(.semibold))
+                                .frame(width: 36, height: 36)
+                                .background(Color.paper, in: Circle())
+                                .overlay(Circle().stroke(Color.rule))
+                                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+                                .frame(width: 44, height: 44).contentShape(Circle())
+                        }
+                        .interactive(.send).help("Jump to latest").accessibilityLabel("Jump to latest")
+                        .padding(.bottom, 4)
                     }
-                    Color.clear.frame(height: 1).id("tail")
                 }
-                .frame(maxWidth: 735).padding(.horizontal, inset).padding(.top, 24)
-                .frame(maxWidth: .infinity)
-            }
-            .defaultScrollAnchor(.bottom)
-            .scrollDismissesKeyboard(.interactively)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
-            // Lazy rows need a layout pass when reopening a bot or resizing its window.
-            .task(id: viewport) {
-                guard viewport.height > 0 else { return }
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                proxy.scrollTo("tail", anchor: .bottom)
-            }
-            .onChange(of: snapshot.last?.id) {
-                withAnimation(reduced ? nil : .easeOut(duration: 0.16)) {
-                    proxy.scrollTo("tail", anchor: .bottom)
+                .task {
+                    let anchor = store.readingPosition(for: bot.id)
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    if let anchor {
+                        proxy.scrollTo(anchor, anchor: .top)
+                    } else {
+                        proxy.scrollTo("tail", anchor: .bottom)
+                    }
+                    ready = true
                 }
+                .onChange(of: reviewing) {
+                    if ready { store.markReading(reviewing ? firstVisible : nil, for: bot.id) }
+                }
+                .onChange(of: viewport.size) {
+                    guard ready else { return }
+                    if reviewing, let firstVisible {
+                        proxy.scrollTo(firstVisible, anchor: .top)
+                    } else {
+                        proxy.scrollTo("tail", anchor: .bottom)
+                    }
+                }
+                .onChange(of: snapshot.last?.id) { jumpToLatest(proxy) }
             }
+        }
+    }
+
+    private func jumpToLatest(_ proxy: ScrollViewProxy) {
+        withAnimation(reduced ? nil : .easeOut(duration: 0.16)) {
+            proxy.scrollTo("tail", anchor: .bottom)
         }
     }
 }
