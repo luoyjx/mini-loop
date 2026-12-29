@@ -79,7 +79,7 @@ footer{gap:6px}
 <main>
 <header><div class="brand">PROACTIVE<span class="extra"> / PRODUCT RESEARCH</span></div><time>2026.12.30</time></header>
 <h1>一段工作对话，怎样延续下去？</h1>
-<nav aria-label="选择产品"><span class="count">04 PRODUCTS　/　08 IMAGES</span></nav>
+<nav aria-label="选择产品"><span class="count">04 PRODUCTS　/　09 IMAGES</span></nav>
 <section>
 <figure>
 <a class="frame" id="original" target="_blank" rel="noreferrer" title="在新标签页打开原图"><img id="screen" alt=""><span>图片加载失败，点击打开发布方原图 ↗</span></a>
@@ -215,9 +215,13 @@ const list=[
     "company": "Anthropic",
     "kicker": "把需要判断的事带回对话",
     "insight": "一条简报就能说清楚哪些工作已完成、哪些需要人决定。",
-    "fact": "官方帮助明确主会话持续存在，话题频道共享记忆。任务完成或需要决定时会回到主会话。",
-    "choice": "保留在原对话中给出结果的方向。新 Bot 仍隔离上下文，暂不加共享频道、任务页或推送。",
+    "fact": "Duet 可搜索过往对话。官方教程建议核对数字或摘要所依据的邮件、文档或表格。",
+    "choice": "在日期回答下展开当时的用户原话和时间。来源只来自当前 Bot，随后改期不影响旧回答的引用。",
     "guides": [
+      [
+        "核对来源",
+        "https://academy.claude.com/tutorials/use-claude-duet"
+      ],
       [
         "主会话与频道",
         "https://support.claude.com/en/articles/17631495-get-started-with-claude-duet"
@@ -243,26 +247,37 @@ const list=[
         "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/00/fe/4b/00fe4b6a-bcc7-c144-4b54-628f4dc815d7/medium_2_start.png/460x998bb.jpg",
         "https://apps.apple.com/us/app/claude-duet-by-anthropic/id6803276000",
         "Anthropic · App Store"
+      ],
+      [
+        "手机端 · 周四晨报与跟进",
+        "官方产品页主图",
+        "周四 7:30 的晨报列出发布邮件、候选人反馈和价格决定。下方 2:10 的跟进仍在原对话里。",
+        "https://claude.com/static/duet/r1a-hero-plate.png",
+        "https://claude.com/product/claude-duet",
+        "Anthropic · Claude Duet"
       ]
     ]
   }
 ];
 const el=id=>document.getElementById(id);
+const slides=list.flatMap((entry,i)=>entry.shots.map(shot=>({i,entry,shot})));
+const count=n=>String(n).padStart(2,'0');
+document.querySelector('.count').textContent=count(list.length)+' PRODUCTS　/　'+count(slides.length)+' IMAGES';
 const buttons=list.map((item,i)=>{
   const b=document.createElement('button');
   b.innerHTML='<small>0'+(i+1)+'</small>'+item.product;
-  b.onclick=()=>show(2*i);
+  b.onclick=()=>show(slides.findIndex(slide=>slide.i===i));
   document.querySelector('nav').insertBefore(b,document.querySelector('.count'));
   return b;
 });
 let current=0;
 const show=n=>{
-  current=(n+8)%8;
-  const i=Math.floor(current/2), entry=list[i];
-  const [scene,kind,visible,url,source,by]=entry.shots[current%2];
+  current=(n+slides.length)%slides.length;
+  const {i,entry,shot}=slides[current];
+  const [scene,kind,visible,url,source,by]=shot;
   buttons.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)));
   buttons[i].scrollIntoView({block:'nearest',inline:'nearest'});
-  for(const [id,value] of Object.entries({title:entry.kicker,scene,kind:entry.company+'　/　'+kind,visible,docs:entry.fact,decision:entry.choice,position:'0'+(current+1)+' / 08',owner:by+' ↗'}))el(id).textContent=value;
+  for(const [id,value] of Object.entries({title:entry.kicker,scene,kind:entry.company+'　/　'+kind,visible,docs:entry.fact,decision:entry.choice,position:count(current+1)+' / '+count(slides.length),owner:by+' ↗'}))el(id).textContent=value;
   el('original').className='frame loading'+(i===3?' phone':'');
   el('owner').href=source;
   el('original').href=el('large').href=url;
@@ -277,6 +292,7 @@ el('screen').onload=()=>el('original').classList.remove('loading');
 el('screen').onerror=()=>el('original').classList.replace('loading','failed');
 el('next').onclick=()=>show(current+1);el('previous').onclick=()=>show(current-1);
 document.addEventListener('keydown',e=>{if(e.metaKey||e.altKey||e.ctrlKey)return;if(e.key==='ArrowRight')show(current+1);if(e.key==='ArrowLeft')show(current-1)});
-show(/^#[1-8]$/.test(location.hash)?Number(location.hash.slice(1))-1:0);
+const initial=Number(location.hash.slice(1))-1;
+show(Number.isInteger(initial)&&initial>=0&&initial<slides.length?initial:0);
 </script>
 </body></html>

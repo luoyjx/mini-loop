@@ -14,7 +14,7 @@ public enum BotReply {
         case "what did i say", "what did i say last", "what was my last message": .last
         case "what do you remember", "你记得什么": .notes
         case let words where isFollowUp(words): .last
-        case let words: dateQuestion(words) != nil || correction(text) != nil ? .notes : .none
+        default: dateQuestion(text) != nil || correction(text) != nil ? .notes : .none
         }
     }
 
@@ -40,14 +40,11 @@ public enum BotReply {
             }
             return ("Updated. I’ll use \(change.value) for \(change.subject).", true)
         }
-        let words = normalized(text)
-        if let key = dateQuestion(words) {
-            guard let index = memory.dates[key] else { return ("I don’t have that date saved here.", false) }
-            let detail = memory.notes[index]
-            return (detail.prefix(1).uppercased() + detail.dropFirst(), false)
+        if let key = dateQuestion(text) {
+            return (memory.answer(for: key)?.text ?? "I don’t have that date saved here.", false)
         }
         if memory.notes.isEmpty {
-            return (words == "你记得什么" ? "你还没有让我记住什么。" :
+            return (normalized(text) == "你记得什么" ? "你还没有让我记住什么。" :
                     "You haven’t asked me to remember anything in this chat yet.", false)
         }
         return (memory.notes.map { "• \($0)" }.joined(separator: "\n"), false)
@@ -95,23 +92,32 @@ public enum BotReply {
 
     /// Fold the selected bot's indexed messages in sequence order. Keep
     /// unrelated notes verbatim and leave every original turn in the archive.
-    private struct Memory {
-        var notes: [String] = []
-        var dates: [String: Int] = [:]
+    struct Memory {
+        private(set) var notes: [String] = []
+        private(set) var dates: [String: (slot: Int, source: Int)] = [:]
 
-        init(_ previous: [String]) {
-            for text in previous {
-                let explicit = note(text)
-                if let fact = explicit.flatMap(NamedDate.init) ?? correction(text) {
-                    if let index = dates[fact.key] {
-                        notes[index] = fact.detail
-                        continue
-                    }
-                    guard explicit != nil else { continue }
-                    dates[fact.key] = notes.count
+        init(_ previous: [String] = []) {
+            for (index, text) in previous.enumerated() { add(text, at: index) }
+        }
+
+        mutating func add(_ text: String, at index: Int) {
+            let explicit = note(text)
+            if let fact = explicit.flatMap(NamedDate.init) ?? correction(text) {
+                if let slot = dates[fact.key]?.slot {
+                    notes[slot] = fact.detail
+                    dates[fact.key] = (slot, index)
+                    return
                 }
-                if let explicit { notes.append(explicit) }
+                guard explicit != nil else { return }
+                dates[fact.key] = (notes.count, index)
             }
+            if let explicit { notes.append(explicit) }
+        }
+
+        func answer(for key: String) -> (text: String, source: Int)? {
+            guard let date = dates[key] else { return nil }
+            let detail = notes[date.slot]
+            return (detail.prefix(1).uppercased() + detail.dropFirst(), date.source)
         }
     }
 
@@ -145,7 +151,8 @@ public enum BotReply {
         return key.hasPrefix("the ") ? String(key.dropFirst(4)) : key
     }
 
-    private static func dateQuestion(_ words: String) -> String? {
+    static func dateQuestion(_ text: String) -> String? {
+        let words = normalized(text)
         guard let match = words.wholeMatch(of: #/(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)/#) else { return nil }
         return dateKey(String(match.1))
     }

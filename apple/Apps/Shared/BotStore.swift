@@ -15,6 +15,7 @@ final class BotStore {
     private(set) var messages: [BotMessage]
     private(set) var draft: String
     private(set) var hasEarlier: Bool
+    private(set) var expandedSourceID: Int64?
     private static let pageSize = 60
     // The viewport is local to this run. Save IDs only, never retain inactive transcripts.
     @ObservationIgnored private var reading: [String: Int64] = [:]
@@ -75,6 +76,11 @@ final class BotStore {
         nameEditor = nil
     }
 
+    func toggleSource(for answer: BotMessage) {
+        guard answer.botID == current.id, answer.source != nil else { return }
+        expandedSourceID = expandedSourceID == answer.id ? nil : answer.id
+    }
+
     func readingPosition(for id: String) -> Int64? { reading[id] }
 
     func markReading(_ position: Int64?, for id: String) {
@@ -104,6 +110,7 @@ final class BotStore {
 
     private func show(_ bot: Bot, history: [BotMessage], hasEarlier: Bool) {
         current = bot
+        expandedSourceID = nil
         draft = bot.draft
         messages = history
         self.hasEarlier = hasEarlier
@@ -138,6 +145,7 @@ final class BotStore {
             let pair = try archive.send(draft, to: id)
             draft = ""
             reading[id] = nil
+            expandedSourceID = nil
             messages.append(contentsOf: pair)
             bots = try archive.bots()
             if let updated = bots.first(where: { $0.id == id }) { current = updated }

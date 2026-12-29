@@ -9,7 +9,7 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 1. Tell Proactive “Remember that the team meets on Wednesdays.” Leave a draft in the composer.
 2. Choose **New bot** on Mac or **Bots → New bot** on iPhone. Name it “Product launch”. The new conversation opens empty.
 3. Type “Remember that Maya owns the launch notes.” Then ask “What do you remember?” Only the launch note appears.
-4. Say “Remember that the release date is October 14.” Then send “Actually, the release date is October 21.” Ask “What’s the release date?” to check the update. The original message stays in the transcript.
+4. Say “Remember that the release date is October 14.” Then send “Actually, the release date is October 21.” Ask “What’s the release date?” and choose **Show source** below the answer to check the wording and time of your correction. Choose **Hide source** to collapse it.
 5. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
 6. Switch back to Proactive. The first draft is still there. Ask “What do you remember?” and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
 
@@ -18,6 +18,8 @@ On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a ne
 The prototype uses a small offline reply grammar and readable local storage. Use sample data.
 
 [Date corrections](../docs/audits/proactive-corrections-2026-12-30.md) apply to dates saved with “Remember that” in this bot. Use the same name, such as “the release date”, and a full month and day, optionally followed by a year. “Actually,” and “Correction:” update an existing date. Repeating “Remember that” with a new date works too. The bot leaves ordinary comments and other projects’ dates alone. A question about your first message will still return the original words.
+
+[Show source](../docs/audits/proactive-sources-2026-12-30.md) is available on direct answers about a saved date. It shows the user message behind that particular answer, even if it is older than the latest 60 messages. Later corrections leave earlier answers and their sources intact. The quote stays in the conversation and does not create a new message. Only one source opens at a time. Switching bots or sending a message closes it.
 
 ## Build and test
 

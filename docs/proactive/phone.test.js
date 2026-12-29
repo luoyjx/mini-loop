@@ -4,7 +4,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {load, nameError, createBot, renameBot, selectBot, selected, send, readingPositions} = require('./phone.js');
+const {load, nameError, createBot, renameBot, selectBot, selected, send, dateSources, readingPositions} = require('./phone.js');
 
 const fixture = {};
 vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
@@ -153,6 +153,36 @@ test('correcting a date preserves note order and history across equal timestamps
   assert.equal(say(state, 'What do you remember?'), '• the release date is October 22.\n• Maya owns the launch notes.');
   assert.ok(selectBot(state, 'proactive'));
   assert.equal(say(state, 'What do you remember?'), '• the release date is December 3.');
+});
+
+test('each date answer cites its own source even when dates and timestamps match', () => {
+  let state = fresh();
+  const question = 'What’s the release date?';
+  const note = 'Remember that the release date is October 14.';
+  assert.ok(createBot(state, 'Launch'));
+  const id = state.selectedID;
+  say(state, note);
+  for (let i = 0; i < 31; i++) say(state, 'Entry ' + i);
+  say(state, question);
+  const firstAnswer = selected(state).messages.length - 1;
+  assert.ok(selectBot(state, 'proactive'));
+  say(state, question);
+  say(state, note);
+  assert.equal(dateSources(selected(state).messages).size, 0);
+
+  assert.ok(selectBot(state, id));
+  const correction = selected(state).messages.length;
+  say(state, 'Actually, the release date is October 14.');
+  say(state, 'Remember that the beta release date is October 14.');
+  say(state, 'What do you remember?');
+  say(state, question);
+  assert.ok(renameBot(state, id, 'Release'));
+  state = reopen(state);
+  const messages = selected(state).messages;
+  const sources = dateSources(messages);
+  assert.equal(sources.size, 2);
+  assert.equal(sources.get(firstAnswer), messages[0]);
+  assert.equal(sources.get(messages.length - 1), messages[correction]);
 });
 
 test('dates, corrections and questions do not create unrequested notes', () => {

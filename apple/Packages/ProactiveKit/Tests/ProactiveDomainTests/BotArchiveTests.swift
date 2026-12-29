@@ -139,6 +139,49 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func dateAnswersKeepTheSourceThatAppliedAtEachTurnAcrossPages() throws {
+    try withBotDirectory { folder in
+        let question = "What’s the release date?"
+        let note = "Remember that the release date is October 14."
+        let id: String
+        let original, correction: BotMessage
+        do {
+            let archive = try BotArchive(directory: folder)
+            id = try archive.create(named: "Launch")
+            let saved = try archive.send(note, to: id)
+            original = try #require(saved.first)
+            #expect(saved.allSatisfy { $0.source == nil })
+            for index in 0..<31 { try archive.send("Entry \(index)", to: id) }
+            let first = try archive.send(question, to: id)
+            #expect(first.first?.source == nil)
+            #expect(first.last?.source?.id == original.id)
+            let missing = try archive.send(question, to: Bot.originalID)
+            #expect(missing.allSatisfy { $0.source == nil })
+
+            let edit = try archive.send("Actually, the release date is October 14.", to: id)
+            correction = try #require(edit.first)
+            #expect(edit.allSatisfy { $0.source == nil })
+            try archive.send("Remember that the beta release date is October 14.", to: id)
+            try archive.send(note, to: Bot.originalID)
+            let summary = try archive.send("What do you remember?", to: id)
+            #expect(summary.allSatisfy { $0.source == nil })
+            let second = try archive.send(question, to: id)
+            #expect(second.last?.source?.id == correction.id)
+            try archive.rename(id, to: "Release")
+        }
+        let archive = try BotArchive(directory: folder)
+        let earlier = try archive.messages(for: id, before: correction.id, limit: 1)
+        let latest = try archive.messages(for: id, limit: 1)
+        for (page, expected) in [(earlier, original), (latest, correction)] {
+            let answer = try #require(page.first)
+            #expect(answer.text == "The release date is October 14.")
+            #expect(answer.source?.id == expected.id)
+            #expect(answer.source?.text == expected.text)
+            #expect(answer.source?.time == expected.time)
+        }
+    }
+}
+
 @Test func dateCorrectionsAndQuestionsRequireAnExistingNote() throws {
     try withBotDirectory { folder in
         let archive = try BotArchive(directory: folder)

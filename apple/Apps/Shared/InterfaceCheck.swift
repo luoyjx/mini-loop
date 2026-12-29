@@ -92,6 +92,31 @@ func runInterfaceCheck(_ space: BotStore) {
             precondition(space.hasEarlier && space.messages.count == 60)
             try await capture("long")
             guard space.readingPosition(for: hiring) == nil else { throw BotError.storage }
+            try switchTo(launch)
+            for index in 1...32 { say("Launch checklist item \(index)") }
+            say("Who’s reviewing the launch notes?")
+            say("What’s the release date?")
+            space.updateDraft("Can we move the date?", for: launch)
+            try switchTo(hiring)
+            try switchTo(launch)
+            guard space.hasEarlier, space.messages.count == 60 else { throw BotError.storage }
+            try await capture("date-answer")
+            guard let reply = space.messages.last, reply.text == "The release date is October 21.",
+                  let source = reply.source, source.text == "Actually, the release date is October 21.",
+                  !space.messages.contains(where: { $0.id == source.id }) else { throw BotError.storage }
+            let lines = space.messages
+            space.toggleSource(for: reply)
+            try await capture("source")
+            guard space.expandedSourceID == reply.id, space.messages == lines,
+                  space.draft == "Can we move the date?" else { throw BotError.storage }
+            space.toggleSource(for: reply)
+            precondition(space.expandedSourceID == nil)
+            space.toggleSource(for: reply)
+            try switchTo(hiring)
+            space.toggleSource(for: reply)
+            precondition(space.expandedSourceID == nil)
+            print("PASS: date source beyond the current page, unchanged draft, stale toggle rejected")
+            try await Task.sleep(for: .milliseconds(380))
             @MainActor func transcript(_ view: NSView) -> NSScrollView? {
                 if let scroll = view as? NSScrollView, scroll.bounds.width > 400,
                    scroll.documentView?.bounds.height ?? 0 > scroll.bounds.height * 2 { return scroll }

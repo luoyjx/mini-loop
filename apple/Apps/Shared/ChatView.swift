@@ -170,6 +170,14 @@ private struct Timeline: View {
                     }
                 }
                 .onChange(of: snapshot.last?.id) { jumpToLatest(proxy) }
+                .onChange(of: store.expandedSourceID) { _, id in
+                    guard let id, store.current.id == bot.id else { return }
+                    if id == snapshot.last?.id {
+                        proxy.scrollTo("tail", anchor: .bottom)
+                    } else {
+                        proxy.scrollTo(id)
+                    }
+                }
             }
         }
     }
@@ -182,6 +190,7 @@ private struct Timeline: View {
 }
 
 private struct ConversationLine: View {
+    @Environment(BotStore.self) private var store
     let line: BotMessage
     let bot: Bot
     let previous: BotMessage?
@@ -198,18 +207,63 @@ private struct ConversationLine: View {
         return !Calendar.current.isDate(line.time, inSameDayAs: previous.time) ||
             line.time.timeIntervalSince(previous.time) >= 900 || previous.originalStamp != line.originalStamp
     }
-    private var stamp: String {
-        if let original = line.originalStamp { return original }
-        let today = Calendar.current.isDateInToday(line.time)
-        return (today ? "Today · " : "") + line.time.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+    private func timestamp(_ time: Date, _ original: String?) -> String {
+        if let original { return original }
+        let today = Calendar.current.isDateInToday(time)
+        return (today ? "Today · " : "") + time.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
     }
+    private var stamp: String { timestamp(line.time, line.originalStamp) }
 
     var body: some View {
         VStack(spacing: 14) {
             if startsGroup {
                 Text(stamp).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             }
-            bubble
+            VStack(alignment: .leading, spacing: 0) {
+                bubble
+                if let source = line.source {
+                    sourceDisclosure(source).padding(.leading, 37)
+                }
+            }
+        }
+    }
+
+    private func sourceDisclosure(_ source: BotMessage.Source) -> some View {
+        let open = store.expandedSourceID == line.id
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { store.toggleSource(for: line) } label: {
+                HStack(spacing: 5) {
+                    Text(open ? "Hide source" : "Show source")
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold)).accessibilityHidden(true)
+                }
+                .foregroundStyle(Color.accentColor).font(.callout.weight(.medium))
+                .padding(.horizontal, 9)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #else
+                .frame(minHeight: 30)
+                #endif
+                .contentShape(Rectangle())
+            }
+            .interactive(.link)
+            .help("Check the original message for this date")
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("You · \(timestamp(source.time, source.originalStamp))")
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(verbatim: source.text)
+                        .font(.callout).lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                .padding(.leading, 12).padding(.vertical, 3)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(Color.accentColor.opacity(0.5)).frame(width: 3)
+                }
+                .padding(.leading, 9).frame(maxWidth: 520, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 

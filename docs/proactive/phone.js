@@ -80,24 +80,54 @@ function namedDate(detail) {
 
 const correction = text => namedDate(text.trim().match(/^(?:actually, |correction: )(.+)$/i)?.[1]);
 
-function memory(previous) {
+const normalized = text => text.toLowerCase().replaceAll('’', "'").replace(/^[.,!?。，！？ ]+|[.,!?。，！？ ]+$/g, '');
+const dateQuestion = words => words.match(/^(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)$/)?.[1];
+
+function memory(previous = []) {
   const notes = [], dates = new Map();
-  for (const message of previous) {
+  function add(message) {
     const explicit = note(message.text.trim());
     const fact = message.dateCorrection === true ? correction(message.text) : namedDate(explicit);
-    if (fact && dates.has(fact.key)) {
-      notes[dates.get(fact.key)] = fact.detail;
+    const existing = fact && dates.get(fact.key);
+    if (existing) {
+      notes[existing.slot] = fact.detail;
+      existing.source = message;
     } else if (explicit) {
-      if (fact) dates.set(fact.key, notes.length);
+      if (fact) dates.set(fact.key, {slot:notes.length, source:message});
       notes.push(explicit);
     }
   }
-  return {notes, dates};
+  function answer(subject) {
+    const date = dates.get(dateKey(subject));
+    if (!date) return null;
+    const note = notes[date.slot];
+    return {text:note[0].toUpperCase() + note.slice(1), source:date.source};
+  }
+  previous.forEach(add);
+  return {notes, add, answer};
+}
+
+// Replay only this bot's user messages in order. An older answer cites the
+// exact note it used at that point, even after another change to the same date.
+function dateSources(messages, start = 0) {
+  const sources = new Map();
+  const history = memory();
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i], previous = messages[i - 1];
+    if (message.role === 'user') {
+      history.add(message);
+    } else if (i >= start && !message.stamp && previous?.role === 'user') {
+      const subject = dateQuestion(normalized(previous.text));
+      const answer = subject && history.answer(subject);
+      if (answer?.text === message.text) sources.set(i, answer.source);
+    }
+  }
+  return sources;
 }
 
 function reply(message, name, previous) {
   const text = message.text;
-  const words = text.toLowerCase().replaceAll('’', "'").replace(/^[.,!?。，！？ ]+|[.,!?。，！？ ]+$/g, '');
+  const words = normalized(text);
   const last = previous.at(-1)?.text;
   const excerpt = value => {
     const characters = Array.from(value);
@@ -128,14 +158,13 @@ function reply(message, name, previous) {
     case '': return 'What’s on your mind?';
     default: {
       const change = correction(text);
-      const query = words.match(/^(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)$/);
+      const query = dateQuestion(words);
       if (change || query) {
-        const {notes, dates} = memory(previous);
-        const index = dates.get(change ? change.key : dateKey(query[1]));
-        if (index === undefined) {
+        const found = memory(previous).answer(change ? change.subject : query);
+        if (!found) {
           return 'I don’t have that date saved here.' + (change ? ' To save it, say “Remember that ' + change.detail + '”' : '');
         }
-        if (!change) return notes[index][0].toUpperCase() + notes[index].slice(1);
+        if (!change) return found.text;
         // Do not reinterpret pre-upgrade chat or rejected updates on reload.
         message.dateCorrection = true;
         return 'Updated. I’ll use ' + change.value + ' for ' + change.subject + '.';
@@ -205,7 +234,7 @@ function readingPositions(stream, latest) {
   return {remember, resume, jump};
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, readingPositions};
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, dateSources, readingPositions};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
@@ -292,10 +321,38 @@ function startPhone() {
     return button;
   }
 
+  function sourceDisclosure(source, index) {
+    const box = element('div', 'source');
+    const button = element('button', '', 'Show source');
+    button.dataset.go = 'source';
+    const quote = element('blockquote', '');
+    quote.hidden = true;
+    quote.id = 'source-' + index;
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', quote.id);
+    quote.append(element('small', '', ['You', timestamp(source)].filter(Boolean).join(' · ')), source.text);
+    box.append(button, quote);
+    return box;
+  }
+
+  function setSource(button, open) {
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Hide source' : 'Show source';
+    button.nextElementSibling.hidden = !open;
+  }
+
+  function closeSource() {
+    const open = $('#log [data-go="source"][aria-expanded="true"]');
+    if (open) setSource(open, false);
+  }
+
   function appendMessages(bot, start) {
     const log = $('#log');
     log.querySelector('.empty')?.remove();
     const fragment = document.createDocumentFragment();
+    // An ordinary append has no citations to resolve.
+    const sources = start === 0 || dateQuestion(normalized(bot.messages[start].text))
+      ? dateSources(bot.messages, start) : null;
     for (let i = start; i < bot.messages.length; i++) {
       const message = bot.messages[i];
       const previous = bot.messages[i - 1];
@@ -307,6 +364,7 @@ function startPhone() {
       line.setAttribute('aria-label', (message.role === 'user' ? 'You' : bot.name) + ' · ' + message.text);
       line.dir = 'auto';
       fragment.append(line);
+      if (sources?.has(i)) fragment.append(sourceDisclosure(sources.get(i), i));
     }
     log.append(fragment);
   }
@@ -385,6 +443,17 @@ function startPhone() {
     const button = event.target.closest('[data-go]');
     if (!button) return;
     switch (button.dataset.go) {
+      case 'source': {
+        const opening = button.getAttribute('aria-expanded') !== 'true';
+        closeSource();
+        if (opening) {
+          setSource(button, true);
+          if (button.parentElement.nextElementSibling) button.parentElement.scrollIntoView({block:'nearest'});
+          else stream.scrollTop = stream.scrollHeight;
+        }
+        reading.remember(state.selectedID);
+        break;
+      }
       case 'latest':
         if (document.activeElement === latest) stream.focus({preventScroll:true});
         reading.jump(state.selectedID);
@@ -456,6 +525,7 @@ function startPhone() {
     if (listing || !send(state)) return;
     save();
     const bot = selected(state);
+    closeSource();
     appendMessages(bot, bot.messages.length - 2);
     field.value = '';
     resizeField();

@@ -28,6 +28,15 @@ public struct BotMessage: Identifiable, Equatable, Sendable {
     public let text: String
     public let time: Date
     public let originalStamp: String?
+
+    /// A read-only excerpt of the note used at this turn, never a new message.
+    public struct Source: Equatable, Sendable {
+        public let id: Int64
+        public let text: String
+        public let time: Date
+        public let originalStamp: String?
+    }
+    public fileprivate(set) var source: Source?
 }
 
 public enum BotError: LocalizedError {
@@ -175,13 +184,46 @@ public final class BotArchive {
 
     public func messages(for id: String, before cursor: Int64 = .max, limit: Int = 60) throws -> [BotMessage] {
         guard (1...500).contains(limit) else { throw BotError.input }
-        return try db.read("""
+        // One look-behind row covers a page starting with the bot's answer.
+        var page: [BotMessage] = try db.read("""
             SELECT seq, is_user, body, sent, original_stamp FROM messages
             WHERE bot=? AND seq<? ORDER BY seq DESC LIMIT ?
-            """, [.string(id), .number(cursor), .number(Int64(limit))]) { row in
+            """, [.string(id), .number(cursor), .number(Int64(limit + 1))]) { row in
                 BotMessage(id: row.integer(0), botID: id, isUser: row.integer(1) == 1,
                            text: row.text(2), time: row.date(3), originalStamp: row.optional(4))
             }.reversed()
+        try attachDateSources(to: &page, for: id)
+        if page.count > limit { page.removeFirst() }
+        return page
+    }
+
+    /// At most one indexed note scan per page. Advance only as far as each
+    /// question so a later correction can never become an earlier answer's source.
+    private func attachDateSources(to page: inout [BotMessage], for id: String) throws {
+        let questions: [(index: Int, key: String)] = page.indices.dropFirst().compactMap { index in
+            let question = page[index - 1]
+            guard question.isUser, !page[index].isUser, page[index].originalStamp == nil,
+                  let key = BotReply.dateQuestion(question.text) else { return nil }
+            return (index, key)
+        }
+        guard let last = questions.last else { return }
+        let notes = try db.read("""
+            SELECT seq, body, sent, original_stamp FROM messages
+            WHERE bot=? AND note=1 AND is_user=1 AND seq<? ORDER BY seq
+            """, [.string(id), .number(page[last.index - 1].id)]) { row in
+                BotMessage.Source(id: row.integer(0), text: row.text(1), time: row.date(2), originalStamp: row.optional(3))
+            }
+        var memory = BotReply.Memory()
+        var cursor = 0
+        for (index, key) in questions {
+            while cursor < notes.count, notes[cursor].id < page[index - 1].id {
+                memory.add(notes[cursor].text, at: cursor)
+                cursor += 1
+            }
+            if let answer = memory.answer(for: key), answer.text == page[index].text {
+                page[index].source = notes[answer.source]
+            }
+        }
     }
 
     /// Commit both lines and clear only this bot's draft as one unit.

@@ -65,6 +65,22 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 .message+.message { margin-top:13px; }
 .bot { background:var(--bubble); border-radius:20px 20px 20px 5px; }
 .user { align-self:flex-end; background:var(--send); color:white; border-radius:20px 20px 5px 20px; }
+.source { max-width:85%; margin-left:9px; }
+.source button { font-size:.88rem; font-weight:550; gap:7px; }
+.source button::after {
+  content:""; width:9px; height:6px; background:currentColor;
+  clip-path:polygon(0 20%,12% 0,50% 67%,88% 0,100% 20%,50% 100%);
+}
+.source button[aria-expanded="true"]::after {
+  clip-path:polygon(0 80%,12% 100%,50% 33%,88% 100%,100% 80%,50% 0);
+}
+.source blockquote {
+  margin:0; padding:2px 0 2px 11px; border-left:3px solid color-mix(in srgb,var(--accent) 50%,transparent);
+  font-size:.94rem; white-space:pre-wrap;
+}
+.source small { white-space:normal; margin-bottom:4px; font-weight:500; }
+.source:has(blockquote:not([hidden]))+.message { margin-top:13px; }
+@media (hover:hover) { .source button:hover { text-decoration:underline; } }
 .empty { margin:auto; text-align:center; padding:8px 0; }
 .empty .avatar { margin:0 auto 12px; width:62px; height:62px; font-size:1.35rem; }
 .empty h2 { font-size:1.28rem; }
