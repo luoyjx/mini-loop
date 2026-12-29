@@ -206,10 +206,20 @@ function reply(message, name, previous) {
   }
 }
 
+// Only a sent message has a size limit. Keep pasted text intact for editing.
+const messageLimit = 4000;
+const draftOverflow = text => Math.max(0, text.length - messageLimit);
+
+function isSendKey(event) {
+  // Some IMEs end composition just before the confirming keydown (229).
+  return event.key === 'Enter' && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 &&
+    !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+}
+
 function send(state, at = now()) {
   const bot = selected(state);
   const text = bot.draft.trim();
-  if (!text || bot.draft.length > 4000) return false;
+  if (!text || draftOverflow(bot.draft)) return false;
   const message = {role:'user', text, at};
   const answer = reply(message, bot.name, bot.messages.filter(m => m.role === 'user'));
   bot.messages.push(message, {role:'bot', text:answer, at});
@@ -263,13 +273,14 @@ function readingPositions(stream, latest) {
   return {remember, resume, jump};
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions};
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, isSendKey, draftOverflow};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
   const $ = selector => document.querySelector(selector);
   const stream = $('#stream'), sheet = $('#sheet'), name = $('#name'), composer = $('#composer');
   const field = $('textarea'), sendButton = $('#composer button');
+  const limitNote = $('#draft-limit');
   const latest = $('#latest');
   const reading = readingPositions(stream, latest);
   const element = (tag, className, text) => {
@@ -401,7 +412,13 @@ function startPhone() {
   function resizeField() {
     field.style.height = 'auto';
     field.style.height = field.scrollHeight + 'px';
-    sendButton.disabled = !field.value.trim();
+    const excess = draftOverflow(field.value);
+    sendButton.disabled = excess > 0 || !field.value.trim();
+    field.setAttribute('aria-invalid', String(excess > 0));
+    limitNote.hidden = !excess;
+    limitNote.textContent = excess
+      ? excess.toLocaleString('en-US') + ' over the ' + messageLimit.toLocaleString('en-US') + ' limit. Shorten to send.'
+      : '';
   }
 
   function updateIdentity(bot) {
@@ -544,10 +561,9 @@ function startPhone() {
     resizeField();
   });
   field.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      composer.requestSubmit();
-    }
+    if (!isSendKey(event)) return;
+    event.preventDefault();
+    if (!event.repeat && !sendButton.disabled) composer.requestSubmit();
   });
   composer.addEventListener('submit', event => {
     event.preventDefault();

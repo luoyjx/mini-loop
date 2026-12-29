@@ -65,6 +65,25 @@ func runInterfaceCheck(_ space: BotStore) {
             try await capture("owner")
             space.toggleSource(for: newOwner)
             print("PASS: project owner handoff with original and current sources")
+            let paragraph = "Please verify the timeline with Engineering and confirm the rollout plan with Customer Success. Check that the help center and status page links still work.\n"
+            let brief = "Review the launch brief and draft a concise update for our U.S. sales team.\n"
+            let tail = "\nImportant: Keep this internal until Maya signs off."
+            let longDraft = String((brief + String(repeating: paragraph, count: 30)).prefix(4000)) + tail
+            let priorMessages = space.messages
+            space.updateDraft(longDraft, for: launch)
+            precondition(!space.canSend)
+            space.send(to: launch)
+            precondition(space.messages == priorMessages && space.draft == longDraft)
+            try await capture("draft-limit")
+            precondition(space.draftOverflow == tail.utf16.count)
+            let editor = NSTextView()
+            editor.setMarkedText("mei", selectedRange: NSRange(location: 3, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            precondition(editor.hasMarkedText() && !composerAcceptsReturn(editor, modifiers: []))
+            editor.unmarkText()
+            precondition(composerAcceptsReturn(editor, modifiers: []))
+            precondition(!composerAcceptsReturn(editor, modifiers: .shift))
+            print("PASS: full oversized draft, blocked send, marked text and Shift-Return")
             space.updateDraft("Can we move the date?", for: launch)
             try await capture("bots")
             let before = space.messages

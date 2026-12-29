@@ -55,7 +55,8 @@ final class BotStore {
         if db.importWarning { notify("The previous sample couldn’t be imported. Its file is unchanged.", warning: true) }
     }
 
-    var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.utf16.count <= 4000 }
+    var draftOverflow: Int { max(0, draft.utf16.count - BotArchive.messageLimitUTF16) }
+    var canSend: Bool { draftOverflow == 0 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func create(_ name: String) throws {
         let id = try archive.create(named: name)

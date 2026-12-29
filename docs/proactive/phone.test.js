@@ -4,7 +4,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions} = require('./phone.js');
+const {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, isSendKey, draftOverflow} = require('./phone.js');
 
 const fixture = {};
 vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
@@ -318,6 +318,38 @@ test('reading resumes on the same bubble after switching bots, reflow and an app
   assert.equal(y, end());
   reading.resume('a');
   assert.equal(y, end());
+});
+
+test('only plain Enter triggers a send shortcut, never an IME confirmation', () => {
+  const enter = {key:'Enter', keyCode:13, isComposing:false};
+  assert.ok(isSendKey(enter));
+  for (const other of [{key:'Escape'}, {isComposing:true}, {keyCode:229}, {defaultPrevented:true},
+                       {shiftKey:true}, {ctrlKey:true}, {altKey:true}, {metaKey:true}]) {
+    assert.equal(isSendKey({...enter, ...other}), false);
+  }
+});
+
+test('the composer retains oversized pasted text across switches and reloads', () => {
+  const markup = fs.readFileSync(__dirname + '/phone.html', 'utf8');
+  assert.doesNotMatch(markup, /<textarea\b[^>]*\bmaxlength\b/i);
+  let state = fresh();
+  const limit = 'x'.repeat(3998) + '📅';
+  const draft = limit + '\nKeep this internal.';
+  const bot = selected(state);
+  bot.draft = draft;
+  assert.equal(draftOverflow(draft), 20);
+  assert.equal(send(state), false);
+  assert.ok(createBot(state, 'Launch'));
+  selected(state).draft = 'Review the timeline';
+  state = reopen(state);
+  assert.equal(draftOverflow(selected(state).draft), 0);
+  assert.ok(selectBot(state, bot.id));
+  assert.equal(selected(state).draft, draft);
+  assert.equal(selected(state).messages.length, 1);
+  assert.equal(draftOverflow(limit), 0);
+  selected(state).draft = limit;
+  assert.ok(send(state));
+  assert.equal(selected(state).messages.at(-2).text, limit);
 });
 
 test('invalid drafts never append either side of a turn or clear the text', () => {

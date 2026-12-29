@@ -382,6 +382,32 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func oversizedDraftSurvivesSwitchRenameAndReopenUntilShortened() throws {
+    try withBotDirectory { folder in
+        let limit = String(repeating: "a", count: 3998) + "📅"
+        let draft = limit + "\nKeep this internal."
+        let id: String
+        do {
+            let archive = try BotArchive(directory: folder)
+            try archive.saveDraft("Check the agenda", for: Bot.originalID)
+            id = try archive.create(named: "Launch")
+            try archive.saveDraft(draft, for: id)
+            #expect(throws: BotError.input) { try archive.send(draft, to: id) }
+            try archive.select(Bot.originalID)
+            try archive.rename(id, to: "October launch")
+        }
+        let archive = try BotArchive(directory: folder)
+        try archive.select(id)
+        #expect(try archive.messages(for: id).isEmpty)
+        #expect(try archive.bots().first { $0.id == id }?.draft == draft)
+        try archive.send(limit, to: id)
+        #expect(try archive.messages(for: id).first?.text == limit)
+        let bots = try archive.bots()
+        #expect(bots.first { $0.id == id }?.draft == "")
+        #expect(bots.first { $0.id == Bot.originalID }?.draft == "Check the agenda")
+    }
+}
+
 @Test func rejectedOperationsKeepHistoryAndDraftsAndBoundTextRoundTrips() throws {
     try withBotDirectory { folder in
         let archive = try BotArchive(directory: folder)

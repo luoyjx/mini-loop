@@ -2,7 +2,7 @@
 
 ## 结论先行
 
-Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 解决改名时的连续性，0.4.2 让用户切换 Bot 后能回到刚才读的消息，0.4.3 支持在同一段对话中更正已记下的日期。0.4.4 允许用户直接查看当时的原文。0.4.5 可查询已保存的负责人，交接后仍保留每次回答的依据。只有需要隔离新主题时才创建新 Bot。
+Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 解决改名时的连续性，0.4.2 让用户切换 Bot 后能回到刚才读的消息，0.4.3 支持在同一段对话中更正已记下的日期。0.4.4 允许用户直接查看当时的原文。0.4.5 可查询已保存的负责人，交接后仍保留每次回答的依据。0.4.6 让超长草稿保留全文，处理了输入法确认时误发的情况。只有需要隔离新主题时才创建新 Bot。
 
 [打开原图对照图册](proactive/product-gallery.html)，通过左右方向键切换场景，点图可查看原尺寸。图册从发布方网站加载原图，需联网。
 
@@ -24,9 +24,11 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 - [桌面端 · 给助手取名](https://images.ctfassets.net/lzny33ho1g45/weoolgKKqCEKth1WbotL6/eef3aea9952d59779447e43837d150a7/image2.png)（Zapier 实测截图，[Zapier 原文](https://zapier.com/blog/muse-ai/)）。助手在消息里提供名称选项。选中的 Rumi 同时出现在回复和顶部头像下方，输入框上方还有新消息提示。
 - [iPhone · 深色对话](https://img-cdn.inc.com/image/upload/f_webp%2Cq_auto%2Cc_fit%2Cw_1024/vip/2026/09/CleanShot-2026-09-19-at-16.12.13%402x.png)（Inc. 实测截图，[Inc. · Jason Aten 原文](https://www.inc.com/jason-aten/metas-new-muse-ai-agent-read-my-private-messages-i-never-asked-it-to/91408202)）。三张手机画面中，顶部保留助手身份。屏幕下方有蓝色下箭头和常驻输入框。
 
-官方设计文章说明主聊天允许连续发出多条消息，支持打断与旁聊。记忆可以跨聊天延续。 [官方设计过程](https://muse.ai/blog/how-we-designed-muse) · [官方技术说明](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+2026-12-30 另在 [Meta 设计文章 · 后台工作配图](https://muse.ai/blog/how-we-designed-muse#work-title)查看了 Veda 的官方界面。顶部头像下方是 Checking price，Today 下有雨衣库存、尺码和校历三条记录。配图来自 2026-09-08 的文章，未显示消息输入过程。浏览器能在原文中显示这张图，单独打开图片被拦截。保留原文定位链接，未计入图册的 9 张直链图。
 
-**本项目的选择**　保留主聊天和顶部身份入口。0.4.2 用向下箭头回到最新消息。我们选择按 Bot 在内存中保留位置，截图无法证明 Muse 的保存策略。暂不引入旁聊。
+[Meta 入门帮助](https://www.meta.com/help/superintelligence/1331373868832401/)（2026-12-30 查阅）明确支持在上一条尚未回复时继续发消息。主聊天与旁聊共享上下文。官方设计文章解释了为什么要用气泡区分连续的发言。 [官方设计过程](https://muse.ai/blog/how-we-designed-muse) · [官方技术说明](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+
+**本项目的选择**　保留主聊天和顶部身份入口。0.4.2 用向下箭头回到最新消息。Proactive 用独立 Bot 隔离新主题。0.4.6 让用户能把长简报完整贴入输入框，超限时在原地编辑。Mac 和网页的回车快捷键避开输入法选词。这些都是本项目的决定。上述资料未说明 Muse 的草稿保存和选词规则。
 
 ## OpenAI ChatGPT dot · 在对话里确认谁负责下一步
 
@@ -62,6 +64,7 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 | 纠正已记下的日期 | 0.4.2 在改期后仍回答旧日期，重复明确保存会同时列出两天 | 0.4.3 在同一 Bot 里按名称更新英文日期。重开后仅回答新值，原文和其他 Bot 的日期保持不变。见[对比截图与测试](audits/proactive-corrections-2026-12-30.md) |
 | 核实发布日期是谁在何时确认的 | 0.4.3 可答对日期，但原话已在最近 60 条消息之外 | 0.4.4 在回答下按需展开当时的用户原文和时间，保留当前草稿。见[来源验证](audits/proactive-sources-2026-12-30.md) |
 | 发布说明换了负责人 | 0.4.4 记得整句笔记，直接问谁负责却没有答案。再次保存时旧人和新人同时出现 | 0.4.5 只更新当前 Bot 里同一件事的负责人。新旧回答分别引用当时的原话。见[交接前后对比](audits/proactive-owners-2026-12-30.md) |
+| 连续输入项目简报 | 0.4.5 的手机网页把 4,052 个字符截成 4,000 个，遗漏最后的内部使用限制。模拟选词结束时的回车也会发出草稿 | 0.4.6 保留超长草稿并提示超出量。修正回车判断。见[输入前后对照](audits/proactive-input-2026-12-30.md) |
 | 长任务结束后接着聊 | 当前客户端没有接入独立 Router，也没有跨端同步。外部截图不能证明客户端已经具备这些能力 | 将来接入时按固定 Bot ID 归还结果，改名后仍回原对话。切换到另一 Bot 时，不能把结果插进当前窗口 |
 
 ### 每小时如何复查

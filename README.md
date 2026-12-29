@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `b0a39f4`. The
+Architecture review **2026-12-30**, baseline `6437dcd`. The
+[Proactive client](apple/README.md) keeps the complete draft when
+an office brief exceeds the message limit. The Mac and web composers
+leave candidate confirmation to the input method. See the
+[input checks](docs/audits/proactive-input-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `b0a39f4`. The
 [Proactive client](apple/README.md) and phone preview can answer who
 owns a specific item and remember handoffs in the same bot. The earlier
 answer still cites the earlier owner. See the
@@ -2091,9 +2097,9 @@ flowchart LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
         AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
         AppleDomain["Offline replies<br/>per-bot dates, owners and sources"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>in-memory reading positions"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · in-memory reading positions"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>separate browser storage<br/>in-page reading positions"]
+        PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · in-page reading positions"]
         AppleUI -->|select or rename| AppleDomain
         AppleDomain -->|load and save| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2117,6 +2123,12 @@ bot named Proactive. Selecting a bot resumes its single conversation and
 restores its draft. Renaming it updates the display name and its uniqueness
 key. Messages, notes and drafts remain associated with the same bot ID.
 Create another bot to keep a new topic separate.
+
+Each composer keeps oversized text in the current bot's draft and shows
+how far it exceeds the 4,000 UTF-16 code unit send limit. Sending checks
+the untrimmed length again before appending either message. On Mac,
+Return defers to the editor while it has marked text. The web shortcut
+ignores composition events, including the closing key with code 229.
 
 During a run, the SwiftUI store remembers the top visible message ID per
 bot and reopens earlier pages as needed. The web preview tracks an index

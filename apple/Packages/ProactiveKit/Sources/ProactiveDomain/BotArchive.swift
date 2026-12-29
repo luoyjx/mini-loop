@@ -58,6 +58,8 @@ public final class BotArchive {
     private let db: BotDatabase
     public private(set) var importWarning = false
     public static let filename = "bots-v1.sqlite"
+    /// Applies to outgoing messages, never to saved drafts.
+    public static let messageLimitUTF16 = 4_000
     public static let greeting = "Hi, I’m Proactive. What are we working on?"
 
     public init(directory: URL) throws {
@@ -229,7 +231,7 @@ public final class BotArchive {
     /// Commit both lines and clear only this bot's draft as one unit.
     @discardableResult public func send(_ raw: String, to id: String) throws -> [BotMessage] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, raw.utf16.count <= 4000 else { throw BotError.input }
+        guard !text.isEmpty, raw.utf16.count <= Self.messageLimitUTF16 else { throw BotError.input }
         return try db.transaction {
             guard let name = try db.read("SELECT name FROM bots WHERE id=?", [.string(id)], { $0.text(0) }).first
             else { throw BotError.missing }

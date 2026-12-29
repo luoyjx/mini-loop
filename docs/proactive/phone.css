@@ -93,7 +93,13 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 }
 #composer { border:1px solid var(--line); display:flex; align-items:flex-end; border-radius:26px; gap:5px; padding:2px 2px 2px 16px; }
 #composer:focus-within { border-color:var(--accent); }
-textarea { flex:1; min-width:0; line-height:22px; max-height:min(132px,26dvh); padding:11px 0; resize:none; outline:none; }
+#composer:has([aria-invalid="true"]) { border-color:var(--error); }
+#draft-limit { color:var(--error); margin:6px 12px 0; font-size:.86rem; }
+/* Keep the inset outside the scrolling text, including the first and last lines. */
+textarea {
+  flex:1; min-width:0; line-height:22px; resize:none; outline:none;
+  box-sizing:content-box; border-block:11px solid transparent; max-height:clamp(22px,26dvh - 22px,110px);
+}
 #composer button { width:44px; border-radius:50%; color:white; background:var(--send); }
 #composer button:disabled { opacity:1; background:var(--bubble); color:var(--muted); }
 

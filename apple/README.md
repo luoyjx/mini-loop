@@ -15,6 +15,8 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 
 On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat initially reads the latest 60 messages. Use **Earlier messages** to page back through older history. Scroll up, switch bots, and return to the earlier message. Use the down arrow above the composer (**Jump to latest**) to return to the end. Sending a message also returns you to the end. Reading positions are held in memory while the app or browser page stays open. Restarting or reloading restores the bot and draft at the latest message.
 
+[Long drafts](../docs/audits/proactive-input-2026-12-30.md) stay with the current bot. If the draft exceeds 4,000 UTF-16 code units, the composer shows the excess and disables sending until you shorten it. Some emoji count as multiple units. On Mac and in the phone web preview, Return leaves candidate selection to the input method.
+
 The prototype uses a small offline reply grammar and readable local storage. Use sample data.
 
 [Date corrections](../docs/audits/proactive-corrections-2026-12-30.md) apply to dates saved with “Remember that” in this bot. Use the same name, such as “the release date”, and a full month and day, optionally followed by a year. “Actually,” and “Correction:” update an existing date. Repeating “Remember that” with a new date works too. The bot leaves ordinary comments and other projects’ dates alone. A question about your first message will still return the original words.

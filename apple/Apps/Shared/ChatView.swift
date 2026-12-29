@@ -1,5 +1,14 @@
 import SwiftUI
 import ProactiveDomain
+#if os(macOS)
+import AppKit
+
+// Return belongs to the input method while the editor has marked text.
+@MainActor
+func composerAcceptsReturn(_ responder: NSResponder?, modifiers: EventModifiers) -> Bool {
+    modifiers.isEmpty && (responder as? NSTextInputClient)?.hasMarkedText() != true
+}
+#endif
 
 struct ChatView: View {
     @Environment(BotStore.self) private var store
@@ -315,7 +324,8 @@ private struct Composer: View {
                     .focused($writing).padding(.vertical, 9)
                     #if os(macOS)
                     .onKeyPress(keys: [.return], phases: .down) { key in
-                        guard key.modifiers.isEmpty else { return .ignored }
+                        guard composerAcceptsReturn(NSApp.keyWindow?.firstResponder, modifiers: key.modifiers)
+                        else { return .ignored }
                         send()
                         return .handled
                     }
@@ -331,10 +341,11 @@ private struct Composer: View {
                     .help("Send message")
             }
             .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 10)
-            .tile(21).fieldOutline($writing, radius: 21, invalid: store.draft.utf16.count > 4000)
+            .tile(21).fieldOutline($writing, radius: 21, invalid: store.draftOverflow > 0)
             .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
-            if store.draft.utf16.count > 4000 {
-                Text("Use up to 4,000 characters.").font(.caption).foregroundStyle(.red)
+            if store.draftOverflow > 0 {
+                Text("\(store.draftOverflow) over the \(BotArchive.messageLimitUTF16) limit. Shorten to send.")
+                    .font(.callout).foregroundStyle(.red).padding(.horizontal, 12)
             }
         }
     }

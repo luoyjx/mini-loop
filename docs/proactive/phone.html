@@ -42,11 +42,12 @@
         <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
       </button>
       <form id="composer">
-        <textarea rows="1" maxlength="4000" enterkeyhint="send"></textarea>
+        <textarea rows="1" enterkeyhint="send" aria-describedby="draft-limit"></textarea>
         <button type="submit" aria-label="Send message" disabled>
           <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
         </button>
       </form>
+      <p id="draft-limit" role="status" hidden></p>
     </footer>
   </div>
   <dialog id="sheet" aria-labelledby="sheet-title">
