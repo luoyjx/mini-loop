@@ -6,7 +6,7 @@ public struct BotFollowUp: Identifiable, Equatable, Sendable {
     public enum State: String, Sendable {
         case offered, scheduled, delivered, dismissed, canceled, done, unchanged
     }
-    public enum Action: Equatable, Sendable {
+    public enum Action: String, Equatable, Sendable {
         case hour, tomorrow, dismiss, cancel, snooze, done
     }
     public let id: Int64
@@ -19,6 +19,8 @@ public struct BotFollowUp: Identifiable, Equatable, Sendable {
     /// The visible summary at scheduling time, only while a conditional
     /// brief is pending. Moving the date never resets the comparison.
     public let baseline: String?
+    public internal(set) var routerVersion: Int?
+
 
     enum ActionError: LocalizedError {
         case stale

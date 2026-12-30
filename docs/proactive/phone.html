@@ -100,6 +100,19 @@
       <p id="error" role="alert"></p>
     </form>
   </dialog>
+  <main id="router-login" hidden>
+    <form id="connect" autocomplete="off">
+      <img class="brand" src="apple-touch-icon.png" width="52" height="52" alt="">
+      <h1>Connect to Proactive</h1>
+      <p>Open the same bots and conversations as your Mac. Your local chats stay on this device.</p>
+      <label for="router-token">Router access token</label>
+      <input id="router-token" type="password" autocomplete="off" required spellcheck="false"
+             autocapitalize="off" maxlength="512" aria-describedby="router-error">
+      <p id="router-error" role="alert"></p>
+      <button type="submit">Connect</button>
+      <p>Access lasts for this tab. Only connect to a Router you trust.</p>
+    </form>
+  </main>
   <noscript>Enable JavaScript to try the local chat demo.</noscript>
 </body>
 </html>

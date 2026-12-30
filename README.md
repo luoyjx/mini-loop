@@ -275,7 +275,14 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `e7dd89e`. The
+Architecture review **2026-12-30**, baseline `70660b4`. The
+[Proactive clients](apple/README.md) can join an independent
+[Router](proactive-router/README.md) for shared bot histories. One owner
+delivers reminders, checks granted project notes and dispatches read-only
+briefs. Local conversations stay separate. See the
+[implementation and checks](docs/audits/proactive-router-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `e7dd89e`. The
 [Proactive client](apple/README.md) and phone preview keep one-time
 reminders and cited briefs in the originating bot’s conversation.
 A suggestion waits for consent. A change-only check may finish quietly.
@@ -2143,6 +2150,18 @@ flowchart LR
         ApplePreview -->|static files| PhoneWeb
     end
 
+    subgraph ConnectedRouter["Proactive Router · optional shared workspace"]
+        WorkspaceRouter["Independent Router Agent<br/>Node.js · one scheduler"]
+        RouterArchive[("Router SQLite<br/>history, receipts, deadlines")]
+        ProjectSource["Project file connector<br/>granted text or Markdown"]
+        BriefWorker["Brief specialist<br/>read-only child process"]
+        WorkspaceRouter -->|atomic commit| RouterArchive
+        WorkspaceRouter -->|read one grant| ProjectSource
+        WorkspaceRouter -->|job and receipt| BriefWorker
+    end
+    AppleUI -->|opt in| WorkspaceRouter
+    PhoneWeb -->|connected page| WorkspaceRouter
+
     subgraph RouterResearch["Router Agent research sample · standalone, no client connection"]
         direction LR
         ReferenceRouter["Router Agent · Node.js sample<br/>replies, reminders and triage"]
@@ -2168,7 +2187,7 @@ ignores composition events, including the closing key with code 229.
 
 **Find in chat** searches all saved messages of the current bot, including
 older statements that have since been corrected. It counts matching messages
-and starts with the newest. The Apple client queries a separate read-only
+and starts with the newest. In local mode the Apple client queries a separate read-only
 SQLite connection in the background and returns only sequence numbers.
 The web preview scans that bot's in-memory history. Closing the search
 leaves the reader at the match. The query is temporary.
@@ -2244,7 +2263,7 @@ selection and a historical viewport intact. Neither client registers
 system alerts or runs a server scheduler.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.
-On each device, `bots-v1.sqlite` stores the bot list, selected bot, drafts,
+In local mode, `bots-v1.sqlite` stores the bot list, selected bot, drafts,
 reading positions and ordered messages. The history can grow past the previous 80-message
 limit. On first setup, the client imports the main chat from
 `office-v1.json` if it contains prior user interactions. If the chat
@@ -2253,15 +2272,30 @@ Proactive starts with a fresh welcome. The client leaves the original
 file and the personal prototype’s `workspace-v1.json` untouched.
 
 The Mac menu opens the bundled [iPhone preview](docs/proactive/phone.html)
-in a local `WKWebView`. The optional read-only LAN preview serves only the
-static web assets. Each browser keeps its own data, separate from the
-native database.
+in a local `WKWebView`. The optional read-only LAN demo serves only static
+assets. Its browser data stays separate from the native archive.
 
-**Router research boundary.** The [Node.js Router Agent](proactive-router/README.md)
-remains a standalone research example with a bundled MCP sample server and
-a read-only specialist child process. The current Apple client and browser
-preview have no Router connection, remote push integration or dependency
-on a mini-loop runtime.
+**Connected mode.** The [independent Router](proactive-router/README.md)
+owns one shared workspace per private directory. Clients explicitly join
+it over Mac loopback or operator-configured HTTPS. The connected phone
+page is served by the Router. The clients render one versioned history
+per bot and keep their own selection, draft and reading position. Local
+history and local timers stay on the device. Connected clients fetch the
+snapshot when its revision changes and search that copy. Only the Router
+can advance shared reminders, publish a change or accept a worker result.
+One SQLite transaction saves a command's effect and replay receipt.
+
+A local operator can grant a single text or Markdown file. Each bot starts
+watching by name only on request. Important edits can prompt a question.
+The user can delegate a brief and keep talking. A separate read-only
+worker extracts a structured brief. Completion requires matching bot, job,
+attempt and current inputs, including the grant. A workspace token covers
+all bots and granted files in that workspace. Bot boundaries organize
+topics within one user's authority. This feature provides no external
+send, OS push or model service. It has no mini-loop runtime dependency.
+
+**Router research boundary.** The earlier Node.js MCP fixture and sample
+specialist still run separately from this connected service.
 
 **Rust boundary.** `mini-loop` runs independently. Its server and CLI use
 the same runtime, with shared message types in `ml-protocol`. The model
@@ -4700,8 +4734,8 @@ separate acceptance.
 
 | Path | Responsibility |
 |---|---|
-| [`apple/`](apple/README.md) | SwiftUI bot list, one conversation per bot, device-local SQLite storage and Mac menu access to the iPhone preview |
-| [`proactive-router/`](proactive-router/README.md) | Standalone research example with a Node.js Router Agent, sample MCP server and read-only specialist harness |
+| [`apple/`](apple/README.md) | SwiftUI bot conversations, local SQLite, optional Router connection and iPhone previews |
+| [`proactive-router/`](proactive-router/README.md) | Independent Node.js workspace service, read-only project connector, brief specialist and separate MCP research sample |
 | [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |
@@ -4850,6 +4884,7 @@ Check the Python contract snapshot before extending the Go port:
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
 | How do I keep topics separate and resume a conversation? | [Proactive bots](apple/README.md) · [Implementation checks](docs/audits/proactive-bots-2026-12-29.md) |
+| How can I connect two clients and delegate a brief? | [Run the Router](proactive-router/README.md) · [Recovery and delivery checks](docs/audits/proactive-router-2026-12-30.md) |
 | How did the earlier prototype delegate work? | [Standalone Router Agent](proactive-router/README.md) · [Earlier chat checks](docs/audits/proactive-chat-2026-12-29.md) |
 | What did the earlier Go assistant proposal cover? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |
 | How was the earlier integration structured? | [Proposed packages, interfaces and tests](docs/PROACTIVE_CODE_ARCHITECTURE.md) · [Dependency diagram](docs/proactive/modules.html) |

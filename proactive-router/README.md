@@ -1,4 +1,52 @@
-# Proactive Router Agent sandbox
+# Proactive Router Agent
+
+## Run the connected workspace
+
+The [Apple clients](../apple/README.md) and the Router's phone page can join one private workspace. They start in local mode. Connecting opens a separate history. It never imports a local bot, uploads a draft or assumes ownership of a local reminder.
+
+Tested with Node.js 22.24 and 22.12. The Mac script activates built-in SQLite when needed. For the direct commands and tests below on 22.12, use `node --experimental-sqlite` in place of `node`. There is no package installation. From the repository root, choose one way to run the service.
+
+- **Current Mac login** — Run `apple/scripts/router.sh start`. Use `apple/scripts/router.sh status` to check the authenticated connection and `apple/scripts/router.sh stop` to stop the job. This launches the entry point from this checkout on loopback only. Start it again after logout. Stop and start after updating code.
+- **Foreground example** — Run `node proactive-router/service.mjs --sample`. This creates a fictional `Atlas.md` in the Router directory if missing and makes the name available. Use Ctrl-C to stop. Use `--data /absolute/private-directory --port 48763` to keep a separate test workspace. Do not run two owners against the same directory.
+- **Operator-managed source** — Use `node proactive-router/service.mjs --source "Atlas=/absolute/path/to/atlas.md"`. Repeat the option for additional names. Restart without an entry to remove that grant. Command-line names have priority over the Mac list.
+
+On Mac open **Window → Connect to Router… → This Mac → Connect**. Then use **Window → Connected iPhone Preview** or open `/connected/phone.html` on the Router origin and enter its token. The ordinary LAN QR preview is a separate static demo.
+
+### Try a project
+
+1. Send `Remember that Maya owns Atlas.` and `Prepare a brief on Atlas.` Ask `Who owns Atlas?` immediately. The specialist posts separately, with a **Receipt** and links to any cited chat notes. Ask `What are you working on?` to check jobs.
+2. Send `Remind me in 30 seconds to review the launch brief.` Close the clients while leaving the service running. Both clients see the same message on return. Absolute times use the Router's time zone shown in the connection sheet. A restart catches overdue work. There is no system push.
+3. On the Mac that runs the Router, open **Window → Router Connection… → Choose project file…**. Select one UTF-8 Markdown or text file, enter the short name `Atlas` and confirm sharing. Skip the picker if using the sample. Send `What are you watching?` then `Watch Atlas`. The first read is a baseline. After the watch is ready, add a new line such as `Risk: Launch is blocked by missing Legal review.` to the file. Accept or dismiss the question in chat. `Stop watching Atlas` ends that bot's watch. Removing a grant ends every watch on that file.
+4. Use **Switch to local** to return to the device archive. The Router continues to work while the Mac is awake and the process is running.
+
+### Connection and data boundary
+
+The default private directory is `~/Library/Application Support/dev.miniloop.proactive/Router` (mode 0700). It contains `workspace.sqlite`, `connection.json`, `access-token` and optionally `sources.json`. Keep the token and connection file private. Possession grants the whole single-user workspace, including all bots and access to granted sources. Bot IDs separate topics within that trust boundary. To rotate credentials, stop the service, move the private token out of the directory, restart and reconnect trusted clients. The login job's logs contain startup and operational messages.
+
+Only `http://127.0.0.1:48762` is enabled by default. A phone on another device needs an explicit HTTPS endpoint reachable from it. For example, replace the placeholders below with a private host, its local interface address and a certificate chain trusted by the phone.
+
+```sh
+node proactive-router/service.mjs \
+  --origin https://router.example.com:8443 --bind 192.0.2.10 \
+  --cert /private/tls/chain.pem --key /private/tls/key.pem
+```
+
+Use the HTTPS origin in the native connection form or add `/connected/phone.html` for the web client. Enter the token privately. Do not paste it into chat or a URL. Both listeners use the same owner. There is no public relay, automatic pairing, per-device revocation, cross-origin API or account service.
+
+| Module | Responsibility |
+| --- | --- |
+| [service](service.mjs) | Connected web assets, exact Host and Origin checks, bearer authentication and bounded JSON commands. GET `/v1/workspace?since=N` returns 204 on an unchanged revision. POST `/v1/commands` returns the committed snapshot. |
+| [store](store.mjs) | Exclusive SQLite owner, versioned workspace and atomic request receipts. Replays return current state. Reusing a request ID with different input fails. |
+| [conversation](conversation.mjs) | Lightweight English rules shared with the [offline phone client](../docs/proactive/phone.js), bot identity, note citations, versioned actions and reminder delivery conditions. |
+| [workspace](workspace.mjs) | Owns deadlines, source reads, grant changes, attempts and publication. A restart requeues interrupted read-only work. Two specialist processes may run concurrently. |
+| [source](source.mjs) | Only explicitly named regular .md and .txt files up to 256 KiB. A watch polls about every three seconds. Content versions suppress repeats. Read failures pause the watch and offer recovery. |
+| [brief harness](brief-harness.mjs) and [worker](brief-worker.mjs) | Bounded child process, selected inputs over stdin, deterministic extraction of project context, risks and next steps. No external messages, writes to project files or model calls. |
+
+The private database contains plaintext, including watched file snapshots while needed and excerpts in conversation history. Stopping a watch drops its cursor. Old posts and receipts remain. The service serializes the workspace on writes and delivers a full client snapshot when changed. This favors a single user's prototype over large shared archives. Checks observe stable snapshots and may miss edits between polls. Only matching, current inputs can finish a job. A receipt records the job identity and content hashes. It conveys no third-party approval.
+
+Run `node --test --test-concurrency=1 proactive-router/*.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js` and see the [integration record](../docs/audits/proactive-router-2026-12-30.md).
+
+## Earlier MCP sandbox
 
 This independent research example preserves the 0.3.0 workplace assistant.
 The [current bot client](../apple/README.md) uses its own local history and has no connection to this sample.

@@ -7,9 +7,56 @@ struct BotNameEditor: Identifiable {
     static let create = BotNameEditor(bot: nil)
 }
 
+// Both workspaces page the same conversation view. This read interface
+// intentionally has no send, control, or scheduler methods.
+private protocol ChatHistory {
+    func bots() throws -> [Bot]
+    func selectedID() throws -> String
+    func select(_ id: String) throws
+    func saveDraft(_ text: String, for id: String) throws
+    func saveReadingPosition(_ position: Int64?, for id: String) throws
+    func readingPositions() throws -> [String: Int64]
+    func followUps(for id: String) throws -> [BotFollowUp]
+    func messagePage(for id: String, around anchor: Int64?, limit: Int) throws -> BotArchive.MessagePage
+    func messages(for id: String, before cursor: Int64, limit: Int) throws -> [BotMessage]
+    func messages(for id: String, after cursor: Int64, limit: Int) throws -> [BotMessage]
+    func matchingMessages(for id: String, containing text: String) throws -> @Sendable () throws -> [Int64]
+}
+
+extension RouterHistory: ChatHistory {}
+extension BotArchive: ChatHistory {
+    fileprivate func matchingMessages(for id: String, containing text: String) -> @Sendable () throws -> [Int64] {
+        let reader = messageSearch
+        return { try reader.matchingMessageIDs(for: id, containing: text) }
+    }
+}
+
 @MainActor @Observable
 final class BotStore {
-    private let archive: BotArchive
+    private let archive: any ChatHistory
+    private let directory: URL
+    private var router: RouterHistory? { archive as? RouterHistory }
+    private var local: BotArchive? { archive as? BotArchive }
+    private(set) var connected: BotStore?
+    private weak var parent: BotStore?
+    var active: BotStore { connected ?? self }
+    var isConnected: Bool { router != nil }
+    var connectionOpen = false
+    private(set) var syncIssue: String?
+    private(set) var commandIssue: String?
+    private(set) var transmitting = false
+    private(set) var controls: [Int64: [RouterControl]] = [:]
+    private(set) var sources: [String] = []
+    @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private var sending: Task<Void, Never>?
+    @ObservationIgnored private var edits: [String: UUID] = [:]
+
+    #if os(macOS)
+    var localSetupFile: URL { directory.appending(path: "Router/connection.json") }
+    var routerPreviewURL: URL? { router?.client.phonePreview }
+    var projectFiles: RouterProjectFiles? { router?.client.projectFiles }
+    var routerPreviewOpen = false
+    #endif
     private(set) var bots: [Bot]
     private(set) var current: Bot
     private(set) var messages: [BotMessage]
@@ -57,7 +104,7 @@ final class BotStore {
     @ObservationIgnored private var reading: [String: Int64]
     @ObservationIgnored private var readingSave: Task<Void, Never>?
 
-    var nameEditor: BotNameEditor?
+    var nameEditor: BotNameEditor? { didSet { commandIssue = nil } }
     var path: [String] = []
     var toast: Notice?
     @ObservationIgnored private var dismissal: Task<Void, Never>?
@@ -69,17 +116,22 @@ final class BotStore {
     static func start() throws -> BotStore {
         var directory = URL.applicationSupportDirectory.appendingPathComponent("dev.miniloop.proactive")
         #if DEBUG && os(macOS)
-        if CommandLine.arguments.contains("--ui-check") {
+        if CommandLine.arguments.contains("--ui-check") || CommandLine.arguments.contains("--router-check") {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         }
         #endif
         return try BotStore(directory: directory)
     }
 
-    init(directory: URL) throws {
-        let db = try BotArchive(directory: directory)
+    convenience init(directory: URL) throws {
+        try self.init(directory: directory, history: BotArchive(directory: directory))
+    }
+
+    private init(directory: URL, history db: any ChatHistory) throws {
+        self.directory = directory
+        let local = db as? BotArchive
         // An older archive must remain readable if a due write fails.
-        let caughtUp = (try? db.deliverDue()) ?? []
+        let caughtUp = (try? local?.deliverDue()) ?? []
         let all = try db.bots()
         let id = try db.selectedID()
         guard let selected = all.first(where: { $0.id == id }) else { throw BotError.storage }
@@ -97,14 +149,16 @@ final class BotStore {
         path = [id]
         arrived = Set(caughtUp.map(\.botID)).subtracting([id])
         reloadFollowUps()
-        if db.importWarning { notify("The previous sample couldn’t be imported. Its file is unchanged.", warning: true) }
+        if local?.importWarning == true { notify("The previous sample couldn’t be imported. Its file is unchanged.", warning: true) }
     }
 
     var draftOverflow: Int { max(0, draft.utf16.count - BotArchive.messageLimitUTF16) }
-    var canSend: Bool { draftOverflow == 0 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canSend: Bool { !transmitting && draftOverflow == 0 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func create(_ name: String) throws {
-        let id = try archive.create(named: name)
+        if isConnected { return submit(.create(name)) }
+        guard let local else { throw BotError.storage }
+        let id = try local.create(named: name)
         bots = try archive.bots()
         guard let bot = bots.first(where: { $0.id == id }) else { throw BotError.missing }
         show(bot)
@@ -113,7 +167,12 @@ final class BotStore {
 
     func rename(_ id: String, to name: String) throws {
         guard id == current.id else { throw BotError.missing }
-        try archive.rename(id, to: name)
+        if isConnected {
+            let old = nameEditor?.bot?.name ?? current.name
+            return submit(.rename(botID: id, name: name, previousName: old))
+        }
+        guard let local else { throw BotError.storage }
+        try local.rename(id, to: name)
         // Keep the current timeline in place, including any older pages already loaded.
         let updated = try archive.bots()
         guard let bot = updated.first(where: { $0.id == id }) else { throw BotError.missing }
@@ -148,12 +207,15 @@ final class BotStore {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
         findMessage = "Searching…"
-        let reader = archive.messageSearch
+        guard let search = try? archive.matchingMessages(for: id, containing: query) else {
+            findMessage = "Search failed"
+            return
+        }
         searchTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(110))
                 let worker = Task.detached(priority: .userInitiated) {
-                    try reader.matchingMessageIDs(for: id, containing: query)
+                    try search()
                 }
                 let results = try await withTaskCancellationHandler {
                     try await worker.value
@@ -324,7 +386,7 @@ final class BotStore {
     func jumpToLatest() {
         do {
             if hasLater {
-                display(try archive.messagePage(for: current.id, limit: Self.pageSize))
+                display(try archive.messagePage(for: current.id, around: nil, limit: Self.pageSize))
                 expandedSourceID = nil
             } else {
                 trimWindow(to: messages.suffix(Self.pageSize))
@@ -353,6 +415,7 @@ final class BotStore {
     func updateDraft(_ value: String, for id: String) {
         guard current.id == id, draft != value else { return }
         draft = value
+        if isConnected { edits[id] = UUID() }
         do {
             try archive.saveDraft(value, for: id)
             if let i = bots.firstIndex(where: { $0.id == id }) {
@@ -364,11 +427,13 @@ final class BotStore {
 
     func send(to id: String) {
         guard current.id == id, canSend else { return }
+        if isConnected { return submit(.send(botID: id, text: draft)) }
+        guard let local else { return }
         do {
             // Avoid splicing a detached historical page onto a new turn.
             // Read the tail first so a failed send leaves the visible page intact.
-            let tail = hasLater ? try archive.messagePage(for: id, limit: Self.pageSize - 2) : nil
-            let pair = try archive.send(draft, to: id)
+            let tail = hasLater ? try archive.messagePage(for: id, around: nil, limit: Self.pageSize - 2) : nil
+            let pair = try local.send(draft, to: id)
             closeFind()
             draft = ""
             // The archive cleared this position in the send transaction.
@@ -409,7 +474,10 @@ final class BotStore {
             let items = try archive.followUps(for: current.id)
             followUps = Dictionary(uniqueKeysWithValues: items.map { ($0.messageID, $0) })
             pendingReminders = items.filter { $0.state == .scheduled }
-            arm(try archive.nextFollowUpDate())
+            if let router {
+                controls = router.controls(for: current.id)
+                sources = router.sources
+            } else if let local { arm(try local.nextFollowUpDate()) }
         } catch {
             followUps = [:]
             pendingReminders = []
@@ -423,6 +491,7 @@ final class BotStore {
     }
 
     func catchUp() {
+        guard let archive = local else { return }
         do {
             let incoming = try archive.deliverDue()
             guard !incoming.isEmpty else {
@@ -453,7 +522,9 @@ final class BotStore {
 
     func act(_ action: BotFollowUp.Action, on item: BotFollowUp) {
         guard current.id == item.botID, followUps[item.messageID] == item else { return }
-        do { _ = try archive.act(on: item, action: action) }
+        if isConnected { return submit(.act(item, action)) }
+        guard let local else { return }
+        do { _ = try local.act(on: item, action: action) }
         catch { notify(error.localizedDescription, warning: true) }
         reloadFollowUps()
     }
@@ -475,6 +546,151 @@ final class BotStore {
         dismissal = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { self?.toast = nil }
+        }
+    }
+}
+
+
+// Each connected workspace gets its own Store. Disconnect reveals the
+// original local Store, including its timer and draft, without any migration.
+extension BotStore {
+    var routerTimeZone: String? { router?.timeZone }
+
+    func connect(_ client: WorkspaceRouter) async throws {
+        guard local != nil, connected == nil, let snapshot = try await client.fetch() else {
+            throw WorkspaceError.invalid
+        }
+        try Task.checkCancellation()
+        guard connected == nil else { return }
+        flushReadingPosition()
+        let history = try RouterHistory(directory: directory, client: client, snapshot: snapshot)
+        let other = try BotStore(directory: directory, history: history)
+        other.parent = self
+        connectionOpen = false
+        connected = other
+        other.setPolling(true)
+    }
+
+    func disconnect() {
+        guard let parent, parent.connected === self else { return }
+        flushReadingPosition()
+        setPolling(false)
+        sending?.cancel()
+        sending = nil
+        connectionOpen = false
+        self.parent = nil
+        parent.connected = nil
+        parent.catchUp()
+    }
+
+    func setPolling(_ enabled: Bool) {
+        polling?.cancel()
+        polling = nil
+        guard enabled, isConnected else { return }
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let attempt = await self?.refreshRouter() else { return }
+                do { try await Task.sleep(for: .seconds(attempt ? 2 : 6)) } catch { return }
+            }
+        }
+    }
+
+    @discardableResult
+    func refreshRouter() async -> Bool {
+        guard let router else { return false }
+        do {
+            let update = try await router.client.fetch(since: router.revision)
+            guard !Task.isCancelled, parent?.connected === self else { return false }
+            if let update { try apply(update, to: router) }
+            syncIssue = nil
+            return true
+        } catch {
+            if !Task.isCancelled { syncIssue = error.localizedDescription }
+            return false
+        }
+    }
+
+    func act(_ key: String, on item: RouterControl, in id: String) {
+        guard id == current.id, controls[Int64(item.messageID) + 1]?.contains(item) == true else { return }
+        submit(.control(botID: id, item: item, action: key))
+    }
+
+    private func submit(_ operation: RouterOperation) {
+        guard let router, parent?.connected === self, !transmitting else { return }
+        let request: RouterRequest
+        do { request = try router.prepare(operation) }
+        catch {
+            notify("Couldn’t save this request for retry. Check device storage.", warning: true)
+            return
+        }
+        let edit = edits[current.id]
+        transmitting = true
+        commandIssue = nil
+        sending = Task { [weak self] in
+            guard let self else { return }
+            defer { transmitting = false; sending = nil }
+            do {
+                let updated = try await router.client.submit(request)
+                guard !Task.isCancelled, parent?.connected === self else { return }
+                try apply(updated, to: router)
+                syncIssue = nil
+                switch operation {
+                case .send(let id, let text):
+                    let untouched = edits[id] == edit
+                    try router.finish(request, sentDraft: untouched ? text : nil, botID: id)
+                    if untouched {
+                        if let i = bots.firstIndex(where: { $0.id == id }) { bots[i].draft = "" }
+                        if current.id == id {
+                            draft = ""
+                            current.draft = ""
+                            jumpToLatest()
+                        }
+                    }
+                case .create:
+                    guard let id = updated.selectedID, let new = bots.first(where: { $0.id == id })
+                    else { throw WorkspaceError.invalid }
+                    try router.finish(request)
+                    open(new)
+                    nameEditor = nil
+                case .rename:
+                    try router.finish(request)
+                    nameEditor = nil
+                case .act, .control:
+                    try router.finish(request)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let issue: String
+                switch error {
+                case WorkspaceError.stale, WorkspaceError.rejected, WorkspaceError.unauthorized:
+                    try? router.finish(request)
+                    issue = error.localizedDescription
+                    if case WorkspaceError.stale = error { await refreshRouter() }
+                default:
+                    // The server could have saved the turn before a disconnect.
+                    issue = "Couldn’t confirm this request. Retry it unchanged to avoid duplicates."
+                }
+                commandIssue = issue
+                notify(issue, warning: true)
+            }
+        }
+    }
+
+    private func apply(_ snapshot: RouterSnapshot, to router: RouterHistory) throws {
+        let changed = try router.accept(snapshot)
+        let id = current.id
+        let list = router.bots()
+        guard let selected = list.first(where: { $0.id == id }) else { throw BotError.missing }
+        bots = list
+        current = selected
+        reloadFollowUps()
+        arrived.formUnion(changed.filter { $0 != id || path.isEmpty })
+        guard changed.contains(id) else { return }
+        if !messages.isEmpty && (hasLater || reading[id] != nil || findRequest != nil || sourceVisit != nil || expandedSourceID != nil) {
+            hasLater = true
+        } else {
+            display(try router.messagePage(for: id, limit: Self.pageSize))
+            scrollRequest = .latest(UUID())
         }
     }
 }

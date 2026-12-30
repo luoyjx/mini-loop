@@ -1,0 +1,203 @@
+import Foundation
+import CryptoKit
+
+/// All messages and schedule decisions come from the Router. Only local UI
+/// state and opaque retry identifiers survive disconnection on this device.
+public final class RouterHistory {
+    private struct Profile: Codable {
+        var selectedID: String?
+        var drafts: [String: String] = [:]
+        var positions: [String: Int64] = [:]
+        var requests: [String: String] = [:]
+    }
+
+    public let client: WorkspaceRouter
+    private var snapshot: RouterSnapshot
+    private var profile: Profile
+    private let file: URL
+
+    public var timeZone: String? { snapshot.timeZone }
+    public var revision: Int { snapshot.revision }
+    public var sources: [String] { snapshot.sources }
+
+    private static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public init(directory: URL, client: WorkspaceRouter, snapshot: RouterSnapshot) throws {
+        let container = directory.appendingPathComponent("RouterDrafts", isDirectory: true)
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let key = Self.digest(Data((client.endpoint.absoluteString + "\n" + snapshot.workspaceID).utf8))
+        file = container.appendingPathComponent(key + ".json")
+        self.client = client
+        self.snapshot = snapshot
+        if FileManager.default.fileExists(atPath: file.path) {
+            profile = try JSONDecoder().decode(Profile.self, from: Data(contentsOf: file))
+        } else { profile = Profile() }
+    }
+
+    private func save(_ next: Profile) throws {
+        try JSONEncoder().encode(next).write(to: file, options: .atomic)
+        profile = next
+    }
+
+    public func prepare(_ operation: RouterOperation) throws -> RouterRequest {
+        let key = Self.digest(try operation.payload(workspaceID: snapshot.workspaceID, requestID: ""))
+        let id = profile.requests[key] ?? UUID().uuidString
+        let payload = try operation.payload(workspaceID: snapshot.workspaceID, requestID: id)
+        if profile.requests[key] == nil {
+            var new = profile
+            new.requests[key] = id
+            try save(new)
+        }
+        return RouterRequest(body: payload, key: key, id: id)
+    }
+
+    /// Retire exactly the request that received a definitive response.
+    /// On an ambiguous failure keep its ID for an explicit retry after restart.
+    public func finish(_ request: RouterRequest, sentDraft: String? = nil, botID: String? = nil) throws {
+        guard profile.requests[request.key] == request.id else { return }
+        var next = profile
+        next.requests[request.key] = nil
+        if let botID, let sentDraft, next.drafts[botID] == sentDraft {
+            next.drafts[botID] = nil
+            next.positions[botID] = nil
+        }
+        try save(next)
+    }
+
+    /// A delayed GET may arrive after a POST receipt. Never roll back a
+    /// newer view, or interpret positions relative to a different workspace.
+    @discardableResult
+    public func accept(_ update: RouterSnapshot) throws -> Set<String> {
+        guard update.workspaceID == snapshot.workspaceID else { throw WorkspaceError.workspaceChanged }
+        guard update.revision > revision else { return [] }
+        var changed = Set<String>()
+        let incoming = Dictionary(uniqueKeysWithValues: update.bots.map { ($0.id, $0.messages.count) })
+        for old in snapshot.bots {
+            guard let count = incoming[old.id], count >= old.messages.count else { throw WorkspaceError.invalid }
+            if count > old.messages.count { changed.insert(old.id) }
+        }
+        snapshot = update
+        return changed
+    }
+
+    private func conversation(_ id: String) throws -> RouterSnapshot.Conversation {
+        guard let bot = snapshot.bots.first(where: { $0.id == id }) else { throw BotError.missing }
+        return bot
+    }
+
+    public func bots() -> [Bot] {
+        snapshot.bots.map { bot in
+            let last = bot.messages.last
+            return Bot(id: bot.id, name: bot.name, draft: profile.drafts[bot.id] ?? "",
+                       lastMessage: last.map { String($0.text.prefix(128)) },
+                       updatedAt: Date(timeIntervalSince1970: last?.at ?? 0))
+        }
+    }
+
+    public func selectedID() throws -> String {
+        if let id = profile.selectedID, snapshot.bots.contains(where: { $0.id == id }) { return id }
+        guard let first = snapshot.bots.first else { throw BotError.missing }
+        return first.id
+    }
+
+    public func select(_ id: String) throws {
+        _ = try conversation(id)
+        var next = profile
+        next.selectedID = id
+        try save(next)
+    }
+
+    public func saveDraft(_ text: String, for id: String) throws {
+        _ = try conversation(id)
+        var next = profile
+        next.drafts[id] = text.isEmpty ? nil : text
+        try save(next)
+    }
+
+    public func readingPositions() -> [String: Int64] {
+        profile.positions.filter { id, line in
+            guard let bot = try? conversation(id) else { return false }
+            return line > 0 && line <= bot.messages.count
+        }
+    }
+
+    public func saveReadingPosition(_ position: Int64?, for id: String) throws {
+        let bot = try conversation(id)
+        if let position, position < 1 || position > bot.messages.count { throw BotError.missing }
+        var next = profile
+        next.positions[id] = position
+        try save(next)
+    }
+
+    public func controls(for id: String) -> [Int64: [RouterControl]] {
+        Dictionary(grouping: (try? conversation(id).controls) ?? []) { Int64($0.messageID) + 1 }
+    }
+
+    public func followUps(for id: String) throws -> [BotFollowUp] {
+        let items = try conversation(id).followUps ?? []
+        return try items.map { reminder -> BotFollowUp in
+            guard let state = BotFollowUp.State(rawValue: reminder.state) else { throw WorkspaceError.invalid }
+            return BotFollowUp(id: Int64(reminder.id + 1), botID: id, messageID: Int64(reminder.messageID + 1),
+                               state: state, title: reminder.title,
+                               due: reminder.due.map { Date(timeIntervalSince1970: $0) },
+                               isBrief: reminder.isBrief, baseline: nil, routerVersion: reminder.version)
+        }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+    }
+
+    private func lines(_ bot: RouterSnapshot.Conversation, in range: Range<Int>) -> [BotMessage] {
+        range.map { i in
+            let item = bot.messages[i]
+            let sources = (item.briefSources ?? []).map { index in
+                let ref = bot.messages[index]
+                return BotMessage.Source(id: Int64(index + 1), text: ref.text,
+                                         time: Date(timeIntervalSince1970: ref.at), originalStamp: nil)
+            }
+            return BotMessage(id: Int64(i + 1), botID: bot.id, isUser: item.role == "user", text: item.text,
+                              time: Date(timeIntervalSince1970: item.at), originalStamp: nil, sources: sources,
+                              receipt: item.receipt)
+        }
+    }
+
+    public func messagePage(for id: String, around anchor: Int64? = nil, limit: Int = 60) throws -> BotArchive.MessagePage {
+        let bot = try conversation(id)
+        let count = bot.messages.count
+        if let anchor, anchor <= 0 || anchor > count { throw BotError.missing }
+        guard (1...500).contains(limit) else { throw BotError.input }
+        let end = min(count, Int(anchor ?? Int64(count)) + limit / 2)
+        let first = max(0, end - limit)
+        return .init(lines: lines(bot, in: first..<end), hasEarlier: first > 0, hasLater: end < count)
+    }
+
+    public func messages(for id: String, before cursor: Int64, limit: Int) throws -> [BotMessage] {
+        let bot = try conversation(id)
+        guard (1...500).contains(limit), cursor > 0 else { throw BotError.input }
+        let end = min(bot.messages.count, Int(cursor - 1))
+        return lines(bot, in: max(0, end - limit)..<end)
+    }
+
+    public func messages(for id: String, after cursor: Int64, limit: Int) throws -> [BotMessage] {
+        let bot = try conversation(id)
+        guard (1...500).contains(limit), cursor >= 0 else { throw BotError.input }
+        let start = min(bot.messages.count, Int(cursor))
+        return lines(bot, in: start..<min(bot.messages.count, start + limit))
+    }
+
+    public func matchingMessages(for id: String, containing text: String) throws -> @Sendable () throws -> [Int64] {
+        let bot = try conversation(id)
+        return {
+            var matches: [Int64] = []
+            for (index, message) in bot.messages.enumerated() {
+                try Task.checkCancellation()
+                var body = message.text
+                if index == 0, bot.id == Bot.originalID, message.role == "bot", body == BotArchive.greeting {
+                    body = body.replacingOccurrences(of: "Proactive", with: bot.name)
+                }
+                if body.range(of: text, options: [.caseInsensitive, .literal]) != nil { matches.append(Int64(index + 1)) }
+            }
+            return matches
+        }
+    }
+}

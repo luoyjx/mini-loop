@@ -1338,3 +1338,115 @@ test('conditional briefs reject incomplete schedules, release canceled baselines
   assert.ok(validateFollowUps(bot));
   assert.equal(deliverFollowUps(selected(reopen(state)), 90000), 0);
 });
+
+const {currentNotes} = require('./phone.js');
+const remote = require('./phone-remote.js');
+
+test('a specialist sees only current matching notes, newest first, with the exact source index', () => {
+  const state = fresh();
+  say(state, 'Remember that Maya owns Atlas.');
+  say(state, 'Remember that AtlasX is on hold.');
+  say(state, 'Remember that the Atlas review date is June 8.');
+  say(state, 'Actually, Jordan Lee owns Atlas.');
+  say(state, 'The Atlas review is still on.');
+  const bot = selected(state);
+  assert.deepEqual(currentNotes(bot, 'ATLAS'), [
+    {text:'Jordan Lee owns Atlas.', index:7},
+    {text:'the Atlas review date is June 8.', index:5}
+  ]);
+  assert.deepEqual(currentNotes(bot, '?'), []);
+  assert.equal(currentNotes(bot).length, 3);
+  assert(createBot(state, 'Research'));
+  assert.deepEqual(currentNotes(selected(state), 'Atlas'), []);
+  for (let i = 0; i < 115; i++) bot.messages.push({role:'user', text:'Remember that Atlas checkpoint ' + i});
+  const latest = currentNotes(bot, 'Atlas');
+  assert.equal(latest.length, 100);
+  assert.equal(latest[0].index, bot.messages.length - 1);
+  assert.equal(latest.at(-1).text, 'Atlas checkpoint 15');
+});
+
+const remoteData = () => ({
+  workspaceID:'work', revision:3, sources:['Atlas'],
+  bots:[{id:'atlas', name:'Launch', draft:'not shared', messages:[{role:'bot', text:'Watching Atlas', at:121}],
+    followUps:[], controls:[{id:'watch', messageID:0, version:1, label:'Read only', actions:[{key:'stop', label:'Stop'}]}]}]
+});
+
+test('a connected workspace never imports drafts or accepts controls outside a bot reply', () => {
+  const valid = remote.snapshot(remoteData(), 'work');
+  assert.equal(valid.bots[0].draft, '');
+  assert.throws(() => remote.snapshot(remoteData(), 'other'), /workspace changed/);
+  for (const change of [
+    value => value.bots.push(value.bots[0]),
+    value => value.bots[0].controls[0].messageID++,
+    value => value.bots[0].messages[0].role = 'user',
+    value => value.bots[0].controls[0].version = NaN
+  ]) {
+    const invalid = remoteData();
+    change(invalid);
+    assert.throws(() => remote.snapshot(invalid, 'work'));
+  }
+});
+
+test('retrying an uncertain control reuses its request ID across reloads but a new version never does', async () => {
+  const bucket = draftStorage(), sent = [];
+  const command = {type:'control', botID:'atlas', id:'watch', version:1, action:'stop'};
+  const post = remote.commands('work', bucket, async payload => {
+    sent.push(payload);
+    throw Error('unconfirmed');
+  });
+  await assert.rejects(post(command), /unconfirmed/);
+  const reopened = remote.commands('work', bucket, async payload => {
+    sent.push(payload);
+    return remoteData();
+  });
+  await reopened(command);
+  assert.deepEqual(sent[1], sent[0]);
+  assert.equal(sent[1].workspaceID, 'work');
+  await assert.rejects(post(command), /unconfirmed/);
+  await reopened({...command, version:2});
+  assert.notEqual(sent[3].requestID, sent[2].requestID);
+});
+
+test('an accepted connected turn clears just its own draft even if the response was lost', async () => {
+  const bucket = draftStorage();
+  const makeStore = () => draftStore(() => bucket, () => bucket, () => crypto.randomUUID());
+  const copy = () => remote.snapshot(remoteData(), 'work').bots[0];
+  const bot = copy(), first = makeStore(), words = 'Follow up with Jordan';
+  first.edit(bot, words);
+  const command = {type:'send', botID:bot.id, text:words};
+  const post = remote.commands('work', bucket, async payload => {
+    assert.equal(payload.requestID, first.version(bot.id));
+    throw Error('unconfirmed');
+  });
+  await assert.rejects(post(command, first.version(bot.id)), /unconfirmed/);
+  const restored = copy(), retry = makeStore();
+  retry.restore(restored);
+  assert.equal(restored.draft, words);
+  assert.equal(retry.hasConflict(), false);
+  assert.equal(retry.version(bot.id), first.version(bot.id));
+  const receipt = {role:'user', text:words, requestID:first.version(bot.id)};
+  const confirmed = copy();
+  confirmed.messages.push(receipt);
+  makeStore().restore(confirmed);
+  assert.equal(confirmed.draft, '');
+  retry.edit(restored, words);
+  const replacement = copy();
+  replacement.messages.push(receipt);
+  const current = makeStore();
+  current.restore(replacement);
+  assert.equal(replacement.draft, words);
+  assert.notEqual(current.version(bot.id), receipt.requestID);
+});
+
+test('a connected receipt belongs to the exact bot, job and result and only names a source alias', () => {
+  const data = remoteData(), receipt = {
+    jobID:'watch', botID:'atlas', completedAt:123, attempt:1, inputs:'1'.repeat(64), result:'2'.repeat(64),
+    source:{id:'Atlas', updatedAt:120, version:'3'.repeat(64)}
+  };
+  data.bots[0].messages[0].receipt = receipt;
+  assert.equal(remote.snapshot(data, 'work').bots[0].messages[0].receipt, receipt);
+  for (const patch of [{botID:'other'}, {jobID:'unrelated'}, {attempt:0}, {source:{...receipt.source,id:'/private/notes.md'}}]) {
+    data.bots[0].messages[0].receipt = {...receipt, ...patch};
+    assert.throws(() => remote.snapshot(data, 'work'));
+  }
+});

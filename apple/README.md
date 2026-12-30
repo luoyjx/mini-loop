@@ -1,8 +1,19 @@
 # Proactive · One conversation per bot
 
-The Mac and iPhone clients open the last bot you used. Every bot has one continuous, device-local conversation. To keep a topic separate, choose **New bot**, give it a name and start typing. There are no sessions or folders inside a bot.
+The Mac and iPhone clients open the last bot you used. Every bot has one continuous conversation. By default it stays on this device. To keep a topic separate, choose **New bot**, give it a name and start typing. There are no sessions or folders inside a bot.
 
 ![Two bots with separate histories and drafts](../docs/audits/proactive-bots-mac-2026-12-29.png)
+
+## Connect to the Router in 0.6.0
+
+1. From the repository root with Node.js 22.24 or 22.12, run `apple/scripts/router.sh start`. The job lasts for this Mac login. Use `status` to check it and `stop` to shut it down.
+2. Choose **Window → Connect to Router… → This Mac → Connect**. **Window → Connected iPhone Preview** opens the same workspace in WebKit. For a separate device, use the [trusted HTTPS setup](../proactive-router/README.md). The iOS target still needs Xcode and device validation.
+3. Send `Remember that Maya owns Atlas.` followed by `Prepare a brief on Atlas.` You can keep sending messages. The response has a job receipt and the original note. Send `Remind me in 30 seconds to call Maya.` and close the clients. On return, the Router has delivered one reminder into that bot.
+4. To watch a project, open **Window → Router Connection… → Choose project file…**. Share one .md or .txt file with a short name, such as `Legal`. Every holder of the workspace token can use that grant. Send `Watch Legal` in the intended bot. Future risks, deadlines and action items can prompt a question in that conversation. Choose **Stop watching** for this bot or **Remove** to revoke the file for every bot.
+
+**Switch to local** restores the device's archive. The shared workspace starts separately. No existing conversations or drafts move to the Router. A connected client keeps its own draft and reading position. The service needs an awake host for live checks. It catches overdue reminders on restart and uses the time zone shown under **Router connection**. There is no operating-system push.
+
+[Integration checks and screenshots](../docs/audits/proactive-router-2026-12-30.md) cover both the Mac client and mobile WebKit. The following examples describe the default local mode.
 
 ## Try a follow-up
 
@@ -43,19 +54,20 @@ To [check the surrounding conversation](../docs/audits/proactive-context-2026-12
 
 ## Build and test
 
-The macOS 14+ build uses Swift 6 and Apple's command line SDK. Run the commands from the repository root. The Mac artifact is signed locally for the current architecture. It is not notarized.
+The macOS 14+ build uses Swift 6 and Apple's command line SDK. Run the commands from the repository root. The Node commands assume 22.24. On 22.12 replace `node` with `node --experimental-sqlite` for the connected tests and the Node suite. The Mac artifact is signed locally for the current architecture. It is not notarized.
 
 ```sh
 apple/scripts/build-mac.sh
 open apple/.build/Proactive.app
 apple/scripts/test-domain.sh
 apple/scripts/test-long-chat.sh
-node --test --test-concurrency=1 proactive-router/router.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js
+node --test --test-concurrency=1 proactive-router/*.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js
 CONFIGURATION=Debug apple/scripts/build-mac.sh apple/.build/Debug
 node apple/scripts/test-bots.mjs apple/.build/Debug/Proactive.app
+node apple/scripts/test-connected.mjs apple/.build/Debug/Proactive.app
 ```
 
-The [long chat check](../docs/audits/proactive-scale-2026-12-30.md) opens 1,000 and 10,000 messages in temporary SQLite archives and nonpersistent WebKit views. It verifies full-history search, the 180-message paging limit in both directions, browser write coordination, citation navigation, consecutive sends and draft recovery after a storage failure. It also measures owner and topic recall after two handoffs with 502 and 4,997 saved notes. The last check needs a graphical Mac session. It uses a temporary SQLite archive and loopback preview to verify bot creation, separate drafts, switching, recall, older history, reopening and static file isolation. The Node suite also checks the separate, historical Router sample.
+The [long chat check](../docs/audits/proactive-scale-2026-12-30.md) opens 1,000 and 10,000 messages in temporary SQLite archives and nonpersistent WebKit views. It verifies full-history search, the 180-message paging limit in both directions, browser write coordination, citation navigation, consecutive sends and draft recovery after a storage failure. It also measures owner and topic recall after two handoffs with 502 and 4,997 saved notes. Both UI checks need a graphical Mac session. The local check uses a temporary SQLite archive and loopback preview to verify bot creation, separate drafts, switching, recall, older history, reopening and static file isolation. The Node suite also checks the separate, historical Router sample.
 
 [Proactive.xcodeproj](Proactive.xcodeproj/project.pbxproj) contains the shared Proactive-iOS and Proactive-macOS schemes. The iOS 17+ target requires full Xcode for a native build. Signing and a trusted device are required for installation on a physical phone. The current development Mac lacks the iOS SDK, so the iOS code has only been syntax-checked.
 
@@ -76,6 +88,9 @@ The web preview keeps the whole conversation in local storage and displays up to
 
 | File | Responsibility |
 | --- | --- |
+| [RouterForm.swift](Apps/Shared/RouterForm.swift) | Connection, Mac project grants, in-chat actions and receipts |
+| [WorkspaceRouter.swift](Packages/ProactiveKit/Sources/ProactiveDomain/WorkspaceRouter.swift) | Authenticated transport, commands and snapshot validation |
+| [RouterHistory.swift](Packages/ProactiveKit/Sources/ProactiveDomain/RouterHistory.swift) | Shared messages with device-local navigation and drafts |
 | [WorkspaceView.swift](Apps/Shared/WorkspaceView.swift) | Mac sidebar, iOS navigation stack and name-only bot creation |
 | [ChatView.swift](Apps/Shared/ChatView.swift) | The current bot’s messages, find bar, highlighted matches and composer |
 | [BotStore.swift](Apps/Shared/BotStore.swift) | Selection, independent drafts, bounded paging, search cancellation and stale input protection |
@@ -84,6 +99,6 @@ The web preview keeps the whole conversation in local storage and displays up to
 | [BotDatabase.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | Prepared statements and transactions over Apple's built-in SQLite |
 | [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, topic recall, dates, owner changes and questions about previous messages |
 
-On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. SQLite adds follow-up state and ordered brief references on demand. The bot client has no account sync, remote model, Router connection or always-on scheduler. The [independent Router example](../proactive-router/README.md) remains available for research.
+On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. SQLite adds follow-up state and ordered brief references on demand. The connected check uses an isolated [Router](../proactive-router/README.md) and a temporary archive. It never sends the existing local history to the service. Neither mode uses an external account or a remote model.
 
 See the [0.4.11 verification record](../docs/audits/proactive-find-2026-12-30.md) and [initial bot scenarios](../docs/audits/proactive-bots-2026-12-29.md).

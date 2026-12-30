@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "mini-loop Runtime Architecture",
-    "subtitle": "Python, Go and Rust runtimes, independent services and Proactive’s local bot conversations",
+    "subtitle": "Python, Go and Rust runtimes, independent services and Proactive’s local and shared bot conversations",
     "output": "mini-loop-system.architecture.html",
     "animation": "none",
     "visual_preset": "blueprint",
     "quality_profile": "showcase",
     "viewBox": [
       2500,
-      7875
+      8300
     ],
     "views": [
       {
@@ -1700,13 +1700,69 @@
       ]
     },
     {
+      "id": "WorkspaceRouter",
+      "type": "backend",
+      "label": "Independent Router Agent",
+      "sublabel": "Node.js · one scheduler",
+      "pos": [
+        1285,
+        7660
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "RouterArchive",
+      "type": "database",
+      "label": "Router SQLite",
+      "sublabel": "History, receipts, deadlines",
+      "pos": [
+        585,
+        7660
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "ProjectSource",
+      "type": "external",
+      "label": "Project file connector",
+      "sublabel": "Granted text or Markdown",
+      "pos": [
+        1285,
+        7870
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "BriefWorker",
+      "type": "backend",
+      "label": "Brief specialist",
+      "sublabel": "Read-only child process",
+      "pos": [
+        1985,
+        7660
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
       "id": "ReferenceRouter",
       "type": "backend",
       "label": "Router Agent · Node.js sample",
       "sublabel": "Replies, reminders and triage",
       "pos": [
         1030,
-        7650
+        8080
       ],
       "size": [
         310,
@@ -1720,7 +1776,7 @@
       "sublabel": "Read-only sample · child process",
       "pos": [
         1510,
-        7650
+        8080
       ],
       "size": [
         310,
@@ -1734,7 +1790,7 @@
       "sublabel": "Simulated office connectors",
       "pos": [
         550,
-        7650
+        8080
       ],
       "size": [
         310,
@@ -1907,6 +1963,17 @@
         "AppleUI",
         "ApplePreview",
         "PhoneWeb"
+      ],
+      "pad": 45
+    },
+    {
+      "kind": "region",
+      "label": "Proactive Router · optional shared workspace",
+      "wraps": [
+        "WorkspaceRouter",
+        "RouterArchive",
+        "ProjectSource",
+        "BriefWorker"
       ],
       "pad": 45
     },
@@ -3535,6 +3602,60 @@
       "label": "Import once"
     },
     {
+      "id": "join-router",
+      "from": "AppleUI",
+      "to": "WorkspaceRouter",
+      "label": "Opt in",
+      "labelAt": [
+        1390,
+        7590
+      ]
+    },
+    {
+      "id": "router-page",
+      "from": "PhoneWeb",
+      "to": "WorkspaceRouter",
+      "label": "Connected page",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          2237.5,
+          7590
+        ],
+        [
+          1427.5,
+          7590
+        ]
+      ],
+      "labelAt": [
+        1960,
+        7582
+      ]
+    },
+    {
+      "id": "router-store",
+      "from": "WorkspaceRouter",
+      "to": "RouterArchive",
+      "label": "Atomic commit"
+    },
+    {
+      "id": "router-source",
+      "from": "WorkspaceRouter",
+      "to": "ProjectSource",
+      "label": "Read one grant",
+      "labelAt": [
+        1490,
+        7801
+      ]
+    },
+    {
+      "id": "router-brief",
+      "from": "WorkspaceRouter",
+      "to": "BriefWorker",
+      "label": "Job and receipt"
+    },
+    {
       "id": "proactive-delegate",
       "from": "ReferenceRouter",
       "to": "SpecialistHarness",
@@ -3562,7 +3683,9 @@
         "SQLite adds bot_follow_ups and bot_brief_sources on demand. A delivery commits the state, message, source IDs and bot activity together. The phone preview saves followUps and briefSources under the existing writer lock where available. Timers preserve drafts, selection and older pages.",
         "The Apple archive bots-v1.sqlite stores bots, selection, drafts and ordered messages. The first saved position adds reading_positions. Sending clears the draft and position in one transaction. The first import reads the chat in office-v1.json if present and leaves the original file intact.",
         "The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.",
-        "The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services."
+        "The independent Router serves a separate opt-in workspace on Mac loopback or configured HTTPS. Connected clients display shared messages, search the snapshot and keep drafts locally. One SQLite owner commits deadlines, changes and command receipts.",
+        "Only a local operator can grant files. Each watch starts on request. A material edit can prompt a question. A read-only child prepares a brief while chat continues. Publication checks the bot, attempt, grant and inputs again.",
+        "The earlier Node.js research example still has its own simulated MCP server and specialist. Neither service invokes a mini-loop runtime."
       ]
     },
     {

@@ -37,6 +37,7 @@ public struct BotMessage: Identifiable, Equatable, Sendable {
         public let originalStamp: String?
     }
     public fileprivate(set) var sources: [Source] = []
+    public internal(set) var receipt: RouterReceipt?
     public var source: Source? { sources.count == 1 ? sources.first : nil }
 }
 

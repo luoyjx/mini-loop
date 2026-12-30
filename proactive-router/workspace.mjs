@@ -1,0 +1,331 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+import { randomUUID } from 'node:crypto'
+import { extname, isAbsolute, join, normalize } from 'node:path'
+import { digest, openStore, readPrivate } from './store.mjs'
+import { readSource, summarizeChange } from './source.mjs'
+import { prepareBrief } from './brief-harness.mjs'
+import {
+  Reject, active, applyCommand, byID, deliver, expireOffers, initial, inputsKey,
+  jobInputs, nextDeadline, now, post, snapshot, sourceFailure, stopWatch, timeOf
+} from './conversation.mjs'
+
+function configuredSources(sources) {
+  const seen = new Set()
+  return Object.entries(sources).map(([id, path]) => {
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id) || seen.has(id.toLowerCase()) ||
+        !isAbsolute(path) || normalize(path) !== path || !/^\.(md|txt)$/i.test(extname(path))) {
+      throw new Error('Each source needs a unique short name and one absolute Markdown or text file path.')
+    }
+    seen.add(id.toLowerCase())
+    return { id, binding: digest(path) }
+  })
+}
+
+// One bounded, read-only worker per accepted job. The revision of its inputs,
+// the user's grant and the attempt all have to survive until publication.
+export function openWorkspace({ directory, sources = {}, clock = now, manual = false,
+  managedSources = false, read = readSource, worker = prepareBrief, interval = 3000, onError = () => {} }) {
+  const fixed = configuredSources(sources)
+  const reserved = new Set(fixed.map(r => r.id.toLowerCase()))
+  let grants = fixed, paths = new Map(Object.entries(sources))
+  let lastFile, invalidFile = false
+  const store = openStore(directory, initial)
+  let closed = false, alarm, sweep, pump, refresh
+  const running = new Map()
+
+  // Only the local file picker can amend this private allow-list. The network
+  // protocol accepts aliases, never paths. Unreadable grants fail closed.
+  function syncSources(boot = false) {
+    if (closed || (!boot && !managedSources)) return
+    let file = ''
+    if (managedSources) {
+      try { file = readPrivate(join(directory, 'sources.json')) }
+      catch (error) { if (error.code !== 'ENOENT') file = 'invalid' }
+    }
+    if (!boot && file === lastFile) return
+    let extra = []
+    if (file) {
+      try {
+        const data = JSON.parse(file)
+        if (!data || Array.isArray(data) || typeof data !== 'object' || Object.keys(data).length > 64) throw new Error()
+        const items = Object.entries(data).filter(([key]) => !reserved.has(key.toLowerCase()))
+        configuredSources(Object.fromEntries(items))
+        extra = items
+        invalidFile = false
+      } catch {
+        if (!invalidFile) onError('Local project source list is unavailable. Access revoked.')
+        invalidFile = true
+      }
+    }
+    const nextPaths = new Map([...Object.entries(sources), ...extra])
+    const configured = configuredSources(Object.fromEntries(nextPaths))
+    if (JSON.stringify(configured) !== JSON.stringify(store.state.sources) ||
+        (boot && store.state.bots.some(b => b.jobs.some(j => j.state === 'running')))) {
+      store.change(next => {
+        next.sources = configured
+        for (const bot of [...next.bots]) {
+          for (const watch of bot.watches) {
+            if (watch.state === 'stopped' || byID(configured, watch.sourceID)?.binding === watch.binding) continue
+            stopWatch(bot, watch)
+            post(next, bot, watch.sourceID + ' access was removed or replaced. I’ve stopped watching it and canceled open work.', clock())
+          }
+          if (boot) for (const job of bot.jobs) if (job.state === 'running') {
+            // Only the built-in side-effect-free specialist can be attempted again.
+            job.state = 'queued'
+            job.version++
+          }
+        }
+      })
+    }
+    paths = nextPaths
+    grants = configured
+    lastFile = file
+    if (!boot) reconcileWorkers()
+  }
+
+  function arm() {
+    if (closed || manual) return
+    clearTimeout(alarm)
+    const due = nextDeadline(store.state)
+    if (!Number.isFinite(due)) return
+    alarm = setTimeout(() => {
+      try { runDue() }
+      catch {
+        onError('Reminder delivery failed. Retrying.')
+        alarm = setTimeout(arm, 5000)
+      }
+    }, Math.min(60_000, Math.max(1, Math.ceil((due - clock()) * 1000))))
+  }
+
+  function runDue() {
+    const at = clock()
+    if (!closed && nextDeadline(store.state) <= at) store.change(state => deliver(state, at))
+    arm()
+  }
+
+  function command(input) {
+    if (closed) throw new Reject(503, 'Router is stopping.')
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        typeof input.requestID !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(input.requestID) ||
+        Object.values(input).some(v => !['string', 'number'].includes(typeof v))) {
+      throw new Reject(400, 'A command needs a unique request ID and simple fields.')
+    }
+    syncSources()
+    const id = input.requestID
+    const fingerprint = digest(JSON.stringify(input, Object.keys(input).sort()))
+    const receipt = store.receipt(id)
+    let selectedID
+    if (receipt) {
+      if (receipt.fingerprint !== fingerprint) throw new Reject(409, 'This request ID was already used for another command.')
+      selectedID = receipt.selectedID
+    } else {
+      const at = clock()
+      selectedID = store.change(next => applyCommand(next, input, at), { id, fingerprint })
+      arm()
+      reconcileWorkers()
+      if (!manual && store.state.bots.some(b => b.watches.some(w => w.state === 'connecting'))) scheduleScan(0)
+    }
+    const response = snapshot(store.state)
+    if (selectedID) response.selectedID = selectedID
+    return response
+  }
+
+  // A scan never holds the SQLite writer while waiting for the filesystem.
+  // Share reads across bots, but each bot owns its own grant and cursor.
+  async function scan() {
+    syncSources()
+    const reads = new Map()
+    for (const bot of store.state.bots) for (const watch of bot.watches) {
+      if (!['connecting', 'watching'].includes(watch.state)) continue
+      if (closed) return
+      syncSources()
+      const id = watch.sourceID
+      // The scan may have awaited a different source before reaching this one.
+      if (byID(byID(store.state.bots, bot.id).watches, watch.id)?.version !== watch.version) continue
+      if (!reads.has(id)) reads.set(id, read(paths.get(id)).catch(() => null))
+      let source = await reads.get(id)
+      if (closed) return
+      // Editors can replace the inode between stat and read. Allow one
+      // stable retry without advancing the cursor or trusting partial bytes.
+      if (!source) {
+        await sleep(60)
+        if (closed) return
+        syncSources()
+        if (byID(byID(store.state.bots, bot.id).watches, watch.id)?.version !== watch.version) continue
+        source = await read(paths.get(id)).catch(() => null)
+        if (closed) return
+        reads.set(id, Promise.resolve(source))
+      }
+      syncSources()
+      const live = byID(byID(store.state.bots, bot.id).watches, watch.id)
+      if (!live || live.version !== watch.version || live.binding !== byID(grants, id)?.binding) continue
+      const previous = live.cursor
+      if (live.state === 'watching' && source && previous?.version === source.version) continue
+      const at = clock()
+      store.change(state => {
+        const owner = byID(state.bots, bot.id)
+        const current = byID(owner.watches, watch.id)
+        if (!source || (previous && source.updatedAt < previous.updatedAt)) {
+          sourceFailure(state, owner, current, at)
+          return
+        }
+        current.state = 'watching'
+        current.cursor = source
+        current.version++
+        if (!previous || source.version === previous.version) return
+        expireOffers(owner, current)
+        const change = summarizeChange(previous.text, source.text)
+        if (!change?.important) return
+        const messageID = post(state, owner, id + ' changed · ' + timeOf(source.updatedAt) +
+          '\n' + change.summary + '\nWould you like a brief?', at, {
+          event: { id, version: source.version, updatedAt: source.updatedAt }
+        })
+        owner.offers.push({ id: randomUUID(), messageID, watchID: current.id, version: 1,
+          state: 'open', sourceVersion: source.version })
+      })
+      reconcileWorkers()
+    }
+  }
+
+  function refreshSources() {
+    if (closed) return Promise.resolve()
+    refresh ??= scan().finally(() => { refresh = undefined })
+    return refresh
+  }
+
+  function scheduleScan(delay = interval) {
+    clearTimeout(sweep)
+    if (closed || manual || !store.state.bots.some(bot => bot.watches.some(w =>
+      w.state === 'watching' || w.state === 'connecting'))) return
+    sweep = setTimeout(async () => {
+      try { await refreshSources() } catch { onError('Source check could not be committed.') }
+      scheduleScan()
+    }, delay)
+  }
+
+  function liveJob(task) {
+    if (closed) return
+    const bot = byID(store.state.bots, task.botID)
+    const job = byID(bot.jobs, task.id)
+    if (job?.state === 'running' && job.version === task.version) return { bot, job }
+  }
+
+  function reconcileWorkers() {
+    for (const task of running.values()) if (!liveJob(task)) task.controller.abort()
+    if (!manual && !closed && !pump && running.size < 2 && store.state.bots.some(b => b.jobs.some(j => j.state === 'queued'))) {
+      // Yield before launching. A command returns its durable acceptance first.
+      pump = setImmediate(() => {
+        pump = undefined
+        try { dispatch() } catch { onError('Could not claim a brief. Restart to retry.') }
+      })
+    }
+  }
+
+  async function execute(task, input) {
+    const source = input.source
+    const controller = task.controller
+    let result, failure
+    const checkSource = async () => {
+      syncSources()
+      if (!liveJob(task)) return false
+      if (!source) return true
+      const fresh = await read(paths.get(source.id)).catch(() => null)
+      if (!fresh) failure = 'access'
+      else if (fresh.version !== source.version) failure = 'changed'
+      return !failure
+    }
+    try {
+      const readable = await checkSource()
+      syncSources()
+      if (readable && liveJob(task)) {
+        result = await worker({
+          jobID: task.id, botID: task.botID, topic: task.topic, source,
+          notes: input.notes.map(note => note.text)
+        }, { signal: controller.signal })
+        if (result?.jobID !== task.id || result?.botID !== task.botID ||
+            typeof result?.text !== 'string' || !result.text.trim() || result.text.length > 4000) failure = 'invalid'
+        if (!liveJob(task)) return
+        await checkSource()
+      }
+    } catch { failure = 'worker' }
+
+    syncSources()
+    const live = liveJob(task)
+    if (!live) return
+    if (inputsKey(input) !== inputsKey(jobInputs(live.bot, live.job))) failure = 'changed'
+    const at = clock()
+    store.change(state => {
+      const owner = byID(state.bots, task.botID)
+      const job = byID(owner.jobs, task.id)
+      job.version++
+      if (failure === 'access') {
+        sourceFailure(state, owner, byID(owner.watches, job.watchID), at)
+        return
+      }
+      if (failure) {
+        job.state = 'failed'
+        const reason = failure === 'changed' ? 'The inputs changed while I was working. Try again with the latest notes.'
+          : 'The specialist couldn’t complete this brief. You can retry here.'
+        job.messageID = post(state, owner, job.topic + ' · ' + reason, at)
+        return
+      }
+      job.state = 'completed'
+      const briefSources = input.notes.map(note => note.index)
+      job.messageID = post(state, owner, result.text, at, {
+        briefSources,
+        receipt: { jobID: job.id, botID: owner.id, attempt: job.attempt, completedAt: at,
+          inputs: inputsKey(input), result: digest(result.text),
+          source: source ? { id: source.id, version: source.version, updatedAt: source.updatedAt } : null }
+      })
+    })
+  }
+
+  function dispatch() {
+    if (closed) return
+    for (const bot of store.state.bots) for (const job of bot.jobs) {
+      if (running.size >= 2) return
+      if (job.state !== 'queued' || running.has(job.id)) continue
+      const input = jobInputs(bot, job)
+      const task = { id: job.id, topic: job.topic, botID: bot.id, version: job.version + 1, controller: new AbortController() }
+      store.change(state => {
+        const current = byID(byID(state.bots, bot.id).jobs, job.id)
+        current.version++
+        current.attempt++
+        current.state = 'running'
+      })
+      running.set(job.id, task)
+      task.promise = execute(task, input).catch(() => onError('Brief receipt could not be committed. Restart to retry.'))
+        .finally(() => {
+          running.delete(job.id)
+          reconcileWorkers()
+        })
+    }
+  }
+
+  try {
+    syncSources(true)
+    runDue()
+    scheduleScan(0)
+    reconcileWorkers()
+  } catch (error) {
+    closed = true
+    store.close()
+    throw error
+  }
+
+  return {
+    get revision() { syncSources(); return store.state.revision },
+    snapshot() { syncSources(); return snapshot(store.state) },
+    command, runDue, refreshSources, dispatch,
+    settled: () => Promise.all([...running.values()].map(task => task.promise)),
+    close() {
+      if (closed) return
+      closed = true
+      clearTimeout(alarm)
+      clearTimeout(sweep)
+      clearImmediate(pump)
+      for (const task of running.values()) task.controller.abort()
+      store.close()
+    }
+  }
+}

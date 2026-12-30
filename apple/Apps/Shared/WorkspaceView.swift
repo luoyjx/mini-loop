@@ -19,6 +19,20 @@ struct WorkspaceView: View {
                     ChatView(bot: store.current).id(store.current.id)
                 }
             }
+            .sheet(isPresented: $store.routerPreviewOpen) {
+                if let url = store.routerPreviewURL {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Connected iPhone preview").font(.headline)
+                            Spacer()
+                            IconButton("xmark", "Close") { store.routerPreviewOpen = false }.keyboardShortcut(.cancelAction)
+                        }.padding(.horizontal).padding(.vertical, 8)
+                        Divider()
+                        ConnectedPhonePage(url: url)
+                    }
+                    .frame(width: 402, height: min(925, max(480, (NSScreen.main?.visibleFrame.height ?? 820) - 140)))
+                }
+            }
             .sheet(isPresented: $store.previewOpen) {
                 VStack(spacing: 0) {
                     HStack {
@@ -46,6 +60,7 @@ struct WorkspaceView: View {
         }
         .background(Color.paper)
         .notice(store.toast)
+        .sheet(isPresented: $store.connectionOpen) { RouterForm().environment(store).tint(tint) }
         .sheet(item: $store.nameEditor) { editor in
             BotNameForm(bot: editor.bot).environment(store).tint(tint).accentColor(tint)
         }
@@ -129,7 +144,7 @@ private struct BotRow: View {
                     HStack(spacing: 6) {
                         if store.arrived.contains(bot.id) {
                             Circle().fill(Color.accentColor).frame(width: 8, height: 8)
-                                .accessibilityLabel("New reminder")
+                                .accessibilityLabel("New message")
                         }
                         Text(verbatim: bot.name).font(.headline).lineLimit(1)
                         Spacer(minLength: 0)
@@ -196,7 +211,7 @@ private struct BotNameForm: View {
     }
 
     private var canSave: Bool {
-        issue == nil && !name.isEmpty && Bot.cleanName(name) != bot?.name
+        !store.transmitting && issue == nil && !name.isEmpty && Bot.cleanName(name) != bot?.name
     }
 
     private func save() {
@@ -222,17 +237,19 @@ private struct BotNameForm: View {
                     .fieldOutline($focused, invalid: issue != nil).onSubmit(save)
                     .onChange(of: name) { failure = nil }
             }
-            Text(issue ?? (bot == nil ? "This bot will have its own conversation history."
+            Text(issue ?? store.commandIssue ?? (bot == nil ? "This bot will have its own conversation history."
                                       : "Your conversation and draft stay with this bot."))
-                .font(.callout).foregroundStyle(issue == nil ? Color.secondary : .red)
+                .font(.callout).foregroundStyle(issue == nil && store.commandIssue == nil ? Color.secondary : .red)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Chip("Cancel") { store.nameEditor = nil }.keyboardShortcut(.cancelAction)
+                if store.transmitting { ProgressView().controlSize(.small) }
+                Chip("Cancel") { store.nameEditor = nil }.keyboardShortcut(.cancelAction).disabled(store.transmitting)
                 Chip(bot == nil ? "Create" : "Save", prominent: true, action: save).disabled(!canSave)
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(24).background(Color.paper)
+            .interactiveDismissDisabled(store.transmitting)
             .onAppear { focused = true }
             #if os(macOS)
             .frame(width: 405)

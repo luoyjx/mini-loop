@@ -38,7 +38,15 @@ struct ChatView: View {
             HStack(spacing: 12) {
                 identity.padding(.leading, -8)
                 Spacer()
-                Text("Local demo").font(.callout).foregroundStyle(.secondary)
+                Button { store.connectionOpen = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: store.isConnected ? (store.syncIssue == nil ? "checkmark.circle.fill" : "exclamationmark.circle") : "link")
+                            .foregroundStyle(store.isConnected ? (store.syncIssue == nil ? Color.success : .orange) : Color.accentColor)
+                        Text(store.isConnected ? (store.syncIssue == nil ? "Router" : "Reconnecting") : "Connect")
+                            .font(.callout.weight(.medium))
+                    }.padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
+                }.interactive(.link)
+                    .help(store.syncIssue ?? (store.isConnected ? "Router connection" : "Connect to a separate Router workspace"))
                 latestButton
                 findButton
             }.padding(.horizontal, inset).frame(height: 74)
@@ -101,7 +109,7 @@ struct ChatView: View {
                 BotAvatar(name: bot.name, botID: bot.id, size: 31)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: bot.name).font(.headline).lineLimit(1)
-                    Text("Local demo").font(.caption2).foregroundStyle(.secondary)
+                    Text(store.isConnected ? (store.syncIssue == nil ? "Router" : "Reconnecting") : "Local · Tap clock to connect").font(.caption2).lineLimit(1).foregroundStyle(.secondary)
                 }
                 #endif
                 Image(systemName: "pencil").font(.callout).foregroundStyle(.secondary)
@@ -402,7 +410,13 @@ private struct ConversationLine: View {
                     sourceDisclosure.padding(.leading, 37)
                 }
                 if !line.isUser, let item = store.followUps[line.id] {
-                    FollowUpLine(item: item).padding(.leading, 37).padding(.top, 5)
+                    FollowUpLine(item: item).padding(.leading, 37).padding(.top, 5).disabled(store.transmitting)
+                }
+                ForEach(store.controls[line.id] ?? []) { item in
+                    RouterControlLine(botID: bot.id, item: item).padding(.leading, 37).padding(.top, 4)
+                }
+                if let receipt = line.receipt {
+                    RouterReceiptLine(receipt: receipt).padding(.leading, 37).padding(.top, 4)
                 }
             }
         }
@@ -534,6 +548,11 @@ private struct FollowUpLine: View {
     @Environment(BotStore.self) private var store
     let item: BotFollowUp
 
+    private var tomorrow: String {
+        guard let zone = store.routerTimeZone, zone != TimeZone.current.identifier else { return "Tomorrow, 9 AM" }
+        return "Tomorrow, 9 AM (Router time)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             switch item.state {
@@ -571,7 +590,7 @@ private struct FollowUpLine: View {
     @ViewBuilder private var scheduling: some View {
         Menu {
             Button("In 1 hour") { store.act(.hour, on: item) }
-            Button("Tomorrow, 9 AM") { store.act(.tomorrow, on: item) }
+            Button(tomorrow) { store.act(.tomorrow, on: item) }
         } label: {
             HStack(spacing: 5) {
                 Text("Change time")
@@ -596,7 +615,7 @@ private struct FollowUpLine: View {
 
     @ViewBuilder private var choices: some View {
         action("In 1 hour", .hour)
-        action("Tomorrow, 9 AM", .tomorrow)
+        action(tomorrow, .tomorrow)
         action("Dismiss", .dismiss)
     }
     @ViewBuilder private var completion: some View {
@@ -647,6 +666,17 @@ private struct Composer: View {
                 Button("Check for changes") { insert("Brief me on Atlas in 10 seconds if anything changes") }
                 Button("List reminders") { insert("What are my reminders?") }
             }.disabled(!store.draft.isEmpty)
+            if store.isConnected {
+                Section("Router") {
+                    Button("What can you do?") { insert("What can you do?") }
+                    Button("Delegate a brief") { insert("Prepare a brief on Atlas") }
+                    Button("Check delegated work") { insert("What are you working on?") }
+                    Button("Check sources") { insert("What are you watching?") }
+                    ForEach(store.sources, id: \.self) { id in
+                        Button("Watch \(id) · Read only") { insert("Watch \(id)") }
+                    }
+                }.disabled(!store.draft.isEmpty)
+            }
             if !store.pendingReminders.isEmpty {
                 Section("Jump to reminder") {
                     ForEach(store.pendingReminders) { item in
@@ -657,6 +687,8 @@ private struct Composer: View {
                     }
                 }
             }
+            Divider()
+            Button(store.isConnected ? "Router connection…" : "Connect to Router…") { store.connectionOpen = true }
         } label: {
             Image(systemName: store.pendingReminders.isEmpty ? "clock" : "clock.fill")
                 .font(.system(size: 18))
@@ -667,13 +699,12 @@ private struct Composer: View {
                 #endif
                 .contentShape(Rectangle())
         }
-        .disabled(!store.draft.isEmpty && store.pendingReminders.isEmpty)
         .menuStyle(.button).buttonStyle(.plain)
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif
         .foregroundStyle(store.pendingReminders.isEmpty ? Color.secondary : Color.accentColor)
-        .accessibilityLabel("Reminders and briefs")
+        .accessibilityLabel("Reminders, briefs and Router connection")
         .help("Reminders and briefs")
     }
 
@@ -720,7 +751,7 @@ private struct Composer: View {
                     }
                     #endif
                 Button(action: send) {
-                    Image(systemName: "arrow.up").font(.system(size: 17, weight: .semibold))
+                    Image(systemName: store.transmitting ? "ellipsis" : "arrow.up").font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white).frame(width: 36, height: 36)
                         .background(store.canSend ? Color.violet : Color.secondary, in: Circle())
                         #if os(iOS)

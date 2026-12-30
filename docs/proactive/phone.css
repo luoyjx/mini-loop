@@ -160,6 +160,23 @@ textarea {
 .summary { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.93rem; color:var(--muted); }
 .summary strong { color:var(--accent); font-weight:540; }
 
+#router-login { max-width:420px; margin:auto; height:100%; overflow:auto; padding:var(--gutter); }
+#connect { padding:clamp(16px,14dvh,148px) 0 var(--bottom); }
+#connect h1 { font-size:1.45rem; margin:18px 0 8px; }
+#connect p { color:var(--muted); font-size:.92rem; }
+#connect #router-error { color:var(--error); margin-top:8px; }
+#connect button { width:100%; margin:12px 0; background:var(--send); color:white; font-weight:600; border-radius:24px; }
+#connect button:disabled { opacity:.6; }
+.router-control { margin-left:6px; }
+.router-control small { flex-basis:100%; }
+.receipt { margin:-8px 0 8px 10px; font-size:.86rem; max-width:85%; }
+.receipt summary { width:fit-content; padding-block:12px; min-height:44px; color:var(--accent); cursor:pointer; font-weight:550; }
+.receipt div { border-left:2px solid var(--line); padding-inline-start:10px; }
+.receipt p { display:grid; grid-template-columns:minmax(74px,26%) minmax(0,1fr); gap:8px; margin-block:4px; }
+.receipt p span:first-child { color:var(--muted); }
+.receipt code { font-size:.82rem; }
+#identity small,#bots-heading small { overflow:hidden; text-overflow:ellipsis; }
+
 /* Bot name sheet, pinned above the software keyboard */
 #sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);

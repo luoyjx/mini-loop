@@ -8,6 +8,12 @@ struct ProactiveApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @ViewState private var store = try? BotStore.start()
 
+    #if os(macOS) && DEBUG
+    @ViewState private var didStartCheck = false
+    #endif
+
+    private var active: BotStore? { store?.active }
+
     var body: some Scene {
         #if os(macOS)
         Window("Proactive", id: "main") {
@@ -15,7 +21,10 @@ struct ProactiveApp: App {
                 .onAppear {
                     NSApplication.shared.activate(ignoringOtherApps: true)
                     #if DEBUG
+                    guard !didStartCheck else { return }
+                    didStartCheck = true
                     if let store, CommandLine.arguments.contains("--ui-check") { runInterfaceCheck(store) }
+                    if let store, CommandLine.arguments.contains("--router-check") { runRouterCheck(store) }
                     #endif
                 }
         }
@@ -23,12 +32,20 @@ struct ProactiveApp: App {
         .defaultSize(width: 1060, height: 730)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Bot…") { store?.nameEditor = .create }
+                Button("New Bot…") { active?.nameEditor = .create }
                     .keyboardShortcut("n")
-                    .disabled(store == nil || store?.nameEditor != nil || store?.previewOpen == true)
+                    .disabled(active == nil || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
             CommandGroup(after: .windowList) {
-                Button("iPhone Preview") { store?.previewOpen = true }.disabled(store == nil || store?.nameEditor != nil)
+                Button(active?.isConnected == true ? "Router Connection…" : "Connect to Router…") {
+                    active?.connectionOpen = true
+                }.disabled(active == nil || active?.nameEditor != nil || active?.previewOpen == true || active?.routerPreviewOpen == true)
+                if active?.routerPreviewURL != nil {
+                    Button("Connected iPhone Preview") { active?.routerPreviewOpen = true }
+                        .disabled(active?.nameEditor != nil || active?.connectionOpen == true || active?.previewOpen == true)
+                }
+                Button("iPhone Preview") { active?.previewOpen = true }
+                    .disabled(active == nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
         }
         #else
@@ -38,15 +55,16 @@ struct ProactiveApp: App {
 
     @ViewBuilder private var root: some View {
         if let store {
-            WorkspaceView().environment(store)
+            WorkspaceView().environment(store.active).id(ObjectIdentifier(store.active))
                 .onChange(of: scenePhase) {
                     if scenePhase == .active { store.catchUp() }
-                    else { store.flushReadingPosition() }
+                    else { store.active.flushReadingPosition() }
+                    store.connected?.setPolling(scenePhase != .background)
                 }
-                .onDisappear { store.flushReadingPosition() }
+                .onDisappear { store.active.flushReadingPosition() }
                 #if os(macOS)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    store.flushReadingPosition()
+                    store.active.flushReadingPosition()
                 }
                 #endif
         } else {

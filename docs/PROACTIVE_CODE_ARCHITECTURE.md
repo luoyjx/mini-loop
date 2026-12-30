@@ -2,9 +2,28 @@
 
 ## 摘要
 
-Proactive 0.5.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
+Proactive 0.6.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。默认使用本地模式。可选连接模式由独立 Router 持有共享历史、定时检查和异步简报任务。
 
-## 当前代码入口
+## 0.6.0 连接模式的实际模块
+
+| 入口 | 归属与约束 |
+| --- | --- |
+| [RouterForm](../apple/Apps/Shared/RouterForm.swift) 与 [RouterProjectFiles](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterProjectFiles.swift) | Mac 可读本机连接文件或手动连接 HTTPS。只有前者能用系统文件选择器增删只读授权。修改前再核对工作区连接，原子替换权限为 0600 的清单。 |
+| [WorkspaceRouter](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/WorkspaceRouter.swift)、[RouterHistory](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterHistory.swift) 与 [手机网页适配器](proactive/phone-remote.js) | 使用服务返回的 Bot 顺序、消息、引用和按钮。显示中的 Bot、草稿和阅读位置保留在各端。网页适配器只在 Router 提供的连接页启用。 |
+| [service](../proactive-router/service.mjs) 与 [store](../proactive-router/store.mjs) | 同一进程可监听本机 HTTP 和显式配置的 HTTPS。用私有目录、令牌和独占 SQLite 连接隔离工作区。写命令与请求回执同一事务提交。 |
+| [conversation](../proactive-router/conversation.mjs) 与 [workspace](../proactive-router/workspace.mjs) | Router 复用手机网页中的纯对话规则，持有唯一闹钟、跟踪状态、授权绑定和任务尝试号。承诺与交付按 Bot ID 生效。原工作区和新工作区之间没有自动迁移。 |
+| [source](../proactive-router/source.mjs) 与 [brief-harness](../proactive-router/brief-harness.mjs) | 固定单文件，验证大小、文件类型、身份和修改时间。用内容摘要比较快照。只在任务需要时通过标准输入交给独立的[简报进程](../proactive-router/brief-worker.mjs)。 |
+
+### 一次联网发送与恢复
+
+1. 客户端发送 `workspaceID`、`requestID`、操作及对应 Bot。交互按钮另带记录版本与原消息位置。请求重放复用已提交的结果，返回当前视图。旧版本、错误工作区、同一 ID 改参数均拒绝。写失败保留草稿。
+2. 聊天与委派接单可立即提交。服务在本地进程中安排最近的截止时刻，启动时先补查。已接单的只读工作独立执行，最多两个并发。失败、等待补充、取消和完成在同一对话可区分。运行中断可重试执行，交付前按原 Bot、任务、尝试和当前输入校验。该机制只适用于无外部写入的简报任务。
+3. 服务有活动跟踪时约每三秒读取一次。相同内容不发消息，普通变化只更新游标，重要变化生成可拒绝的提议。编辑器保存时若文件暂时不可读，等待 60 毫秒并复核权限后只重试一次。持续失败暂停并明确告知。停止跟踪、替换授权或文件内容更新都会令旧提议失效。
+4. 活动客户端约每两秒查询修订号。未变化只返回 204，有变化时返回完整对话快照，排除本机路径、原始文件游标与静默对比基线。用户已看到的摘录会保留。服务端写入会序列化完整工作区。原有万条消息测试仅衡量本机存储和界面，不代表网络吞吐。
+
+[启动和权限约定](../proactive-router/README.md) · [端到端验证](audits/proactive-router-2026-12-30.md)
+
+## 当前代码入口与本地模式
 
 | 模块 | 职责 |
 | --- | --- |
