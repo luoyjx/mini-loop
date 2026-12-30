@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `5874179`. The
+Architecture review **2026-12-31**, baseline `5262473`. The connected
+[Proactive Router](proactive-router/README.md) schedules recurring work,
+checks explicitly granted files or MCP resources, manages memory within a
+bot and supports expiring device grants. Clients verify incremental updates.
+See the [release evidence](docs/audits/proactive-complete-2026-12-31.md).
+
+Previous review **2026-12-30**, baseline `5874179`. The
 [Proactive Router](proactive-router/README.md) can use six
 [optional model providers](proactive-router/providers/README.md) for
 ordinary conversation. It reserves a daily budget before dispatch,
@@ -2158,11 +2164,11 @@ flowchart LR
     end
 
     subgraph ConnectedRouter["Proactive Router · optional shared workspace"]
-        WorkspaceRouter["Independent Router Agent<br/>Node.js · one scheduler"]
-        RouterArchive[("Router SQLite<br/>history, usage, deadlines")]
-        ProjectSource["Project file connector<br/>granted text or Markdown"]
+        WorkspaceRouter["Independent Router Agent<br/>routines · devices · sync"]
+        RouterArchive[("Router SQLite<br/>history, memory, usage")]
+        ProjectSource["Read-only connector<br/>local file or MCP resource"]
         BriefWorker["Brief specialist<br/>read-only child process"]
-        ModelGate["Intent and budget<br/>per-bot context · optional"]
+        ModelGate["Intent and budget<br/>chat or one-time note grant"]
         ChatAdapters["Provider adapters<br/>Chat Completions · Messages"]
         WorkspaceRouter -->|new chat only| ModelGate
         ModelGate -->|bounded context| ChatAdapters
@@ -2293,29 +2299,42 @@ owns one shared workspace per private directory. Clients explicitly join
 it over Mac loopback or operator-configured HTTPS. The connected phone
 page is served by the Router. The clients render one versioned history
 per bot and keep their own selection, draft and reading position. Local
-history and local timers stay on the device. Connected clients fetch the
-snapshot when its revision changes and search that copy. Only the Router
+history and local timers stay on the device. Connected clients request
+new messages against their current workspace and revision. They verify
+each bot's offset, total count and citations before applying an update.
+A missing cursor or invalid update triggers a full read. Only the Router
 can advance shared reminders, publish a change or accept a worker result.
 One SQLite transaction saves a command's effect and replay receipt.
 
-A local operator can grant a single text or Markdown file. Each bot starts
-watching by name only on request. Important edits can prompt a question.
-The user can delegate a brief and keep talking. A separate read-only
-worker extracts a structured brief. Completion requires matching bot, job,
-attempt and current inputs, including the grant. A workspace token covers
-all bots and granted files in that workspace. Bot boundaries organize
-topics within one user's authority. The Router has no dependency on a
-mini-loop runtime, OS push or third-party messaging account.
+The operator can grant a text file or a specific MCP text resource. A bot
+starts reading it only on request. The connector cannot call MCP tools.
+Material changes can prompt a question after quiet hours. A watched file
+with one USD price field can trigger a strict threshold alert. Scheduled
+briefs and meeting prep check current permissions, recent observations
+and the bot's active notes. An independent read-only worker can also
+prepare a brief while chat continues. Completion requires matching bot,
+job, attempt and current inputs, including the grant.
+
+The Mac owns one local workspace. An operator can issue separate expiring
+read or chat tokens and revoke them individually. Both scopes see all
+bots and published evidence. Chat access permits changes and spending.
+The owner token remains separate. The Router can optionally start at Mac
+login. It needs an awake host. There is no OS push, mini-loop runtime
+dependency or external messaging account.
 
 **Model boundary.** Cloud replies are off by default. Only a Mac connected
 to its local Router can edit private provider keys and limits in the app.
-A workspace token permits selecting a configured model for a bot and
+A chat grant permits selecting a configured model for a bot and
 spending the shared budget. Every cloud send must name the expected
 provider. Changing the provider or its key starts a new context. Only
 the current ordinary request and up to four recent completed chat pairs
 from that bot and context go to the selected endpoint. Local notes,
 project files, reminders and specialist outputs stay out of that context.
-A user can still type sensitive content into a cloud-enabled chat.
+Users can separately preview and confirm a one-time question with up to
+three matching notes. That exchange is excluded from subsequent context.
+Correcting or forgetting invalidates affected approvals. Forgetting changes
+future recall and leaves the original history intact. Users can still type
+sensitive content into a cloud-enabled chat.
 
 The Router commits the user turn before starting a generation. A separate
 SQLite transaction reserves estimated spend. Partial text is transient.
@@ -4765,7 +4784,7 @@ separate acceptance.
 | Path | Responsibility |
 |---|---|
 | [`apple/`](apple/README.md) | SwiftUI bot conversations, local SQLite, optional Router connection and iPhone previews |
-| [`proactive-router/`](proactive-router/README.md) | Independent Node.js workspace service, optional model adapters, budget ledger, read-only project connector, brief specialist and separate MCP research sample |
+| [`proactive-router/`](proactive-router/README.md) | Independent Node.js workspace service, bot memory, routines, optional model adapters, file and MCP resource grants, brief specialist and separate research sample |
 | [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |
@@ -4914,7 +4933,8 @@ Check the Python contract snapshot before extending the Go port:
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
 | How do I keep topics separate and resume a conversation? | [Proactive bots](apple/README.md) · [Implementation checks](docs/audits/proactive-bots-2026-12-29.md) |
-| How can I use a model with one bot and limit spending? | [Mac setup](apple/README.md#use-a-cloud-model-in-070) · [Six providers](proactive-router/providers/README.md) · [Verification](docs/audits/proactive-models-2026-12-30.md) |
+| How do I schedule a brief, control memory or revoke a device? | [Connected workspace](proactive-router/README.md#connected-office-work) · [Checks and limitations](docs/audits/proactive-complete-2026-12-31.md) |
+| How can I use a model with one bot and limit spending? | [Mac setup](apple/README.md#use-a-cloud-model) · [Six providers](proactive-router/providers/README.md) · [Verification](docs/audits/proactive-models-2026-12-30.md) |
 | How can I connect two clients and delegate a brief? | [Run the Router](proactive-router/README.md) · [Recovery and delivery checks](docs/audits/proactive-router-2026-12-30.md) |
 | How did the earlier prototype delegate work? | [Standalone Router Agent](proactive-router/README.md) · [Earlier chat checks](docs/audits/proactive-chat-2026-12-29.md) |
 | What did the earlier Go assistant proposal cover? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |

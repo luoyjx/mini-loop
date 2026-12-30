@@ -2,6 +2,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { streamReply as providerStream } from './providers/index.mjs'
 import { byID, post, Reject, requestBrief, snapshot } from './conversation.mjs'
+import { memoryPrompt, memoryChanged } from './memory.mjs'
 import { context, suggestion, visibleText } from './intelligence.mjs'
 import { effective, loadSettings, local, inherit, providerFor, dayOf, usage, reserve, settle } from './model-settings.mjs'
 
@@ -24,13 +25,14 @@ function control(turn) {
 
 function fail(state, bot, turn, reason, at, retry = true) {
   turn.version++
-  turn.state = retry ? 'failed' : 'stopped'
+  turn.state = retry && !turn.shareID ? 'failed' : 'stopped'
   turn.messageID = post(state, bot, reason, at, { inReplyTo: turn.promptID })
 }
 
 function changeEpoch(state, bot, settings, at) {
   bot.cloudBinding = binding(bot, settings)
   bot.cloudEpoch = randomUUID()
+  memoryChanged(bot, at)
   for (const turn of bot.modelTurns ?? []) {
     if (active(turn)) {
       if (turn.charge) settle(state, turn)
@@ -42,7 +44,7 @@ function changeEpoch(state, bot, settings, at) {
 
 function acceptResult(state, bot, turn, result, elapsed, at) {
   const modelInfo = settle(state, turn, result, elapsed)
-  const decision = !result.truncated && suggestion(result.text, bot.messages[turn.promptID].text)
+  const decision = !turn.shareID && !result.truncated && suggestion(result.text, bot.messages[turn.promptID].text)
   let text = result.text.trim()
   turn.version++
   turn.state = 'complete'
@@ -172,9 +174,35 @@ export function modelRuntime({ store, directory, clock, onError, streamReply = p
     return true
   }
 
-  function view() {
+  // A confirmed one-time share stays outside ordinary conversation context,
+  // including retries. Re-check both the exact evidence and provider epoch.
+  function memoryProvider(state, bot, at) {
+    const id = effective(bot, settings)
+    if (id === local) return null
+    if (!bot.cloudEpoch) changeEpoch(state, bot, settings, at)
+    return { id, name: providerFor(id).name, epoch: bot.cloudEpoch }
+  }
+
+  function queueMemory(state, bot, at, { provider, epoch, promptID, shareID }) {
+    if (!shareID || !epoch || effective(bot, settings) !== provider || provider === local ||
+        epoch !== bot.cloudEpoch || bot.messages[promptID]?.role !== 'user') changed()
+    const turns = bot.modelTurns ??= []
+    if (turns.some(t => t.shareID === shareID)) changed()
+    if (turns.filter(active).length >= 5) throw new Reject(429, 'Wait for a reply or stop one before sending again.')
+    turns.push({ id: randomUUID(), provider, epoch, promptID, shareID, version: 1, state: 'queued' })
+  }
+
+  function recheckShares(state, bot, at) {
+    for (const turn of bot.modelTurns ?? []) {
+      if (!turn.shareID || !active(turn) || memoryPrompt(bot, turn, at)) continue
+      if (turn.charge) settle(state, turn)
+      fail(state, bot, turn, 'The notes or permission changed. I stopped this one-time reply.', at, false)
+    }
+  }
+
+  function view(base) {
     const state = store.state
-    const result = snapshot(state)
+    const result = snapshot(state, base)
     result.models = { ...settings.view, usage: usage(state, state.usageDay) }
     for (const [i, bot] of state.bots.entries()) {
       result.bots[i].provider = bot.provider ?? inherit
@@ -244,8 +272,12 @@ export function modelRuntime({ store, directory, clock, onError, streamReply = p
       if (closed || running.size >= 3) break
       const next = bot.modelTurns?.find(row => row.state === 'queued')
       if (!next || running.has(bot.id)) continue
-      const prompt = context(bot, next)
       const at = clock()
+      const prompt = next.shareID ? memoryPrompt(bot, next, at) : context(bot, next)
+      if (!prompt) {
+        store.change(state => recheckShares(state, byID(state.bots, bot.id), at))
+        continue
+      }
       const limits = settings.view
       let accepted = false
       store.change(state => {
@@ -288,7 +320,7 @@ export function modelRuntime({ store, directory, clock, onError, streamReply = p
 
   return {
     start() { sync(true); wake() },
-    sync, select, act, queue, wake, view, streams,
+    sync, select, act, queue, wake, view, streams, memoryProvider, queueMemory, recheckShares,
     close() {
       closed = true
       clearImmediate(pump)

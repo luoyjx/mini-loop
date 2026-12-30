@@ -54,6 +54,7 @@ func runRouterCheck(_ local: BotStore) {
             try await waitFor("create") { !space.transmitting && space.current.id != original }
             let atlas = space.current.id
             @MainActor func say(_ text: String) async throws {
+                guard let space = local.connected, space.current.id == atlas else { throw BotError.storage }
                 space.updateDraft(text, for: atlas)
                 space.send(to: atlas)
                 try await waitFor("send") { !space.transmitting }
@@ -87,9 +88,27 @@ func runRouterCheck(_ local: BotStore) {
                 try await waitFor("read-only source") {
                     space.controls.values.joined().contains { $0.label.hasPrefix("Watching ") }
                 }
+                try await capture("watch")
+                try await say("Alert me when Atlas is below $1,800.")
+                try await waitFor("qualifying price") {
+                    space.messages.contains(where: { !$0.isUser && $0.text.contains("Atlas is now $1,750") })
+                }
+                guard let alert = space.controls.values.joined().first(where: {
+                    $0.actions.contains(where: { $0.key == "priceCancel" })
+                }) else { throw BotError.storage }
+                try await capture("price")
+                space.act("priceCancel", on: alert, in: atlas)
+                try await waitFor("cancel price alert") {
+                    !space.transmitting && space.controls.values.joined().contains {
+                        $0.id == alert.id && $0.actions.isEmpty
+                    }
+                }
+                guard space.messages.filter({ $0.text.contains("Atlas is now $1,750") }).count == 1 else {
+                    throw BotError.storage
+                }
+                print("PASS watched file price alert, evidence and explicit cancellation")
                 guard let watch = space.controls.values.joined().first(where: { $0.label.hasPrefix("Watching ") })
                 else { throw BotError.storage }
-                try await capture("watch")
                 space.act("stop", on: watch, in: atlas)
                 try await waitFor("stop") {
                     !space.transmitting && space.controls.values.joined().contains { $0.id == watch.id && $0.label == "Stopped" }
@@ -204,6 +223,7 @@ func runRouterCheck(_ local: BotStore) {
                 !reopened.transmitting && reopened.messages.last?.text == "Maya owns Atlas."
             }
             reopened.updateDraft("Follow up on Monday", for: atlas)
+            try Data().write(to: fixture.appending(path: "finish-reply"), options: .withoutOverwriting)
             try await waitFor("final model answer") {
                 reopened.partialReplies.isEmpty && reopened.messages.last?.modelInfo?.provider == "openai"
             }
@@ -227,6 +247,27 @@ func runRouterCheck(_ local: BotStore) {
                 !reopened.transmitting && reopened.partialReplies.isEmpty &&
                     !reopened.controls.values.joined().contains(where: \.isStreaming)
             }
+            @MainActor func withAction(_ key: String) -> RouterControl? {
+                reopened.controls.values.joined().first { row in row.actions.contains { $0.key == key } }
+            }
+            @MainActor func useAction(_ key: String) async throws {
+                guard let row = withAction(key) else { throw BotError.storage }
+                reopened.act(key, on: row, in: atlas)
+                try await waitFor(key) { !reopened.transmitting }
+                guard reopened.commandIssue == nil else { throw BotError.storage }
+            }
+            guard reopened.access == .owner, reopened.capabilities.isSuperset(of: ["routines", "memory", "delta"]),
+                  reopened.incrementalCommands > 0 else { throw BotError.storage }
+            try await say("Use Atlas notes once: Draft a short update for Maya.")
+            guard withAction("shareOnce") != nil,
+                  reopened.messages.last?.text.contains("Maya owns Atlas") == true,
+                  reopened.messages.last?.text.contains("OpenAI") == true else { throw BotError.storage }
+            try await capture("share-notes")
+            try await useAction("cancelMemory")
+            guard withAction("shareOnce") == nil, reopened.messages.last?.text == "Nothing shared." else {
+                throw BotError.storage
+            }
+            print("PASS preview selected notes and decline one-time sharing without another provider request")
             reopened.chooseProvider("inherit")
             try await waitFor("return to workspace default") {
                 !reopened.transmitting && reopened.provider == "inherit" && reopened.effectiveProvider == "local"
@@ -235,6 +276,78 @@ func runRouterCheck(_ local: BotStore) {
             guard removed.configured.isEmpty, reopened.messages.filter({ $0.modelInfo != nil }).count == 1
             else { throw BotError.storage }
             print("PASS native model settings, private key removal, provider selection, streamed reply, interleaved local question, usage, draft and stop")
+            try await say("Remember my tone preference is concise.")
+            try await say("Actually, my tone preference is warm.")
+            guard let changed = reopened.messages.last?.sources.first else { throw BotError.storage }
+            try await say("What do you remember?")
+            guard let notes = reopened.messages.last, notes.text.contains("warm"), !notes.text.contains("concise"),
+                  notes.sources.contains(where: { $0.id == changed.id }) else { throw BotError.storage }
+            try await capture("memory")
+            try await useAction("forget\(changed.id - 1)")
+            try await capture("forget")
+            try await useAction("confirmForget")
+            try await say("What do you remember?")
+            guard let remaining = reopened.messages.last,
+                  !remaining.text.contains("concise"), !remaining.text.contains("warm"),
+                  remaining.text.contains("Maya owns Atlas") else { throw BotError.storage }
+            print("PASS native memory correction, citations and confirmed removal without resurfacing the old value")
+            try await say("Quiet hours from 6 PM to 8 AM.")
+            try await say("Send me a morning brief every weekday at 8 AM.")
+            guard let routine = withAction("routinePause") else { throw BotError.storage }
+            try await capture("routine")
+            try await useAction("routinePause")
+            reopened.act("routineCancel", on: routine, in: atlas)
+            guard !reopened.transmitting else { throw BotError.storage }
+            try await useAction("routineResume")
+            try await useAction("routineCancel")
+            guard withAction("routinePause") == nil, withAction("routineResume") == nil else { throw BotError.storage }
+            print("PASS native routine actions, pause and resume, stale controls and cancellation")
+            reopened.disconnect()
+
+            @MainActor func recoveryCheck() async throws {
+                let writerClient = try WorkspaceRouter.onMac(file: fixture.appending(path: "writer.json"))
+                try await local.connect(writerClient)
+                guard let writer = local.connected, writer.access == .chat else { throw BotError.storage }
+                // The fixture damages only this create response. A full read must
+                // preserve its selection without repeating the command.
+                try writer.create("Recovery")
+                try await waitFor("delta repair") { !writer.transmitting && writer.current.name == "Recovery" }
+                guard writer.bots.filter({ $0.name == "Recovery" }).count == 1 else { throw BotError.storage }
+                let recoveryID = writer.current.id
+                let unconfirmed = "Remember that Lee owns Recovery."
+                writer.updateDraft(unconfirmed, for: recoveryID)
+                writer.send(to: recoveryID)
+                try await waitFor("lost receipt") { !writer.transmitting && writer.syncIssue != nil }
+                guard writer.draft == unconfirmed, !writer.canSend, writer.unconfirmedProvider == "local"
+                else { throw BotError.storage }
+                try await capture("disconnected")
+                try Data().write(to: fixture.appending(path: "restore"), options: .withoutOverwriting)
+                try await waitFor("receipt recovered") {
+                    writer.incrementalPolls > 0 && writer.syncIssue == nil && writer.unconfirmedProvider == nil
+                }
+                guard writer.draft.isEmpty, writer.messages.filter({ $0.isUser && $0.text == unconfirmed }).count == 1
+                else { throw BotError.storage }
+                print("PASS native incremental command and poll, damaged delta repair and lost response without resending")
+                writer.updateDraft("Keep my next question", for: recoveryID)
+                writer.disconnect()
+
+                let readerClient = try WorkspaceRouter.onMac(file: fixture.appending(path: "reader.json"))
+                try await local.connect(readerClient)
+                guard let reader = local.connected, reader.readOnly, !reader.canSend,
+                      reader.current.id == recoveryID else { throw BotError.storage }
+                try reader.create("Should never appear")
+                guard !reader.transmitting else { throw BotError.storage }
+                try await capture("read-only")
+                try Data().write(to: fixture.appending(path: "revoke-reader"), options: .withoutOverwriting)
+                try await waitFor("revoked device") { local.connected == nil }
+                guard local.draft == "Only on my Mac" else { throw BotError.storage }
+                try await local.connect(writerClient)
+                guard let restored = local.connected, restored.current.id == recoveryID,
+                      restored.draft == "Keep my next question", restored.canSend else { throw BotError.storage }
+                restored.disconnect()
+                print("PASS native read-only device, independent revocation and same-workspace draft recovery")
+            }
+            try await recoveryCheck()
             exit(EXIT_SUCCESS)
         } catch {
             print("Router interface check failed: \(error.localizedDescription)")

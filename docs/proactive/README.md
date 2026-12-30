@@ -4,7 +4,9 @@
 
 一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。点聊天顶部的名称或头像可以改名，原 Bot 的历史与草稿继续保留。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。向上回看时，原生端和手机网页在对话顶部显示双下箭头，避免挡住正文。切换 Bot 后返回会接着读，点箭头或发送消息可回到最新。本机重开应用或刷新网页时，已保存的阅读位置与草稿会一起恢复。回到底部后，下次打开显示最新消息。见[重开对照](../audits/proactive-resume-2026-12-30.md)。
 
-**按 Bot 使用模型**　Mac 在 **This Mac** 下打开 **Router → Models & usage** 配置密钥与共享预算。手机连接页点输入框旁的时钟，打开 **Model & usage…**。**Replies for …** 可选工作区默认、**Local only** 或已配置的模型。用 `Draft a short check-in for Maya.` 观察流式回答，点 **Stop** 停止生成，点模型行查看费用估算。普通静态预览和二维码页面没有模型入口。见[操作与限制](../../apple/README.md#use-a-cloud-model-in-070)和[手机画面](../audits/proactive-models-2026-12-30.md)。
+**持续跟进**　0.9.0 的连接工作区可在时钟菜单里选择晨报、会议、安静时段和记忆示例。试试 `What do you remember?`，再点具体笔记旁的 **Forget** 查看二次确认。`Use Atlas notes once: Draft a launch update.` 会先列出即将分享的笔记。**Keep local** 可拒绝，模型无法自动读取项目文件。只读设备仍可查找记录。见[本轮验证](../audits/proactive-complete-2026-12-31.md)。
+
+**按 Bot 使用模型**　Mac 在 **This Mac** 下打开 **Router → Models & usage** 配置密钥与共享预算。手机连接页点输入框旁的时钟，打开 **Model & usage…**。**Replies for …** 可选工作区默认、**Local only** 或已配置的模型。用 `Draft a short check-in for Maya.` 观察流式回答，点 **Stop** 停止生成，点模型行查看费用估算。普通静态预览和二维码页面没有模型入口。见[操作与限制](../../apple/README.md#use-a-cloud-model)和[手机画面](../audits/proactive-models-2026-12-30.md)。
 
 **连接独立 Router**　Mac 通过 **Window → Connect to Router… → This Mac** 连接，再选 **Connected iPhone Preview** 查看同一工作区。网页由 Router 在 `/connected/phone.html` 提供，令牌用于读取和修改工作区。已连接的手机网页按修订号更新，草稿留在当前标签页。可直接尝试 `Prepare a brief on Atlas.` 或 `What are you watching?`。独立设备使用[显式 HTTPS 配置](../../proactive-router/README.md)。普通预览、二维码与下述本地演示继续只使用各自的存档。见[手机实测](../audits/proactive-router-2026-12-30.md)。
 

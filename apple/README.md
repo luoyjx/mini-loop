@@ -9,20 +9,30 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 1. From the repository root with Node.js 22.24 or 22.12, run `apple/scripts/router.sh start`. The job lasts for this Mac login. Use `status` to check it and `stop` to shut it down.
 2. Choose **Window → Connect to Router… → This Mac → Connect**. **Window → Connected iPhone Preview** opens the same workspace in WebKit. For a separate device, use the [trusted HTTPS setup](../proactive-router/README.md). The iOS target still needs Xcode and device validation.
 3. Send `Remember that Maya owns Atlas.` followed by `Prepare a brief on Atlas.` You can keep sending messages. The response has a job receipt and the original note. Send `Remind me in 30 seconds to call Maya.` and close the clients. On return, the Router has delivered one reminder into that bot.
-4. To watch a project, open **Window → Router Connection… → Choose project file…**. Share one .md or .txt file with a short name, such as `Legal`. Every holder of the workspace token can use that grant. Send `Watch Legal` in the intended bot. Future risks, deadlines and action items can prompt a question in that conversation. Choose **Stop watching** for this bot or **Remove** to revoke the file for every bot.
+4. To watch a project, open **Window → Router Connection… → Choose project file…**. Share one .md or .txt file with a short name, such as `Legal`. Every device with chat access can use that grant. Read-only devices can view published excerpts. Send `Watch Legal` in the intended bot. Future risks, deadlines and action items can prompt a question in that conversation. Choose **Stop watching** for this bot or **Remove** to revoke the file for every bot.
 
 **Switch to local** restores the device's archive. The shared workspace starts separately. No existing conversations or drafts move to the Router. A connected client keeps its own draft and reading position. The service needs an awake host for live checks. It catches overdue reminders on restart and uses the time zone shown under **Router connection**. There is no operating-system push.
 
 [Integration checks and screenshots](../docs/audits/proactive-router-2026-12-30.md) cover both the Mac client and mobile WebKit. The following examples describe the default local mode.
 
-## Use a cloud model in 0.7.0
+## Connected conversations in 0.9.0
+
+Use the clock beside the composer for editable examples. Try **Morning brief** or ask “Prepare me for the Atlas meeting tomorrow at 2 PM ET.” The bot keeps its own schedule. Pause and resume under the message. One-time reminders follow their original schedule during quiet hours.
+
+Ask “What do you remember?” to review current notes with their sources. Confirming **Forget note** removes the earlier versions from recall. Past messages remain searchable. “Use Atlas notes once: Draft a launch update.” shows a preview before sharing with the selected model. **Keep local** declines the request.
+
+A returning client verifies the revision and appended messages. A broken delta triggers a full read. After a lost response, the original request ID can confirm delivery without discarding newer draft text. A revoked connection returns to local mode. See [schedules, read-only MCP, price alerts and device access](../proactive-router/README.md#connected-office-work), [optional Mac login startup](../proactive-router/LAUNCH.md) and [native verification](../docs/audits/proactive-complete-2026-12-31.md).
+
+<a id="use-a-cloud-model-in-070"></a>
+
+## Use a cloud model
 
 Connect to **This Mac**. Open the clock beside the composer and choose **Models & usage…**. A new workspace uses **Local only**.
 
 1. Under **API keys on this Mac**, choose a provider and click **Add key…**. Enter its key in the secure field and choose **Save key**. For Qwen use a Virginia key with the United States deployment scope. Saving a key does not run a test request.
-2. Under **Replies**, choose a configured provider for this bot. Alternatively change the workspace default for bots set to inherit it. The Mac operator controls the daily USD budget and output token limit. A connected iOS or web client can select a configured provider, but cannot see or enter keys.
+2. Under **Replies**, choose a configured provider for this bot. Alternatively change the workspace default for bots set to inherit it. The Mac operator controls the daily USD budget and output token limit. A connected iOS or web client with chat access can select a configured provider, but cannot see or enter keys.
 3. Try “Draft a short launch date check-in for Maya.” Type a follow-up while the answer streams or choose **Stop**. Expand the model line for estimated cost, token counts and time to first token. A late reply quotes the original question when another message intervenes.
-4. A cloud turn includes the new request and up to four recent completed ordinary exchanges with that model in the same bot. Avoid entering sensitive text. Local notes and files are excluded from automatic context. Switching to a different provider starts fresh model context and preserves the transcript. Select **Local only** to stop using cloud replies for that bot.
+4. A cloud turn includes the new request and up to four recent completed ordinary exchanges with that model in the same bot. Avoid entering sensitive text. Local notes and files are excluded from automatic context. You can confirm a one-time selection of notes in chat. Switching to a different provider starts fresh model context and preserves the transcript. Select **Local only** to stop using cloud replies for that bot.
 
 [Models, prices and protocol notes](../proactive-router/providers/README.md) · [Usage and privacy](../proactive-router/README.md) · [Release verification](../docs/audits/proactive-models-2026-12-30.md)
 

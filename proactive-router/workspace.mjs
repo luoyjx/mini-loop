@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { extname, isAbsolute, join, normalize } from 'node:path'
 import { digest, openStore, readPrivate } from './store.mjs'
 import { readSource, summarizeChange } from './source.mjs'
+import { resourceGrant, readResource } from './resource.mjs'
 import { modelRuntime } from './model-runtime.mjs'
+import { evaluateThresholds, needsThresholdCheck } from './threshold.mjs'
+import { quietUntil } from './routines.mjs'
 import { prepareBrief } from './brief-harness.mjs'
 import {
   Reject, active, applyCommand, byID, deliver, expireOffers, initial, inputsKey,
@@ -29,7 +32,10 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   const fixed = configuredSources(sources)
   const reserved = new Set(fixed.map(r => r.id.toLowerCase()))
   let grants = fixed, paths = new Map(Object.entries(sources))
-  let lastFile, invalidFile = false
+  const fetching = new AbortController()
+  const nextRead = new Map()
+  const verified = new Map()
+  let lastFile, lastResources, invalidFile = false, invalidResources = false
   const store = openStore(directory, initial)
   let closed = false, alarm, sweep, pump, refresh
   const running = new Map()
@@ -40,12 +46,14 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   // protocol accepts aliases, never paths. Unreadable grants fail closed.
   function syncSources(boot = false) {
     if (closed || (!boot && !managedSources)) return
-    let file = ''
+    let file = '', resources = ''
     if (managedSources) {
       try { file = readPrivate(join(directory, 'sources.json')) }
       catch (error) { if (error.code !== 'ENOENT') file = 'invalid' }
+      try { resources = readPrivate(join(directory, 'resources.json')) }
+      catch (error) { if (error.code !== 'ENOENT') resources = 'invalid' }
     }
-    if (!boot && file === lastFile) return
+    if (!boot && file === lastFile && resources === lastResources) return
     let extra = []
     if (file) {
       try {
@@ -62,6 +70,26 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
     }
     const nextPaths = new Map([...Object.entries(sources), ...extra])
     const configured = configuredSources(Object.fromEntries(nextPaths))
+    if (resources) {
+      try {
+        const data = JSON.parse(resources)
+        if (!data || Array.isArray(data) || typeof data !== 'object' || Object.keys(data).length > 16) throw new Error()
+        const names = new Set(configured.map(r => r.id.toLowerCase()))
+        const entries = Object.entries(data).map(([id, spec]) => {
+          if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id) || names.has(id.toLowerCase())) throw new Error()
+          names.add(id.toLowerCase())
+          return [id, resourceGrant(spec)]
+        })
+        for (const [id, grant] of entries) {
+          configured.push({ id, kind:'mcp', binding:digest(JSON.stringify(grant)) })
+          nextPaths.set(id, grant)
+        }
+        invalidResources = false
+      } catch {
+        if (!invalidResources) onError('Local MCP resource list unavailable. Resource access revoked.')
+        invalidResources = true
+      }
+    }
     if (JSON.stringify(configured) !== JSON.stringify(store.state.sources) ||
         (boot && store.state.bots.some(b => b.jobs.some(j => j.state === 'running')))) {
       store.change(next => {
@@ -80,10 +108,30 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
         }
       })
     }
+    if (paths.size && grants !== configured) {
+      for (const bot of store.state.bots) for (const watch of bot.watches) {
+        if (watch.state === 'stopped') verified.delete(watch.id)
+      }
+    }
     paths = nextPaths
     grants = configured
     lastFile = file
+    lastResources = resources
     if (!boot) reconcileWorkers()
+  }
+
+  async function readGranted(id, watchID, version, botID) {
+    const path = paths.get(id)
+    if (typeof path === 'string') return read(path)
+    if (!path) throw new Error('Unavailable')
+    const valid = () => {
+      if (closed) return false
+      syncSources()
+      const current = byID(byID(store.state.bots, botID)?.watches ?? [], watchID)
+      return current && current.version === version && ['watching','connecting'].includes(current.state) &&
+        current.binding === byID(grants, id)?.binding && current.binding === digest(JSON.stringify(path))
+    }
+    return readResource(path, { clock, valid, signal:fetching.signal })
   }
 
   function arm() {
@@ -101,12 +149,28 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   }
 
   function runDue() {
+    syncSources()
     const at = clock()
-    if (!closed && nextDeadline(store.state) <= at) store.change(state => deliver(state, at))
+    if (!closed && nextDeadline(store.state) <= at) store.change(state => deliver(state, at, verified))
     arm()
   }
 
-  function command(input) {
+  // Cursors only retain counts. All other metadata is projected afresh.
+  // A restart or an expired cursor is an ordinary full read, never a replay.
+  const cursors = new Map()
+  function view(cursor) {
+    const base = cursors.get(cursor)
+    const result = models.view(base)
+    const key = result.workspaceID + ':' + result.revision
+    if (!cursors.has(key)) {
+      cursors.set(key, { revision: result.revision, counts: new Map(
+        store.state.bots.map(bot => [bot.id, bot.messages.length])) })
+      if (cursors.size > 64) cursors.delete(cursors.keys().next().value)
+    }
+    return result
+  }
+
+  function command(input, cursor) {
     if (closed) throw new Reject(503, 'Router is stopping.')
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         typeof input.requestID !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(input.requestID) ||
@@ -130,7 +194,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       reconcileWorkers()
       if (!manual && store.state.bots.some(b => b.watches.some(w => w.state === 'connecting'))) scheduleScan(0)
     }
-    const response = models.view()
+    const response = view(cursor)
     if (selectedID) response.selectedID = selectedID
     return response
   }
@@ -147,17 +211,22 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       const id = watch.sourceID
       // The scan may have awaited a different source before reaching this one.
       if (byID(byID(store.state.bots, bot.id).watches, watch.id)?.version !== watch.version) continue
-      if (!reads.has(id)) reads.set(id, read(paths.get(id)).catch(() => null))
+      const resource = byID(grants, id)?.kind === 'mcp'
+      if (resource && !manual && !reads.has(id) && watch.state === 'watching' && clock() < (nextRead.get(id) ?? 0)) continue
+      if (!reads.has(id)) {
+        if (resource) nextRead.set(id, clock() + 60)
+        reads.set(id, readGranted(id, watch.id, watch.version, bot.id).catch(() => null))
+      }
       let source = await reads.get(id)
       if (closed) return
       // Editors can replace the inode between stat and read. Allow one
       // stable retry without advancing the cursor or trusting partial bytes.
-      if (!source) {
+      if (!source && !resource) {
         await sleep(60)
         if (closed) return
         syncSources()
         if (byID(byID(store.state.bots, bot.id).watches, watch.id)?.version !== watch.version) continue
-        source = await read(paths.get(id)).catch(() => null)
+        source = await readGranted(id, watch.id, watch.version, bot.id).catch(() => null)
         if (closed) return
         reads.set(id, Promise.resolve(source))
       }
@@ -165,8 +234,16 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       const live = byID(byID(store.state.bots, bot.id).watches, watch.id)
       if (!live || live.version !== watch.version || live.binding !== byID(grants, id)?.binding) continue
       const previous = live.cursor
-      if (live.state === 'watching' && source && previous?.version === source.version) continue
       const at = clock()
+      if (source) verified.set(live.id, { version:source.version, at })
+      else verified.delete(live.id)
+      // Quiet hours and bursts defer a single prompt. Re-read and recheck
+      // access before publishing it. An obsolete signal is never replayed.
+      const currentBot = byID(store.state.bots, bot.id)
+      const quiet = quietUntil(currentBot, at) > at
+      const muted = quiet || at < (live.nextPrompt ?? 0)
+      if (live.state === 'watching' && source && previous?.version === source.version &&
+          (muted || live.deferred == null) && !needsThresholdCheck(currentBot, live, at)) continue
       store.change(state => {
         const owner = byID(state.bots, bot.id)
         const current = byID(owner.watches, watch.id)
@@ -177,10 +254,18 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
         current.state = 'watching'
         current.cursor = source
         current.version++
-        if (!previous || source.version === previous.version) return
-        expireOffers(owner, current)
-        const change = summarizeChange(previous.text, source.text)
+        evaluateThresholds(state, owner, current, source, at, quiet)
+        if (!previous) return
+        if (source.version !== previous.version) expireOffers(owner, current)
+        const prior = current.deferred ?? previous.text
+        const change = summarizeChange(prior, source.text)
+        delete current.deferred
         if (!change?.important) return
+        if (muted) {
+          current.deferred = prior
+          return
+        }
+        current.nextPrompt = at + 300
         const messageID = post(state, owner, id + ' changed · ' + timeOf(source.updatedAt) +
           '\n' + change.summary + '\nWould you like a brief?', at, {
           event: { id, version: source.version, updatedAt: source.updatedAt }
@@ -234,7 +319,9 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       syncSources()
       if (!liveJob(task)) return false
       if (!source) return true
-      const fresh = await read(paths.get(source.id)).catch(() => null)
+      const { bot, job } = liveJob(task)
+      const watch = byID(bot.watches, job.watchID)
+      const fresh = await readGranted(source.id, watch.id, watch.version, bot.id).catch(() => null)
       if (!fresh) failure = 'access'
       else if (fresh.version !== source.version) failure = 'changed'
       return !failure
@@ -321,14 +408,16 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   }
 
   return {
+    get workspaceID() { return store.state.workspaceID },
     get revision() { syncSources(); models.sync(); return store.state.revision },
-    snapshot() { syncSources(); models.sync(); return models.view() },
+    snapshot(cursor) { syncSources(); models.sync(); return view(cursor) },
     streams: models.streams,
     command, runDue, refreshSources, dispatch,
     settled: () => Promise.all([closingModels, ...Array.from(running.values(), task => task.promise)]),
     close() {
       if (closed) return
       closed = true
+      fetching.abort()
       closingModels = models.close()
       clearTimeout(alarm)
       clearTimeout(sweep)

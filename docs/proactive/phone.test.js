@@ -1559,3 +1559,20 @@ test('an interrupted reply keeps its original question without duplicating that 
   assert.deepEqual(findMessages(chat, 'Write a short'), [{index:1, start:0, end:13}]);
   assert.deepEqual(findMessages(chat, 'The reply'), [{index:4, start:0, end:9}]);
 });
+
+test('an uncertain draft cannot silently move to another model across a reload', async () => {
+  const store = draftStorage(), sent = [];
+  const failed = remote.commands('work', store, async () => { throw Error('offline'); });
+  const send = {type:'send', botID:'atlas', text:'Review the contract.', expectedProvider:'openai'};
+  await assert.rejects(failed(send, 'draft-abc'), /offline/);
+  const next = remote.commands('work', store, async payload => {
+    sent.push(payload);
+    return remoteData();
+  });
+  await assert.rejects(next({...send, expectedProvider:'gemini'}, 'draft-abc'), /model changed/);
+  assert.equal(sent.length, 0);
+  await next(send, 'draft-abc');
+  assert.equal(sent[0].requestID, 'draft-abc');
+  await next({...send, expectedProvider:'gemini', text:'New question'}, 'draft-new');
+  assert.equal(sent[1].expectedProvider, 'gemini');
+});

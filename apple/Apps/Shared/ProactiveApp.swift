@@ -34,7 +34,7 @@ struct ProactiveApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Bot…") { active?.nameEditor = .create }
                     .keyboardShortcut("n")
-                    .disabled(active == nil || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
+                    .disabled(active == nil || active?.readOnly == true || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
             CommandGroup(after: .windowList) {
                 Button(active?.isConnected == true ? "Router Connection…" : "Connect to Router…") {

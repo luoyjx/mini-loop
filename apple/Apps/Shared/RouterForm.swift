@@ -38,7 +38,7 @@ struct RouterControlLine: View {
                 }
             }
         }
-        .disabled(store.transmitting)
+        .disabled(store.transmitting || store.readOnly)
     }
 
     private var buttons: some View {
@@ -118,12 +118,22 @@ struct RouterForm: View {
         }
     }
 
+    private var accessLabel: String {
+        switch store.access {
+        case .owner: "Workspace owner"
+        case .chat: "Chat access"
+        case .read: "Read-only access"
+        }
+    }
+
     private var connection: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(store.isConnected ? "Router connection" : "Connect to Router", systemImage: "link")
                 .font(.title2.bold())
             if store.isConnected {
-                Text("This workspace is shared with connected devices. Your draft stays on this device. Switching back won’t stop the Router’s reminders or delegated work.")
+                Label(accessLabel, systemImage: store.readOnly ? "lock" : "person.crop.circle")
+                    .font(.headline)
+                Text("Your draft stays on this device. Switching back won’t stop the Router’s reminders or delegated work.")
                 if let zone = store.routerTimeZone {
                     Label("Reminders use \(zone)", systemImage: "clock").foregroundStyle(.secondary)
                 }
@@ -143,7 +153,7 @@ struct RouterForm: View {
                     .interactive(.link)
                 }
                 #if os(macOS)
-                if let grants = store.projectFiles {
+                if !store.readOnly, let grants = store.projectFiles {
                     Divider()
                     ProjectFilePicker(grants: grants, sources: store.sources)
                     Divider()
@@ -204,6 +214,9 @@ struct RouterForm: View {
                 #endif
                 .padding(10).background(Color.surface, in: RoundedRectangle(cornerRadius: 10))
             SecureField("Access token", text: $token)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
                 .padding(10).background(Color.surface, in: RoundedRectangle(cornerRadius: 10))
             Text("Only connect to a Router you trust. Your token stays in memory until you disconnect.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -253,7 +266,7 @@ private struct ProjectFilePicker: View {
                 TextField("Short name, e.g. Legal", text: $alias)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("Source name")
                     .onChange(of: alias) { if alias.count > 64 { alias = String(alias.prefix(64)) } }
-                Text("Anyone connected to this workspace can ask the Router to read this file. To start checking for changes, send “Watch \(alias.isEmpty ? "Legal" : alias)” in a chat.")
+                Text("Devices with chat access can ask the Router to read this file. All connected devices can see excerpts in chat. To start checking for changes, send “Watch \(alias.isEmpty ? "Legal" : alias)” in a chat.")
                     .fixedSize(horizontal: false, vertical: true)
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {

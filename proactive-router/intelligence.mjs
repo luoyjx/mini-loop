@@ -63,7 +63,7 @@ export function context(bot, turn) {
   let bytes = Buffer.byteLength(system) + Buffer.byteLength(messages[0].content)
   for (let i = bot.modelTurns.length - 1; i >= 0 && messages.length < 9; i--) {
     const earlier = bot.modelTurns[i]
-    if (earlier.epoch !== turn.epoch || earlier.state !== 'complete' ||
+    if (earlier.shareID || earlier.epoch !== turn.epoch || earlier.state !== 'complete' ||
         earlier.promptID >= turn.promptID || earlier.proposal) continue
     const question = bot.messages[earlier.promptID].text
     const answer = bot.messages[earlier.messageID].text

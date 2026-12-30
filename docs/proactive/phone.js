@@ -149,7 +149,8 @@ function memoryQuestion(words) {
 function memory(previous = []) {
   const notes = [], facts = new Map(), writes = [];
   function add(message) {
-    const explicit = note(message.text.trim());
+    if (message.memoryForgotten) return;
+    const explicit = message.memoryDetail ?? note(message.text.trim());
     // Only accepted corrections have a marker. Never upgrade old casual chat.
     const change = message.dateCorrection === true || message.ownerCorrection === true;
     const fact = change ? correction(message.text) : factFor(explicit);
@@ -912,7 +913,7 @@ function readingPositions(stream, latest, back, getStorage, page) {
   return {remember, scroll, resume, jump, flush, viewSource, backToAnswer, clearVisit};
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, findMessages, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore, historyLock, retainConversation,
+if (typeof module === 'object' && module.exports) module.exports = {memory, note, factFor, correction, load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, findMessages, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore, historyLock, retainConversation,
   followUpReply, changeFollowUp, deliverFollowUps, validateFollowUps, scheduledFollowUps, topicWords, currentNotes};
 if (typeof document !== 'undefined') startPhone();
 
@@ -1050,7 +1051,12 @@ function mountPhone(router) {
     field.setAttribute('aria-describedby', 'reply-status draft-limit');
     setConnection(true);
     starter.title = 'Reminders, briefs and connections';
-    if (state.models) {
+    if (state.access === 'read') {
+      field.readOnly = true;
+      $('[data-go="new"]').disabled = true;
+      $('[data-go="rename"]').disabled = true;
+      document.body.classList.add('read-only');
+    } else if (state.models) {
       modelSheet = phoneRouter.modelSheet(() => ({bot:selected(state), models:state.models}), sendToRouter);
       starter.title = 'Models, reminders, briefs and connections';
       starter.insertBefore(new Option('Model & usage…', 'models'), examples);
@@ -1076,11 +1082,11 @@ function mountPhone(router) {
 
   function setConnection(isOnline) {
     online = isOnline;
-    const status = online ? 'Connected' : 'Reconnecting…';
+    const status = online ? (state.access === 'read' ? 'Read only' : 'Connected') : 'Reconnecting…';
     const name = $('#identity small'), bots = $('#bots-heading small');
     const id = phoneRouter.effectiveProvider(state.models, selected(state).provider);
     const provider = state.models?.providers.find(p => p.id === id);
-    const detail = online && provider ? 'Cloud · ' + provider.name : status;
+    const detail = online && state.access !== 'read' && provider ? 'Cloud · ' + provider.name : status;
     if (name.textContent !== detail) name.textContent = detail;
     if (bots.textContent !== status) bots.textContent = status;
   }
@@ -1110,7 +1116,8 @@ function mountPhone(router) {
     }
     // Keep existing message and bot objects: an open quote uses them to
     // return to its precise answer, even across a remote update.
-    const messages = bot.messages.concat(updated.messages.slice(oldCount));
+    const messages = updated.messages.length === oldCount ? bot.messages
+      : bot.messages.concat(updated.messages.slice(oldCount));
     Object.assign(bot, updated, {messages});
     next.bots[next.bots.indexOf(updated)] = bot;
     state = next;
@@ -1133,6 +1140,7 @@ function mountPhone(router) {
   }
 
   async function sendToRouter(command, draftID) {
+    if (state.access === 'read') return null;
     try {
       const result = await router.post(command, draftID);
       const created = result.selectedID;
@@ -1355,6 +1363,10 @@ function mountPhone(router) {
       scheduled:[['cancel', 'Cancel reminder']],
       delivered:[['done', 'Done'], ['snooze', 'Snooze 15 min']]
     };
+    if (state.access === 'read') {
+      box.querySelector('.move')?.remove();
+      return box;
+    }
     for (const [key, label] of actions[item.state] ?? []) {
       const button = element('button', '', label);
       button.dataset.followUp = key;
@@ -1379,6 +1391,7 @@ function mountPhone(router) {
       box.append(partial);
     }
     if (item.label) box.append(element('small', '', item.label));
+    if (state.access === 'read') return box;
     for (const {key, label} of item.actions) {
       const button = element('button', '', label);
       button.type = 'button';
@@ -1458,7 +1471,7 @@ function mountPhone(router) {
   }
 
   function updateStarterState() {
-    examples.disabled = !!field.value;
+    examples.disabled = field.readOnly || !!field.value;
     starter.disabled = !router && examples.disabled && !starter.querySelector('.pending');
   }
 
@@ -1480,6 +1493,21 @@ function mountPhone(router) {
         ['What can you do?', 'What can you do?'],
         ['Prepare a brief', 'Prepare a brief on Atlas'],
         ['Check on work', 'What are you working on?'],
+        ...(state.capabilities?.includes('routines') ? [
+        ['Morning brief', 'Send me a morning brief every weekday at 8 AM.'],
+        ['Follow a project', 'Brief me on Atlas every day at 9 AM if anything changes.'],
+        ['Prepare for a meeting', 'Prepare me for the Atlas meeting tomorrow at 2 PM.'],
+        ['Repeating reminder', 'Remind me every weekday at 9 AM to review the pipeline.'],
+        ['View routines', 'What are my routines?'],
+        ['Quiet hours', 'Quiet hours from 6 PM to 8 AM.'],
+        ] : []),
+        ...(state.capabilities?.includes('memory') ? [
+        ['Review memory', 'What do you remember?'],
+        ['Use notes for one reply', 'Use Atlas notes once: Draft a launch update.'],
+        ] : []),
+        ...(state.capabilities?.includes('thresholds') ? [
+          ['Price alert', 'Alert me when Atlas is below $1,800.']
+        ] : []),
         ['List watched sources', 'What are you watching?']
       ];
       for (const source of state.sources) {
@@ -1718,7 +1746,7 @@ function mountPhone(router) {
     }
     updateStarterState();
     const excess = draftOverflow(field.value);
-    sendButton.disabled = composer.hasAttribute('aria-busy') || excess > 0 || !field.value.trim();
+    sendButton.disabled = field.readOnly || composer.hasAttribute('aria-busy') || excess > 0 || !field.value.trim();
     field.setAttribute('aria-invalid', String(excess > 0));
     limitNote.hidden = !excess;
     limitNote.textContent = excess
@@ -1748,7 +1776,7 @@ function mountPhone(router) {
       empty.prepend(avatar(bot));
       empty.querySelector('h2').textContent = bot.name;
     }
-    field.placeholder = 'Message ' + bot.name + '…';
+    field.placeholder = field.readOnly ? 'Read-only access' : 'Message ' + bot.name + '…';
     field.setAttribute('aria-label', 'Message ' + bot.name);
   }
 

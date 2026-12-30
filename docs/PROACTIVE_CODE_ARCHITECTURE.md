@@ -2,7 +2,28 @@
 
 ## 摘要
 
-Proactive 0.7.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。默认使用本地模式。可选连接模式由独立 Router 持有共享历史、定时检查和异步简报任务。模型回复默认关闭，按 Bot 启用。
+Proactive 0.9.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。默认使用本地模式。可选连接模式由独立 Router 持有共享历史、定时检查和异步简报任务。模型回复默认关闭，按 Bot 启用。
+
+## 0.9.0 在独立 Router 上落实的模块
+
+桌面端和手机连接页只显示原 Bot 的历史、证据和可操作消息。`proactive-router/` 的 Node 进程继续拥有工作区、截止时间与接单权。下文早期 Go 方案描述的是另一条宿主演进路径。本版没有启动 Go 服务，也不要求 mini-loop 会话常驻。
+
+| 新增模块 | 负责什么 | 如何检查 |
+| --- | --- | --- |
+| [routines](../proactive-router/routines.mjs) 和 [routine-time](../proactive-router/routine-time.mjs) | 把例程、会议与静默时段换算为绝对时刻。按原排期日去重。机器恢复后合并错过的周期，重新校验来源 | [跨时区与恢复](../proactive-router/routines.test.mjs) |
+| [memory](../proactive-router/memory.mjs) | 按当前 Bot 的用户原话管理笔记、偏好、纠正和遗忘。临时授权绑定问题、来源序号和内容、服务商、密钥生效范围与十分钟时限 | [拒绝过期授权和撤销在途分享](../proactive-router/memory.test.mjs) |
+| [resource](../proactive-router/resource.mjs) 和 [threshold](../proactive-router/threshold.mjs) | 通过 MCP 只读指定文本。美元阈值独立作用于获准的本机文件。读取、撤权、事件去重和简报回执沿用原流程 | [MCP 回环](../proactive-router/resource.test.mjs)和[连续报价](../proactive-router/threshold.test.mjs) |
+| [devices](../proactive-router/devices.mjs) 和 [service](../proactive-router/service.mjs) | 单用户工作区按设备签发只读或聊天授权，独立失效。读完命令体后再检查权限。已撤销的设备不能继续拉取生成片段 | [权限与传输](../proactive-router/delivery.test.mjs) |
+| [WorkspaceRouter](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/WorkspaceRouter.swift)、[RouterHistory](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterHistory.swift) 和[手机适配器](proactive/phone-remote.js) | 核对工作区、版本、原长度、追加数量和引用范围。坏增量只补读，不重发写入。用已提交消息的请求标识核对丢失的回执 | [Swift 增量与草稿](../apple/Packages/ProactiveKit/Tests/ProactiveDomainTests/RouterDeltaTests.swift) |
+| [launchd](../proactive-router/launchd.mjs) | 由本机用户显式注册登录启动。沿用单一工作区和回环端口。默认关闭 | [配置与冲突测试](../proactive-router/launchd.test.mjs) |
+
+### 传输和恢复
+
+客户端附带 `X-Proactive-Base`。宿主只缓存最近 64 个已返回版本的 Bot 消息条数，返回所有 Bot 的新顺序、控制项、例程状态和新消息。绝对序号使跨页引用继续有效。旧版本、冷启动和游标过期均可读全量。SQLite 仍以整份状态提交，网络传输的改善不能外推到落盘开销。参见[一万条消息的测量](audits/proactive-complete-2026-12-31.md)。
+
+### 同一 Bot 中的资料边界
+
+文件和 MCP 内容仅供已授权的本地观察与只读简报。定时简报还要核对本进程的成功读取记录。一次性模型提问只带预览过的内容与问题。旧回答引用原文，后续检索按新记忆状态重新计算。忘记一条笔记会连同被它替换的旧版本停止参与检索，历史原文和已交付的成果保留。
 
 ## 0.7.0 模型调用与 0.8.0 的意图判断
 

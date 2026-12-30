@@ -1,6 +1,6 @@
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
-import { timingSafeEqual } from 'node:crypto'
+import { authorizer } from './devices.mjs'
 import { once } from 'node:events'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -49,8 +49,7 @@ async function readCommand(request) {
   catch { throw new Reject(400, 'Invalid JSON.') }
 }
 
-function listener(workspace, token, assets, origin) {
-  const expected = Buffer.from('Bearer ' + token)
+function listener(workspace, authorize, assets, origin) {
   return async (request, response) => {
     const headers = {
       'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin',
@@ -73,19 +72,23 @@ function listener(workspace, token, assets, origin) {
         response.end(asset.body)
         return
       }
-      const supplied = Buffer.from(request.headers.authorization ?? '')
-      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      const scope = authorize(request.headers.authorization)
+      if (!scope) {
         throw new Reject(401, 'Check your Router access token.')
       }
       if (request.method === 'GET' && request.url === '/v1/streams') return send(200, workspace.streams())
+      const cursor = request.headers['x-proactive-base']
       const query = /^\/v1\/workspace(?:\?since=([0-9]+))?$/.exec(request.url)
       if (request.method === 'GET' && query) {
-        if (query[1] === String(workspace.revision)) return send(204)
-        return send(200, workspace.snapshot())
+        if (query[1] === String(workspace.revision) &&
+            (!cursor || cursor === workspace.workspaceID + ':' + query[1])) return send(204)
+        return send(200, { ...workspace.snapshot(cursor), access: scope })
       }
       if (request.method === 'POST' && request.url === '/v1/commands') {
+        if (scope === 'read') throw new Reject(403, 'This device has read-only access.')
         const cmd = await readCommand(request)
-        return send(200, workspace.command(cmd))
+        if (authorize(request.headers.authorization) !== scope) throw new Reject(401, 'This device is disconnected.')
+        return send(200, { ...workspace.command(cmd, cursor), access: scope })
       }
       throw new Reject(404, 'Unknown route.')
     } catch (error) {
@@ -124,7 +127,8 @@ export async function startService({ directory = defaultDirectory, port = 48762,
   }
   try {
     const token = tokenFor(directory)
-    const bound = await bind(httpServer(limits, listener(workspace, token, assets)), port, local)
+    const authorize = authorizer(directory, token)
+    const bound = await bind(httpServer(limits, listener(workspace, authorize, assets)), port, local)
     const url = 'http://' + local + ':' + bound
     if (tls) {
       const parsed = new URL(tls.origin)
@@ -132,7 +136,7 @@ export async function startService({ directory = defaultDirectory, port = 48762,
         throw new Error('Specify a canonical HTTPS origin, bind address, certificate and key.')
       }
       const server = httpsServer({ ...limits, cert: readFileSync(tls.cert), key: readFileSync(tls.key) },
-        listener(workspace, token, assets, parsed.origin))
+        listener(workspace, authorize, assets, parsed.origin))
       await bind(server, Number(parsed.port || 443), tls.bind)
     }
     publish(join(directory, 'connection.json'), JSON.stringify({ url, token, managedSources: true, managedModels: true }) + '\n')

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { digest } from './store.mjs'
+import { routineTurn, routineControls, routineAction, routineDeadline, deliverRoutines } from './routines.mjs'
+import { memoryTurn, memoryControls, memoryAction, memoryChanged, memoryDeadline } from './memory.mjs'
+import { thresholdTurn, thresholdControls, thresholdAction, stopThresholds } from './threshold.mjs'
 import { intent } from './intelligence.mjs'
 
 // The offline client's pure turn and memory rules have no storage or timer
@@ -58,7 +61,7 @@ function control(row, label, ...keys) {
 }
 
 function controls(bot) {
-  const rows = []
+  const rows = [...routineControls(bot), ...memoryControls(bot), ...thresholdControls(bot)]
   for (const watch of bot.watches) {
     if (watch.state === 'watching') {
       rows.push(control(watch, 'Watching ' + watch.sourceID + ' · Read only', 'stop'))
@@ -81,6 +84,12 @@ function controls(bot) {
 }
 
 function messageView(message, index, messages) {
+  // The transcript is append-only. Forgetting a fact changes the private
+  // retrieval index, never the text or citations in earlier answers.
+  if ('memoryForgotten' in message || 'memoryDetail' in message) {
+    const { memoryForgotten, memoryDetail, ...visible } = message
+    message = visible
+  }
   const target = message.inReplyTo
   if (!Number.isInteger(target) || target < 0 || target >= index - 1 || messages[target]?.role !== 'user') return message
   const chars = Array.from(messages[target].text.trim().replace(/\s+/gu, ' '))
@@ -88,12 +97,20 @@ function messageView(message, index, messages) {
   return { ...message, inReplyToText: quote }
 }
 
-export function snapshot(state) {
+function projection(messages, start = 0) {
+  if (!start) return messages.map(messageView)
+  return messages.slice(start).map((m, offset) => messageView(m, start + offset, messages))
+}
+
+export function snapshot(state, base) {
   return {
     workspaceID: state.workspaceID, revision: state.revision, timeZone,
+    capabilities: ['routines', 'memory', 'delta', 'thresholds'],
+    ...(base && { baseRevision: base.revision }),
     sources: state.sources.map(source => source.id),
     bots: state.bots.map(bot => ({
-      id: bot.id, name: bot.name, messages: bot.messages.map(messageView),
+      id: bot.id, name: bot.name, messages: projection(bot.messages, base?.counts.get(bot.id)),
+      ...(base && { messageStart: base.counts.get(bot.id) ?? 0, messageCount: bot.messages.length }),
       followUps: bot.followUps.map(({ baseline, ...item }) => ({ ...item, onlyIfChanged: baseline != null })),
       controls: controls(bot)
     }))
@@ -101,14 +118,16 @@ export function snapshot(state) {
 }
 
 export function nextDeadline(state) {
-  let due = Infinity
+  let due = Math.min(memoryDeadline(state), routineDeadline(state))
   for (const bot of state.bots) for (const row of bot.followUps) {
     if (row.state === 'scheduled') due = Math.min(due, row.due)
   }
   return due
 }
 
-export function deliver(state, at) {
+export function deliver(state, at, verified) {
+  for (const bot of state.bots) memoryChanged(bot, at)
+  deliverRoutines(state, at, verified)
   for (const bot of [...state.bots].reverse()) {
     const pending = chat.scheduledFollowUps(bot, at)
     if (!pending.length) continue
@@ -140,6 +159,8 @@ export function stopWatch(bot, watch) {
   watch.state = 'stopped'
   watch.version++
   delete watch.cursor
+  delete watch.deferred
+  stopThresholds(bot, watch)
   expireOffers(bot, watch)
   for (const job of bot.jobs) if (job.watchID === watch.id && !['completed', 'canceled'].includes(job.state)) {
     job.state = 'canceled'
@@ -245,7 +266,7 @@ function watchCommand(state, bot, sourceID, stop, at) {
       : 'That source is already connected to this chat.', at)
   } else {
     const index = post(state, bot, 'I’ll check ' + source.id +
-      ' read-only and flag risks, deadlines and action items here. I won’t edit the file.', at)
+      ' read-only and flag risks, deadlines and action items here. I won’t change the source.', at)
     bot.watches.push({ ...record(index), state: 'connecting', sourceID: source.id, binding: source.binding })
   }
 }
@@ -258,8 +279,10 @@ function turn(state, bot, cmd, at, models) {
   const brief = text.match(/^prepare (?:a )?brief on ([\p{L}\p{N}][\p{L}\p{N} &’'_-]{0,127})[.]?$/iu)
   const question = text.toLowerCase().replace(/[?.]$/, '')
   const user = { role: 'user', text, at, requestID: cmd.requestID }
+  bot.messages.push(user)
+  if (thresholdTurn(state, bot, text, at) || routineTurn(state, bot, text, at) ||
+      memoryTurn(state, bot, text, at, models, cmd)) return
   if (watch || brief || route.brief || ['what are you watching', 'what are you working on', 'what can you do'].includes(question)) {
-    bot.messages.push(user)
     if (watch) return watchCommand(state, bot, watch[2], watch[1].toLowerCase() !== 'watch', at)
     if (brief || route.brief) return requestBrief(state, bot, brief ? brief[1].trim() : route.brief, at)
     if (question === 'what are you watching') {
@@ -274,10 +297,12 @@ function turn(state, bot, cmd, at, models) {
     } else {
       post(state, bot, 'I can remember project notes, set reminders, watch a read-only source or delegate a brief. ' +
         'Try “Remember that Maya owns Atlas.” Then send “Prepare a brief on Atlas.” ' +
+        'Try “What do you remember?” or “Send me a morning brief every weekday at 8 AM.” ' +
         'Ask “What are you watching?” to see available sources. I use ' + timeZone + ' for reminders.', at)
     }
     return
   }
+  bot.messages.pop() // The shared offline rules append their own user message.
   const previous = bot.followUps.length
   bot.draft = text
   let fallback = false
@@ -330,10 +355,14 @@ export function applyCommand(state, cmd, at, models) {
     case 'model': models.select(state, bot, cmd, at); break
     case 'act': act(state, bot, cmd, at); break
     case 'control':
-      if (!models?.act(state, bot, cmd, at)) controlAction(state, bot, cmd, at)
+      if (!thresholdAction(state, bot, cmd, at) && !routineAction(state, bot, cmd, at) &&
+          !memoryAction(state, bot, cmd, at, models) &&
+          !models?.act(state, bot, cmd, at)) controlAction(state, bot, cmd, at)
       break
     default: invalid()
   }
+  memoryChanged(bot, at)
+  models?.recheckShares?.(state, bot, at)
 }
 
 export function inputsKey({ notes, source }) {

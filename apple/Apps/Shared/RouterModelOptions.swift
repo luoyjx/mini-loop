@@ -58,7 +58,7 @@ struct RouterModelOptions: View {
                     Divider()
                     usage
                     #if os(macOS)
-                    if let editor = store.modelSettings {
+                    if !store.readOnly, let editor = store.modelSettings {
                         Divider()
                         RouterKeyEditor(editor: editor, models: models)
                     } else { instructions }
@@ -107,11 +107,11 @@ struct RouterModelOptions: View {
                    !choices.contains(where: { $0.id == store.provider }) {
                     Text("\(models.name(of: store.provider)) · Unavailable").tag(store.provider)
                 }
-            }.pickerStyle(.menu).disabled(store.transmitting || store.syncIssue != nil)
+            }.pickerStyle(.menu).disabled(store.transmitting || store.syncIssue != nil || store.readOnly)
             if let live = models.providers.first(where: { $0.id == store.effectiveProvider }) {
                 Text(verbatim: live.model + " · " + live.region).font(.callout.weight(.medium))
             }
-            Text("Cloud replies use new questions and recent exchanges with this model in this bot. Local reminders, saved notes and watched files stay on the Router.")
+            Text("Cloud replies use new questions and recent exchanges in this bot. Sharing saved notes requires a separate confirmation each time. Reminders and watched files stay on the Router.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let issue = store.syncIssue ?? store.commandIssue ?? models.issue {
                 Text(verbatim: issue).foregroundStyle(.orange).font(.callout)

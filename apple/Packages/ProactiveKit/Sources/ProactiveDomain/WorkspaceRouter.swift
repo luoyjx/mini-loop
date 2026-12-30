@@ -1,11 +1,12 @@
 import Foundation
 
 public enum WorkspaceError: LocalizedError {
-    case address, localSetup, unauthorized, disconnected, invalid, workspaceChanged, stale, rejected(String)
+    case address, localSetup, unauthorized, forbidden, disconnected, invalid, workspaceChanged, stale, rejected(String)
     public var errorDescription: String? {
         switch self {
         case .address: "Enter an HTTPS address and a valid access token."
         case .localSetup: "Start the Router on this Mac, then reconnect."
+        case .forbidden: "This device has read-only access. You can still browse conversations."
         case .unauthorized: "Check your Router access token and reconnect."
         case .disconnected: "Can’t reach the Router. Check the connection and try again."
         case .invalid: "This Router returned an unreadable conversation."
@@ -14,6 +15,10 @@ public enum WorkspaceError: LocalizedError {
         case .rejected(let text): text
         }
     }
+}
+
+public enum RouterAccess: String, Decodable, Sendable {
+    case read, chat, owner
 }
 
 public struct RouterControl: Decodable, Equatable, Identifiable, Sendable {
@@ -44,7 +49,7 @@ public struct RouterSnapshot: Decodable, Sendable {
         let briefSources: [Int]?
         let receipt: RouterReceipt?
         let modelInfo: RouterModelInfo?
-        let inReplyToText: String?
+        let inReplyToText, requestID: String?
     }
     struct Reminder: Decodable, Sendable {
         let id, messageID, version: Int
@@ -54,27 +59,96 @@ public struct RouterSnapshot: Decodable, Sendable {
     }
     struct Conversation: Decodable, Sendable {
         let id, name: String
-        let messages: [Message]
+        var messages: [Message]
+        let messageStart, messageCount: Int?
         let followUps: [Reminder]?
         let controls: [RouterControl]?
         let provider: String?
     }
-    public let workspaceID: String
-    public let revision: Int
-    public let timeZone: String?
-    public let selectedID: String?
-    let bots: [Conversation]
-    public let sources: [String]
-    public let models: RouterModels?
+    // Wire data is never passed to the UI until every suffix and reference
+    // has been checked against the exact snapshot used to request it.
+    private struct Wire: Decodable, Sendable {
+        let workspaceID: String
+        let revision: Int
+        let baseRevision: Int?
+        let timeZone: String?
+        var selectedID: String?
+        var bots: [Conversation]
+        let sources: [String]
+        let models: RouterModels?
+        let capabilities: [String]?
+        let access: RouterAccess?
+    }
 
-    static func decode(_ data: Data) throws -> Self {
-        guard let input = try? JSONDecoder().decode(Self.self, from: data),
-              input.models?.isValid != false,
-              !input.workspaceID.isEmpty, input.revision >= 0, !input.bots.isEmpty,
-              Set(input.bots.map(\.id)).count == input.bots.count else { throw WorkspaceError.invalid }
-        for bot in input.bots {
+    private var value: Wire
+    public var workspaceID: String { value.workspaceID }
+    public var revision: Int { value.revision }
+    public var timeZone: String? { value.timeZone }
+    public var selectedID: String? { value.selectedID }
+    var bots: [Conversation] { value.bots }
+    public var sources: [String] { value.sources }
+    public var models: RouterModels? { value.models }
+    public var access: RouterAccess { value.access ?? .chat }
+    public var capabilities: Set<String> { Set(value.capabilities ?? []) }
+    public var isIncremental: Bool { value.baseRevision != nil }
+
+    var baseHeader: String? {
+        guard capabilities.contains("delta"), workspaceID.utf8.count <= 128,
+              workspaceID.utf8.allSatisfy({
+                  (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) ||
+                  $0 == 45 || $0 == 46 || $0 == 95
+              }) else { return nil }
+        return "\(workspaceID):\(revision)"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        try self.init(Wire(from: decoder), after: nil)
+    }
+
+    static func decode(_ data: Data, after base: Self? = nil) throws -> Self {
+        guard let frame = try? JSONDecoder().decode(Wire.self, from: data) else { throw WorkspaceError.invalid }
+        return try Self(frame, after: base)
+    }
+
+    private init(_ frame: Wire, after base: Self?) throws {
+        guard frame.models?.isValid != false, !frame.workspaceID.isEmpty,
+              frame.revision >= 0, !frame.bots.isEmpty else { throw WorkspaceError.invalid }
+        let ids = Set(frame.bots.map(\.id))
+        guard ids.count == frame.bots.count, frame.selectedID.map(ids.contains) != false else {
+            throw WorkspaceError.invalid
+        }
+        if let base {
+            guard frame.workspaceID == base.workspaceID else { throw WorkspaceError.workspaceChanged }
+            guard frame.revision >= base.revision, base.bots.allSatisfy({ ids.contains($0.id) })
+            else { throw WorkspaceError.invalid }
+        }
+        let old = Dictionary(uniqueKeysWithValues: (base?.bots ?? []).map { ($0.id, $0) })
+        if let revision = frame.baseRevision {
+            guard base?.revision == revision, frame.revision >= revision,
+                  frame.revision != revision || ids.count == old.count else { throw WorkspaceError.invalid }
+        }
+        value = frame
+        for i in frame.bots.indices {
+            let patch = frame.bots[i]
+            let prior = old[patch.id]?.messages ?? []
+            var start = 0
+            if let revision = frame.baseRevision {
+                guard patch.messageStart == prior.count, let total = patch.messageCount, total >= prior.count,
+                      total - prior.count == patch.messages.count,
+                      frame.revision != revision || patch.messages.isEmpty else { throw WorkspaceError.invalid }
+                start = prior.count
+                if start > 0 {
+                    // Metadata-only changes share the existing array without copying it.
+                    value.bots[i].messages = patch.messages.isEmpty ? prior : prior + patch.messages
+                }
+            } else {
+                guard patch.messageStart == nil, patch.messageCount == nil,
+                      patch.messages.count >= prior.count else { throw WorkspaceError.invalid }
+            }
+            let bot = value.bots[i]
             guard !bot.id.isEmpty, Bot.cleanName(bot.name) == bot.name else { throw WorkspaceError.invalid }
-            for (index, row) in bot.messages.enumerated() {
+            for index in start..<bot.messages.count {
+                let row = bot.messages[index]
                 guard ["user", "bot"].contains(row.role), row.at.isFinite,
                       abs(row.at) < 8_640_000_000_000 else { throw WorkspaceError.invalid }
                 if let model = row.modelInfo {
@@ -116,7 +190,32 @@ public struct RouterSnapshot: Decodable, Sendable {
                       Set(item.actions.map(\.key)).count == item.actions.count else { throw WorkspaceError.invalid }
             }
         }
-        return input
+    }
+
+    // Never repeat a mutation if the Router accepted it but its delta did not
+    // fit. Read one complete snapshot, preserving any create receipt by ID.
+    static func reconcile(_ data: Data, after base: Self?,
+                          reload: () async throws -> Data) async throws -> Self {
+        do { return try decode(data, after: base) }
+        catch WorkspaceError.invalid {
+            guard let base, base.baseHeader != nil else { throw WorkspaceError.invalid }
+            struct Receipt: Decodable {
+                let workspaceID: String
+                let selectedID: String?
+                let revision: Int
+            }
+            let receipt = try? JSONDecoder().decode(Receipt.self, from: data)
+            if let receipt, receipt.workspaceID != base.workspaceID { throw WorkspaceError.workspaceChanged }
+            try Task.checkCancellation()
+            var full = try decode(await reload())
+            guard full.workspaceID == base.workspaceID else { throw WorkspaceError.workspaceChanged }
+            guard let receipt, full.revision >= max(base.revision, receipt.revision) else { throw WorkspaceError.invalid }
+            if let selected = receipt.selectedID {
+                guard full.bots.contains(where: { $0.id == selected }) else { throw WorkspaceError.invalid }
+                full.value.selectedID = selected
+            }
+            return full
+        }
     }
 }
 
@@ -260,6 +359,21 @@ public struct WorkspaceRouter: Sendable {
         return try RouterSnapshot.decode(bytes)
     }
 
+    public func fetch(updating base: RouterSnapshot) async throws -> RouterSnapshot? {
+        let url = endpoint.appending(path: "v1/workspace")
+            .appending(queryItems: [URLQueryItem(name: "since", value: String(base.revision))])
+        guard let data = try await perform(url, body: nil, base: base) else { return nil }
+        return try await resolve(data, updating: base)
+    }
+
+    private func resolve(_ data: Data, updating base: RouterSnapshot?) async throws -> RouterSnapshot {
+        try await RouterSnapshot.reconcile(data, after: base) {
+            guard let full = try await perform(endpoint.appending(path: "v1/workspace"), body: nil)
+            else { throw WorkspaceError.invalid }
+            return full
+        }
+    }
+
     public func streams() async throws -> RouterStreams {
         let url = endpoint.appending(path: "v1/streams")
         guard let bytes = try await perform(url, body: nil, limit: 1_048_576),
@@ -268,13 +382,13 @@ public struct WorkspaceRouter: Sendable {
         return frame
     }
 
-    public func submit(_ command: RouterRequest) async throws -> RouterSnapshot {
-        guard let result = try await perform(endpoint.appending(path: "v1/commands"), body: command.body)
+    public func submit(_ command: RouterRequest, updating base: RouterSnapshot? = nil) async throws -> RouterSnapshot {
+        guard let result = try await perform(endpoint.appending(path: "v1/commands"), body: command.body, base: base)
         else { throw WorkspaceError.invalid }
-        return try RouterSnapshot.decode(result)
+        return try await resolve(result, updating: base)
     }
 
-    private func perform(_ url: URL, body: Data?, limit: Int = 32 * 1024 * 1024) async throws -> Data? {
+    private func perform(_ url: URL, body: Data?, base: RouterSnapshot? = nil, limit: Int = 32 * 1024 * 1024) async throws -> Data? {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.urlCredentialStorage = nil
@@ -286,6 +400,7 @@ public struct WorkspaceRouter: Sendable {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if let header = base?.baseHeader { request.setValue(header, forHTTPHeaderField: "X-Proactive-Base") }
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -296,7 +411,8 @@ public struct WorkspaceRouter: Sendable {
             guard let http = response as? HTTPURLResponse else { throw WorkspaceError.disconnected }
             switch http.statusCode {
             case 204 where body == nil: return nil
-            case 401, 403: throw WorkspaceError.unauthorized
+            case 401: throw WorkspaceError.unauthorized
+            case 403: throw WorkspaceError.forbidden
             case 409: throw WorkspaceError.stale
             case 200, 400, 404, 429: break
             default: throw WorkspaceError.disconnected

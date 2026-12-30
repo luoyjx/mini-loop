@@ -188,7 +188,7 @@ private struct NewBotButton: View {
             .frame(minHeight: 44)
             #endif
             .foregroundStyle(Color.accentColor).contentShape(Rectangle())
-        }.interactive(.pill).help("Create a bot with its own conversation").accessibilityLabel("New bot")
+        }.interactive(.pill).disabled(store.readOnly).help("Create a bot with its own conversation").accessibilityLabel("New bot")
     }
 }
 
@@ -213,7 +213,7 @@ private struct BotNameForm: View {
     }
 
     private var canSave: Bool {
-        !store.transmitting && issue == nil && !name.isEmpty && Bot.cleanName(name) != bot?.name
+        !store.transmitting && !store.readOnly && issue == nil && !name.isEmpty && Bot.cleanName(name) != bot?.name
     }
 
     private func save() {

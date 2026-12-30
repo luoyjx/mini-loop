@@ -32,6 +32,16 @@ struct ChatView: View {
     private let inset: CGFloat = 15
     #endif
 
+    private var routerLabel: String {
+        if store.syncIssue != nil { return "Reconnecting" }
+        let status = store.readOnly ? "Read only" : store.replyProviderLabel
+        #if os(macOS)
+        return store.isConnected ? "Router · " + status : "Connect"
+        #else
+        return store.isConnected ? status : "Local · Tap clock to connect"
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             #if os(macOS)
@@ -42,7 +52,7 @@ struct ChatView: View {
                     HStack(spacing: 5) {
                         Image(systemName: store.isConnected ? (store.syncIssue == nil ? "checkmark.circle.fill" : "exclamationmark.circle") : "link")
                             .foregroundStyle(store.isConnected ? (store.syncIssue == nil ? Color.success : .orange) : Color.accentColor)
-                        Text(store.isConnected ? (store.syncIssue == nil ? "Router · " + store.replyProviderLabel : "Reconnecting") : "Connect")
+                        Text(routerLabel)
                             .font(.callout.weight(.medium))
                     }.padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
                 }.interactive(.link)
@@ -99,25 +109,31 @@ struct ChatView: View {
             .keyboardShortcut("f", modifiers: .command)
     }
 
-    private var identity: some View {
-        Button { store.nameEditor = BotNameEditor(bot: bot) } label: {
-            HStack(spacing: 9) {
-                #if os(macOS)
-                BotAvatar(name: bot.name, botID: bot.id, size: 36)
-                Text(verbatim: bot.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                #else
-                BotAvatar(name: bot.name, botID: bot.id, size: 31)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: bot.name).font(.headline).lineLimit(1)
-                    Text(store.isConnected ? (store.syncIssue == nil ? store.replyProviderLabel : "Reconnecting") : "Local · Tap clock to connect").font(.caption2).lineLimit(1).foregroundStyle(.secondary)
-                }
-                #endif
-                Image(systemName: "pencil").font(.callout).foregroundStyle(.secondary)
-            }
-            .frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
+    @ViewBuilder private var identity: some View {
+        if store.readOnly {
+            identityLabel.accessibilityElement(children: .combine)
+        } else {
+            Button { store.nameEditor = BotNameEditor(bot: bot) } label: { identityLabel }
+                .interactive(.link).help("Rename bot")
+                .accessibilityLabel("Rename bot, \(bot.name)")
         }
-        .interactive(.link).help("Rename bot")
-        .accessibilityLabel("Rename bot, \(bot.name)")
+    }
+
+    private var identityLabel: some View {
+        HStack(spacing: 9) {
+            #if os(macOS)
+            BotAvatar(name: bot.name, botID: bot.id, size: 36)
+            Text(verbatim: bot.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+            #else
+            BotAvatar(name: bot.name, botID: bot.id, size: 31)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: bot.name).font(.headline).lineLimit(1)
+                Text(routerLabel).font(.caption2).lineLimit(1).foregroundStyle(.secondary)
+            }
+            #endif
+            if !store.readOnly { Image(systemName: "pencil").font(.callout).foregroundStyle(.secondary) }
+        }
+        .frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
     }
 
     private func welcome(showGreeting: Bool) -> some View {
@@ -427,7 +443,7 @@ private struct ConversationLine: View {
                     sourceDisclosure.padding(.leading, 37)
                 }
                 if !line.isUser, let item = store.followUps[line.id] {
-                    FollowUpLine(item: item).padding(.leading, 37).padding(.top, 5).disabled(store.transmitting)
+                    FollowUpLine(item: item).padding(.leading, 37).padding(.top, 5).disabled(store.transmitting || store.readOnly)
                 }
                 ForEach(store.controls[line.id] ?? []) { item in
                     RouterControlLine(botID: bot.id, item: item).padding(.leading, 37).padding(.top, 4)
@@ -671,10 +687,32 @@ private struct Composer: View {
                 set: { store.updateDraft($0, for: bot.id) })
     }
     private func insert(_ example: String) {
-        guard store.current.id == bot.id, store.draft.isEmpty else { return }
+        guard store.current.id == bot.id, store.draft.isEmpty, !store.readOnly else { return }
         store.closeFind()
         draft.wrappedValue = example
         writing = true
+    }
+
+    private var routines: some View {
+        Menu("Routines & meetings") {
+            Button("Repeat a reminder") { insert("Remind me every weekday at 9 AM to review the pipeline.") }
+            Button("Schedule a morning brief") { insert("Send me a morning brief every weekday at 8 AM.") }
+            Button("Check for daily changes") { insert("Brief me on Atlas every day at 9 AM if anything changes.") }
+            Button("Prepare for a meeting") { insert("Prepare me for the Atlas meeting tomorrow at 2 PM.") }
+            Button("Set quiet hours") { insert("Quiet hours from 6 PM to 8 AM.") }
+            Button("List routines") { insert("What are my routines?") }
+        }
+    }
+
+    private var memory: some View {
+        Menu("Bot memory") {
+            Button("Review or forget notes") { insert("What do you remember?") }
+            Button("Save a preference") { insert("Remember my tone preference is concise.") }
+            Button("Correct a preference") { insert("Actually, my tone preference is warm.") }
+            if store.effectiveProvider != "local" {
+                Button("Use notes once…") { insert("Use Atlas notes once: Draft a short update for Maya.") }
+            }
+        }
     }
 
     private var shortcuts: some View {
@@ -685,20 +723,28 @@ private struct Composer: View {
                 Button("Get a project brief") { insert("Brief me on Atlas") }
                 Button("Check for changes") { insert("Brief me on Atlas in 10 seconds if anything changes") }
                 Button("List reminders") { insert("What are my reminders?") }
-            }.disabled(!store.draft.isEmpty)
+            }.disabled(!store.draft.isEmpty || store.readOnly)
             if store.isConnected {
                 Section("Router") {
+                    if store.capabilities.contains("routines") { routines }
+                    if store.capabilities.contains("memory") { memory }
                     if store.effectiveProvider != "local" {
                         Button("Draft a check-in") { insert("Draft a short launch date check-in for Maya.") }
                     }
                     Button("What can you do?") { insert("What can you do?") }
                     Button("Delegate a brief") { insert("Prepare a brief on Atlas") }
                     Button("Check delegated work") { insert("What are you working on?") }
-                    Button("Check sources") { insert("What are you watching?") }
-                    ForEach(store.sources, id: \.self) { id in
-                        Button("Watch \(id) · Read only") { insert("Watch \(id)") }
+                    Menu("Sources") {
+                        Button("Check sources") { insert("What are you watching?") }
+                        if store.capabilities.contains("thresholds") {
+                            Button("Set a watched file price alert") { insert("Alert me when Atlas is below $1,800.") }
+                            Button("List price alerts") { insert("What are my price alerts?") }
+                        }
+                        ForEach(store.sources, id: \.self) { id in
+                            Button("Watch \(id) · Read only") { insert("Watch \(id)") }
+                        }
                     }
-                }.disabled(!store.draft.isEmpty)
+                }.disabled(!store.draft.isEmpty || store.readOnly)
             }
             if !store.pendingReminders.isEmpty {
                 Section("Jump to reminder") {
@@ -734,7 +780,28 @@ private struct Composer: View {
         #endif
         .foregroundStyle(store.pendingReminders.isEmpty ? Color.secondary : Color.accentColor)
         .accessibilityLabel("Reminders, briefs and Router connection")
-        .help("Reminders and briefs")
+        .help(store.isConnected ? "Reminders, routines, memory and Router connection" : "Reminders and briefs")
+    }
+
+    @ViewBuilder private var connectionStatus: some View {
+        if store.syncIssue != nil {
+            HStack(spacing: 8) {
+                Label("Reconnecting. Drafts stay on this device.", systemImage: "wifi.exclamationmark")
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button("Try now") { Task { await store.refreshRouter() } }
+                    .disabled(store.transmitting)
+            }
+        } else if store.readOnly {
+            Label("This device has read-only access.", systemImage: "lock")
+                .foregroundStyle(.secondary)
+        } else if store.unconfirmedProvider != nil && !store.transmitting {
+            Label(store.retryNeedsEdit
+                  ? "Replies changed. Edit your draft or restore the previous model before sending."
+                  : "Delivery unconfirmed. Send this draft again to retry the same request.",
+                  systemImage: "exclamationmark.circle")
+                .foregroundStyle(.secondary)
+        }
     }
 
     private func send() {
@@ -748,7 +815,7 @@ private struct Composer: View {
                 shortcuts
                 TextField("Message \(bot.name)…", text: draft, axis: .vertical)
                     .font(.title3).textFieldStyle(.plain).lineLimit(1...6)
-                    .focused($writing).padding(.vertical, 9)
+                    .focused($writing).padding(.vertical, 9).disabled(store.readOnly)
                     #if os(macOS)
                     .onChange(of: store.findRequest) { _, request in
                         guard store.current.id == bot.id else { return }
@@ -792,6 +859,7 @@ private struct Composer: View {
             .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 10)
             .tile(21).fieldOutline($writing, radius: 21, invalid: store.draftOverflow > 0)
             .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
+            connectionStatus.font(.callout).padding(.horizontal, 12)
             if store.draftOverflow > 0 {
                 Text("\(store.draftOverflow) over the \(BotArchive.messageLimitUTF16) limit. Shorten to send.")
                     .font(.callout).foregroundStyle(.red).padding(.horizontal, 12)

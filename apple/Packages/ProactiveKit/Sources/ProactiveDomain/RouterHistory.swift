@@ -4,17 +4,29 @@ import CryptoKit
 /// All messages and schedule decisions come from the Router. Only local UI
 /// state and opaque retry identifiers survive disconnection on this device.
 public final class RouterHistory {
+    private struct PendingSend: Codable, Equatable {
+        let key, botID, provider: String
+        var clearDraft: Bool
+    }
+
     private struct Profile: Codable {
         var selectedID: String?
         var drafts: [String: String] = [:]
         var positions: [String: Int64] = [:]
         var requests: [String: String] = [:]
+        // Optional so a 0.7 profile can still be opened. Never store a
+        // second copy of the message text, model context or credentials.
+        var pending: [String: PendingSend]?
     }
 
     public let client: WorkspaceRouter
-    private var snapshot: RouterSnapshot
+    public private(set) var snapshot: RouterSnapshot
     private var profile: Profile
     private let file: URL
+    // Keep an edit available in memory even if the device temporarily runs
+    // out of storage. The parent only uses this key for the same workspace.
+    public private(set) var unsavedDrafts: [String: String] = [:]
+    public var draftNamespace: String { file.lastPathComponent }
 
     public var timeZone: String? { snapshot.timeZone }
     public var revision: Int { snapshot.revision }
@@ -65,14 +77,17 @@ public final class RouterHistory {
         if FileManager.default.fileExists(atPath: file.path) {
             profile = try JSONDecoder().decode(Profile.self, from: Data(contentsOf: file))
         } else { profile = Profile() }
+        try confirmSends(in: snapshot, since: [:])
     }
 
     private func save(_ next: Profile) throws {
         try JSONEncoder().encode(next).write(to: file, options: .atomic)
         profile = next
+        unsavedDrafts.removeAll()
     }
 
     public func prepare(_ operation: RouterOperation) throws -> RouterRequest {
+        guard snapshot.access != .read else { throw WorkspaceError.forbidden }
         let expected: String
         if case .send(let botID, _) = operation { expected = effectiveProvider(for: botID) }
         else { expected = "local" }
@@ -81,11 +96,14 @@ public final class RouterHistory {
         let id = profile.requests[key] ?? UUID().uuidString
         let payload = try operation.payload(workspaceID: snapshot.workspaceID, requestID: id,
                                             expectedProvider: expected)
-        if profile.requests[key] == nil {
-            var new = profile
-            new.requests[key] = id
-            try save(new)
+        var next = profile
+        next.requests[key] = id
+        if case .send(let botID, let text) = operation {
+            if next.pending == nil { next.pending = [:] }
+            next.pending?[id] = PendingSend(key: key, botID: botID, provider: expected,
+                                            clearDraft: next.drafts[botID] == text)
         }
+        if profile.requests[key] == nil || next.pending != profile.pending { try save(next) }
         return RouterRequest(body: payload, key: key, id: id)
     }
 
@@ -95,11 +113,43 @@ public final class RouterHistory {
         guard profile.requests[request.key] == request.id else { return }
         var next = profile
         next.requests[request.key] = nil
+        next.pending?[request.id] = nil
         if let botID, let sentDraft, next.drafts[botID] == sentDraft {
             next.drafts[botID] = nil
             next.positions[botID] = nil
         }
         try save(next)
+    }
+
+    public func unconfirmedProvider(for botID: String) -> String? {
+        profile.pending?.values.first { $0.botID == botID && $0.clearDraft }?.provider
+    }
+
+    public func isPending(_ request: RouterRequest) -> Bool {
+        profile.requests[request.key] == request.id
+    }
+
+    // Recover an accepted send if the HTTP reply was lost. Only the same
+    // workspace, bot and exact request ID can acknowledge it. Editing the
+    // draft (even editing back to the original text) detaches it immediately.
+    private func confirmSends(in incoming: RouterSnapshot, since counts: [String: Int]) throws {
+        guard let pending = profile.pending, !pending.isEmpty else { return }
+        var next = profile
+        let owners = Set(pending.values.map(\.botID))
+        for bot in incoming.bots where owners.contains(bot.id) {
+            for message in bot.messages.dropFirst(counts[bot.id] ?? 0) where message.role == "user" {
+                guard let id = message.requestID, let request = pending[id], request.botID == bot.id,
+                      next.requests[request.key] == id else { continue }
+                if request.clearDraft {
+                    guard next.drafts[bot.id]?.trimmingCharacters(in: .whitespacesAndNewlines) == message.text
+                    else { continue }
+                    next.drafts[bot.id] = nil
+                }
+                next.requests[request.key] = nil
+                next.pending?[id] = nil
+            }
+        }
+        if next.pending != profile.pending { try save(next) }
     }
 
     /// A delayed GET may arrive after a POST receipt. Never roll back a
@@ -113,6 +163,10 @@ public final class RouterHistory {
         for old in snapshot.bots {
             guard let count = incoming[old.id], count >= old.messages.count else { throw WorkspaceError.invalid }
             if count > old.messages.count { changed.insert(old.id) }
+        }
+        if profile.pending?.isEmpty == false {
+            let counts = Dictionary(uniqueKeysWithValues: snapshot.bots.map { ($0.id, $0.messages.count) })
+            try confirmSends(in: update, since: counts)
         }
         snapshot = update
         return changed
@@ -148,8 +202,16 @@ public final class RouterHistory {
     public func saveDraft(_ text: String, for id: String) throws {
         _ = try conversation(id)
         var next = profile
+        if let pending = profile.pending, text != profile.drafts[id] {
+            for (key, send) in pending where send.botID == id && send.clearDraft { next.pending?[key]?.clearDraft = false }
+        }
         next.drafts[id] = text.isEmpty ? nil : text
-        try save(next)
+        do { try save(next) }
+        catch {
+            profile = next
+            unsavedDrafts[id] = text
+            throw error
+        }
     }
 
     public func readingPositions() -> [String: Int64] {

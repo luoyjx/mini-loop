@@ -180,10 +180,13 @@ const phoneRouter = (() => {
 
   function snapshot(data, workspaceID) {
     if (!data || typeof data.workspaceID !== 'string' || !data.workspaceID ||
-        !Number.isSafeInteger(data.revision) || !Array.isArray(data.bots) || !data.bots.length ||
+        !Number.isSafeInteger(data.revision) || (data.access != null && !['owner','read','chat'].includes(data.access)) ||
+        (data.capabilities != null && (!Array.isArray(data.capabilities) || !data.capabilities.every(label))) ||
+        !Array.isArray(data.bots) || !data.bots.length ||
         !Array.isArray(data.sources) || !data.sources.every(id => typeof id === 'string')) {
       throw new Error('Router returned an invalid workspace.');
     }
+    if ('baseRevision' in data) throw new Error('Refresh this conversation.');
     if (workspaceID && data.workspaceID !== workspaceID) {
       throw new Error('The Router workspace changed. Disconnect and sign in again.');
     }
@@ -204,6 +207,9 @@ const phoneRouter = (() => {
             label(info.provider) && label(info.model) && metered(info) &&
             (info.firstTokenMs == null || count(info.firstTokenMs)) &&
             (info.estimated == null || typeof info.estimated === 'boolean'))) ||
+          !bot.messages.every((m, i) => m.briefSources == null ||
+            (m.role === 'bot' && Array.isArray(m.briefSources) && new Set(m.briefSources).size === m.briefSources.length &&
+              m.briefSources.every(n => count(n) && n < i && bot.messages[n]?.role === 'user'))) ||
           !bot.messages.every((message, index) => validReceipt(bot, message, index))) {
         throw new Error('Router returned an invalid chat.');
       }
@@ -213,14 +219,44 @@ const phoneRouter = (() => {
     return data;
   }
 
-  async function request(token, path, command) {
+  // Keep the exact revision used for each in-flight request. The UI updates
+  // selection and drafts in place, so only retain immutable message arrays.
+  function cursorFor(data) {
+    if (!data.capabilities?.includes('delta') || !/^[A-Za-z0-9_.-]+$/.test(data.workspaceID)) return null;
+    return {workspaceID:data.workspaceID, revision:data.revision,
+      messages:new Map(data.bots.map(bot => [bot.id, bot.messages]))};
+  }
+
+  function expand(data, base) {
+    if (!Object.hasOwn(data, 'baseRevision')) return data;
+    if (!base || data.workspaceID !== base.workspaceID || data.baseRevision !== base.revision ||
+        !count(data.revision) || data.revision < base.revision || !Array.isArray(data.bots)) {
+      throw new Error('Refresh this conversation.');
+    }
+    const pending = new Set(base.messages.keys());
+    if (data.revision === base.revision && (data.bots.length !== pending.size ||
+        data.bots.some(bot => !pending.has(bot.id) || bot.messages?.length !== 0))) throw new Error('Refresh this conversation.');
+    const bots = data.bots.map(({messageStart, messageCount, messages, ...bot}) => {
+      const before = base.messages.get(bot.id) ?? [];
+      if (messageStart !== before.length || !Array.isArray(messages) ||
+          messageStart + messages.length !== messageCount) throw new Error('Refresh this conversation.');
+      pending.delete(bot.id);
+      return {...bot, messages:messages.length ? before.concat(messages) : before};
+    });
+    if (pending.size) throw new Error('Refresh this conversation.');
+    const {baseRevision, ...result} = data;
+    return {...result, bots};
+  }
+
+  async function request(token, path, command, base) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     try {
       const response = await fetch(path, {
         method:command ? 'POST' : 'GET', signal:controller.signal,
         cache:'no-store', credentials:'omit', redirect:'error', mode:'same-origin', referrerPolicy:'same-origin',
-        headers:{Authorization:'Bearer ' + token, ...(command ? {'Content-Type':'application/json'} : {})},
+        headers:{Authorization:'Bearer ' + token,
+          ...(base ? {'X-Proactive-Base':base.workspaceID + ':' + base.revision} : {}), ...(command ? {'Content-Type':'application/json'} : {})},
         body:command ? JSON.stringify(command) : undefined
       });
       if (response.status === 204 && !command) return null;
@@ -244,7 +280,16 @@ const phoneRouter = (() => {
       let receipt;
       if (command.type === 'send') {
         if (typeof draftID !== 'string' || !draftID) throw new Error('Edit the draft and try again.');
-        receipt = {requestID:draftID};
+        // A failed POST may have reached the Router. A new provider cannot
+        // inherit that send permission, even if a second device changed it.
+        try { receipt = pending.get(key) ?? JSON.parse(storage.getItem(key)); } catch { /* Keep the tab copy. */ }
+        const provider = command.expectedProvider ?? 'local';
+        if (receipt?.requestID === draftID && receipt.provider !== provider) {
+          throw Object.assign(new Error('The reply model changed. Switch back or edit this draft before sending again.'), {status:409});
+        }
+        receipt = {requestID:draftID, provider};
+        pending.set(key, receipt);
+        try { storage.setItem(key, JSON.stringify(receipt)); } catch { /* Keep the tab copy. */ }
       } else {
         const signature = JSON.stringify(command);
         try { receipt = pending.get(key) ?? JSON.parse(storage.getItem(key)); } catch { /* Ignore broken hints. */ }
@@ -255,7 +300,7 @@ const phoneRouter = (() => {
         }
       }
       const result = snapshot(await execute({...command, workspaceID, requestID:receipt.requestID}), workspaceID);
-      if (command.type !== 'send') {
+      if (pending.get(key)?.requestID === receipt.requestID || !pending.has(key)) {
         pending.delete(key);
         try { storage.removeItem(key); } catch { /* The server also deduplicates retries. */ }
       }
@@ -271,7 +316,26 @@ const phoneRouter = (() => {
   function connection(token, initial) {
     const {workspaceID} = initial;
     const storage = tabStorage(workspaceID);
-    const post = commands(workspaceID, storage, data => request(token, '/v1/commands', data));
+    let latest = cursorFor(initial);
+    async function fetchUpdate(path, command) {
+      const base = latest;
+      const raw = await request(token, path, command, base);
+      if (!raw) return null;
+      let data;
+      try {
+        data = snapshot(expand(raw, base), workspaceID);
+      } catch (error) {
+        if (!base || raw.workspaceID !== workspaceID || !Object.hasOwn(raw, 'baseRevision')) throw error;
+        // Refresh only the read. A POST might already have been accepted.
+        data = snapshot(await request(token, '/v1/workspace'), workspaceID);
+        if (command?.type === 'create' && data.bots.some(b => b.id === raw.selectedID)) {
+          data.selectedID = raw.selectedID;
+        }
+      }
+      if (!latest || data.revision >= latest.revision) latest = cursorFor(data);
+      return data;
+    }
+    const post = commands(workspaceID, storage, data => fetchUpdate('/v1/commands', data));
     let timer, refreshing = false;
     function listen(currentRevision, receive, status) {
       async function refresh() {
@@ -279,8 +343,8 @@ const phoneRouter = (() => {
         clearTimeout(timer);
         refreshing = true;
         try {
-          const raw = await request(token, '/v1/workspace?since=' + currentRevision());
-          if (raw) receive(snapshot(raw, workspaceID));
+          const data = await fetchUpdate('/v1/workspace?since=' + currentRevision());
+          if (data) receive(data);
           status(true);
         } catch (error) {
           if (error.status === 401) return disconnect();
@@ -369,7 +433,7 @@ const phoneRouter = (() => {
     fragment = undefined;
   }
 
-  return {authenticate, commands, snapshot, tabStorage, streaming, liveText, effectiveProvider, modelCommand,
+  return {authenticate, commands, cursorFor, expand, snapshot, tabStorage, streaming, liveText, effectiveProvider, modelCommand,
     modelSheet, dollars};
 })();
 

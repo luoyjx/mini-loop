@@ -119,7 +119,7 @@ struct RouterKeyEditor: View {
                     .disabled(secret.isEmpty)
                 }
             }
-            Text("Keys are saved in a private file on this Mac. Anyone connected to this Router can use a saved provider and spend against its budget.")
+            Text("Keys are stored in a private file on this Mac. Devices with chat access can use saved providers and spend the shared budget.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

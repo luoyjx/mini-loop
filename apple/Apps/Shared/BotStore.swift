@@ -47,6 +47,16 @@ final class BotStore {
     private(set) var transmitting = false
     private(set) var controls: [Int64: [RouterControl]] = [:]
     private(set) var sources: [String] = []
+    private(set) var capabilities: Set<String> = []
+    private(set) var access = RouterAccess.chat
+    var readOnly: Bool { access == .read }
+    @ObservationIgnored private var bufferedDrafts: [String: [String: String]] = [:]
+    private(set) var unconfirmedProvider: String?
+    var retryNeedsEdit: Bool { unconfirmedProvider.map { $0 != effectiveProvider } ?? false }
+    #if DEBUG && os(macOS)
+    private(set) var incrementalPolls = 0
+    private(set) var incrementalCommands = 0
+    #endif
     private(set) var models: RouterModels?
     private(set) var provider = "inherit"
     private(set) var effectiveProvider = "local"
@@ -167,7 +177,10 @@ final class BotStore {
     }
 
     var draftOverflow: Int { max(0, draft.utf16.count - BotArchive.messageLimitUTF16) }
-    var canSend: Bool { !transmitting && draftOverflow == 0 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canSend: Bool {
+        !transmitting && syncIssue == nil && !readOnly && !retryNeedsEdit && draftOverflow == 0 &&
+            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     func create(_ name: String) throws {
         if isConnected { return submit(.create(name)) }
@@ -430,13 +443,16 @@ final class BotStore {
         guard current.id == id, draft != value else { return }
         draft = value
         if isConnected { edits[id] = UUID() }
-        do {
-            try archive.saveDraft(value, for: id)
-            if let i = bots.firstIndex(where: { $0.id == id }) {
-                bots[i].draft = value
-                current.draft = value
-            }
-        } catch { notify("Couldn’t save the draft on this device.", warning: true) }
+        do { try archive.saveDraft(value, for: id) }
+        catch {
+            notify("Couldn’t save the draft on this device.", warning: true)
+            if !isConnected { return }
+        }
+        if let router { unconfirmedProvider = router.unconfirmedProvider(for: id) }
+        if let i = bots.firstIndex(where: { $0.id == id }) {
+            bots[i].draft = value
+            current.draft = value
+        }
     }
 
     func send(to id: String) {
@@ -491,6 +507,9 @@ final class BotStore {
             if let router {
                 controls = router.controls(for: current.id)
                 sources = router.sources
+                capabilities = router.snapshot.capabilities
+                access = router.snapshot.access
+                unconfirmedProvider = router.unconfirmedProvider(for: current.id)
                 models = router.models
                 provider = router.provider(for: current.id)
                 effectiveProvider = router.effectiveProvider(for: current.id)
@@ -582,7 +601,14 @@ extension BotStore {
         guard connected == nil else { return }
         flushReadingPosition()
         let history = try RouterHistory(directory: directory, client: client, snapshot: snapshot)
+        if let buffered = bufferedDrafts[history.draftNamespace] {
+            for (botID, text) in buffered { try? history.saveDraft(text, for: botID) }
+        }
         let other = try BotStore(directory: directory, history: history)
+        bufferedDrafts[history.draftNamespace] = nil
+        if !history.unsavedDrafts.isEmpty {
+            other.notify("A draft is in memory only. Check device storage before quitting.", warning: true)
+        }
         other.parent = self
         connectionOpen = false
         connected = other
@@ -592,6 +618,9 @@ extension BotStore {
     func disconnect() {
         guard let parent, parent.connected === self else { return }
         flushReadingPosition()
+        if let router, !router.unsavedDrafts.isEmpty {
+            parent.bufferedDrafts[router.draftNamespace] = router.unsavedDrafts
+        }
         setPolling(false)
         sending?.cancel()
         sending = nil
@@ -615,7 +644,7 @@ extension BotStore {
     }
 
     func chooseProvider(_ id: String) {
-        guard let models, !transmitting, provider != id,
+        guard let models, !transmitting, !readOnly, provider != id,
               id == "local" || id == "inherit" || models.providers.contains(where: { $0.configured && $0.id == id })
         else { return }
         submit(.model(botID: current.id, provider: id, previousProvider: provider))
@@ -665,15 +694,36 @@ extension BotStore {
     func refreshRouter() async -> Bool {
         guard let router else { return false }
         do {
-            let update = try await router.client.fetch(since: router.revision)
+            let update = try await router.client.fetch(updating: router.snapshot)
             guard !Task.isCancelled, parent?.connected === self else { return false }
-            if let update { try apply(update, to: router) }
+            if let update {
+                try apply(update, to: router)
+                #if DEBUG && os(macOS)
+                if update.isIncremental { incrementalPolls += 1 }
+                #endif
+            }
             syncIssue = nil
             return true
         } catch {
-            if !Task.isCancelled { syncIssue = error.localizedDescription }
+            guard !Task.isCancelled, parent?.connected === self else { return false }
+            if !endInvalidSession(error) { syncIssue = error.localizedDescription }
             return false
         }
+    }
+
+    // Transient failures keep the last conversation visible. A revoked
+    // credential or a replacement workspace must end this session.
+    private func endInvalidSession(_ error: Error) -> Bool {
+        let reason: String
+        switch error {
+        case WorkspaceError.unauthorized: reason = "Router access ended."
+        case WorkspaceError.workspaceChanged: reason = "The Router workspace changed."
+        default: return false
+        }
+        let owner = parent
+        disconnect()
+        owner?.notify(reason + " You’re back in local chats. Connect again to continue.", warning: true)
+        return true
     }
 
     func act(_ key: String, on item: RouterControl, in id: String) {
@@ -682,7 +732,7 @@ extension BotStore {
     }
 
     private func submit(_ operation: RouterOperation) {
-        guard let router, parent?.connected === self, !transmitting else { return }
+        guard let router, parent?.connected === self, !transmitting, !readOnly else { return }
         let request: RouterRequest
         do { request = try router.prepare(operation) }
         catch {
@@ -696,9 +746,12 @@ extension BotStore {
             guard let self else { return }
             defer { transmitting = false; sending = nil }
             do {
-                let updated = try await router.client.submit(request)
+                let updated = try await router.client.submit(request, updating: router.snapshot)
                 guard !Task.isCancelled, parent?.connected === self else { return }
                 try apply(updated, to: router)
+                #if DEBUG && os(macOS)
+                if updated.isIncremental { incrementalCommands += 1 }
+                #endif
                 syncIssue = nil
                 switch operation {
                 case .send(let id, let text):
@@ -725,17 +778,25 @@ extension BotStore {
                     try router.finish(request)
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, parent?.connected === self, !endInvalidSession(error) else { return }
+                // A concurrent read may already have observed the receipt.
+                if case .send = operation, !router.isPending(request) { return }
                 let issue: String
                 switch error {
-                case WorkspaceError.stale, WorkspaceError.rejected, WorkspaceError.unauthorized:
+                case WorkspaceError.forbidden:
+                    try? router.finish(request)
+                    access = .read
+                    issue = error.localizedDescription
+                case WorkspaceError.stale, WorkspaceError.rejected:
                     try? router.finish(request)
                     issue = error.localizedDescription
                     if case WorkspaceError.stale = error { await refreshRouter() }
                 default:
                     // The server could have saved the turn before a disconnect.
                     issue = "Couldn’t confirm this request. Retry it unchanged to avoid duplicates."
+                    if case WorkspaceError.disconnected = error { syncIssue = error.localizedDescription }
                 }
+                unconfirmedProvider = router.unconfirmedProvider(for: current.id)
                 commandIssue = issue
                 notify(issue, warning: true)
             }
@@ -743,10 +804,16 @@ extension BotStore {
     }
 
     private func apply(_ snapshot: RouterSnapshot, to router: RouterHistory) throws {
-        let changed = try router.accept(snapshot)
         let id = current.id
+        let pending = router.unconfirmedProvider(for: id)
+        let changed = try router.accept(snapshot)
         let list = router.bots()
         guard let selected = list.first(where: { $0.id == id }) else { throw BotError.missing }
+        if pending != nil, draft == current.draft, selected.draft.isEmpty,
+           router.unconfirmedProvider(for: id) == nil {
+            draft = ""
+            commandIssue = nil
+        }
         bots = list
         current = selected
         reloadFollowUps()

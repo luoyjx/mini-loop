@@ -12,11 +12,60 @@ Tested with Node.js 22.24 and 22.12. The Mac script activates built-in SQLite wh
 
 On Mac open **Window → Connect to Router… → This Mac → Connect**. Then use **Window → Connected iPhone Preview** or open `/connected/phone.html` on the Router origin and enter its token. The ordinary LAN QR preview is a separate static demo.
 
+## Connected office work
+
+The connected clients use the same bot history for recurring work, memory and specialist results. Try the following in a disposable bot. The clock menu inserts examples without sending them.
+
+| Message | What to expect |
+| --- | --- |
+| `Remind me every weekday at 9 AM ET to review the pipeline.` | A dated next occurrence, pause, resume and cancel controls. Use `Move routine 1 to 10 AM.` to reschedule the matching number. |
+| `Send me a morning brief every weekday at 8 AM ET.` | A summary of the current bot's notes and recent verified sources. Ask `What are my routines?` for the schedule. |
+| `Brief me on Atlas every Monday at 9 AM if anything changes.` | A comparison against the last summary. A quiet check updates the control without creating an empty message. |
+| `Prepare me for the Atlas meeting tomorrow at 2 PM PT.` | A one-time preparation an hour before the meeting. A meeting that has already started cannot generate a late nudge. |
+| `Quiet hours from 6 PM to 8 AM ET.` | Routine and project prompts wait for the end of the window. Explicit one-time reminders stay on schedule. Use `Turn off quiet hours.` to stop deferring. |
+| `Watch Atlas` then `Alert me when Atlas is below $1,800.` | A watched local file with a single clear line like `Price: $1,750` triggers below the limit. Equal prices and repeated observations stay quiet. Change the limit with `Change the Atlas price alert to $1,700.` |
+| `Remember my tone preference is concise.` then `What do you remember?` | Review notes with links to the original messages. `Update note #1: Use a warm tone.` uses the number shown. Forgetting a note requires confirmation and removes earlier revisions from future recall. The original transcript and past citations remain. |
+| `Use Atlas notes once: Draft a short update for Maya.` | With a model selected, preview the exact question and up to three matching notes. **Send once** confirms this one request. **Keep local** declines it. A changed note, provider, credential or expired approval cannot authorize another request. |
+
+Use a city zone such as `America/Los_Angeles` or ET, CT, MT, PT or UTC to keep a schedule in that zone. Otherwise the Router records its local zone at creation. Missed periods coalesce on return. Only an awake, running host can deliver on time. [Automatic startup](LAUNCH.md) is opt-in.
+
+### Read a specific MCP resource
+
+In the Router directory, a private `resources.json` file (mode 0600) can name at most 16 resources. The format below is an example. Replace both values with addresses supplied by the server operator. An optional `token` field contains a bearer credential for the configured HTTPS server only.
+
+```json
+{"Launch":{"endpoint":"https://mcp.example.com/mcp","uri":"office://projects/launch"}}
+```
+
+1. Save the private file and ask `What are you watching?`. A file grant takes precedence over a conflicting resource name. An invalid resource grant list disables MCP reads.
+2. Ask `Watch Launch`. The first read establishes a baseline. Later important edits offer a brief. Use **Stop watching** for just this bot. Removing or changing a grant cancels dependent work. Recheck access by asking what is being watched.
+3. The [connector](resource.mjs) uses [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) and [resources/read](https://modelcontextprotocol.io/specification/2025-11-25/server/resources) from MCP 2025-11-25. It accepts a single matching plain text or Markdown item, up to 256 KiB. It handles JSON or SSE replies, has no tools, never follows redirects and can close its own transport session. HTTP on 127.0.0.1 is permitted only without a bearer credential. There is no interactive OAuth or server discovery.
+
+A watch checks remote resources roughly once a minute and local files roughly every three seconds. A specialist can re-read before and after preparing a brief. The remote timestamp is the local observation time. A grant allows the exact resource to be read, cached in the private workspace and quoted in that workspace. The connector never sends the chat to the MCP server. Project updates for the same watch are coalesced for five minutes and rechecked before delivery.
+
+### Issue and revoke device access
+
+Run these commands on the Router host. Supply an unused absolute output path in a private directory. The command prints the grant ID, label, scope and expiry. It writes the secret **only** to the new mode-0600 output file. Transfer that credential privately, then remove your extra copy. Keep it out of chat, URLs and version control.
+
+```sh
+node proactive-router/devices.mjs issue "Work phone" "$HOME/proactive-phone.key" --scope chat --days 30
+node proactive-router/devices.mjs list
+node proactive-router/devices.mjs revoke DEVICE_ID
+```
+
+The default is read-only for 30 days. Use 1–365 days. Read access includes all conversations, published sources, usage and streamed replies. Chat access also allows commands, watches, settings selection and spending against the shared model budget. This is a single user's workspace. Revoking a device denies the next request, including a stream poll. Already displayed text cannot be recalled. Use `--data` to target a nondefault Router directory.
+
+### Incremental updates
+
+An authenticated client that has a complete snapshot can send `X-Proactive-Base: WORKSPACE_ID:REVISION` on both workspace reads and commands. A valid delta includes all bots in current order, fresh controls and settings, plus each bot's `messageStart`, `messageCount` and appended `messages`. Absolute citation indexes remain stable. The last 64 served revisions are eligible. Restart and expired bases fall back to a full response. An invalid delta prompts a fresh GET. Never replay a write to repair a read. SQLite still stores a complete workspace body per commit.
+
+See [acceptance checks](../docs/audits/proactive-complete-2026-12-31.md) for test conditions, network sizes and remaining limitations.
+
 ### Optional model replies
 
 See the [six-provider reference](providers/README.md) for the exact model IDs, request formats, official prices and region notes. The Router needs no model SDK. It ignores repository credentials, environment API keys and unrecognized model IDs. A fresh workspace uses local rules exclusively.
 
-On the Mac running the service, connect with **This Mac** and open **Models & usage**. Save a provider key. Choose a specific provider for one bot or change the workspace default. Web and iOS clients can choose only already configured providers. Choosing **Local only** opts a bot out. Workspace access allows spending the shared budget and changing bot preferences. Treat this as a single-user service.
+On the Mac running the service, connect with **This Mac** and open **Models & usage**. Save a provider key. Choose a specific provider for one bot or change the workspace default. Chat-enabled web and iOS clients can choose only already configured providers. Choosing **Local only** opts a bot out. Chat access allows spending the shared budget and changing bot preferences. Treat this as a single-user service.
 
 The Mac writes `models.json` in the private Router directory, in plaintext with mode 0600. Keep this directory and backups private. The file contains exactly `providers`, `defaultProvider`, `dailyBudgetUSD` and `maxOutputTokens`. Under `providers`, each configured ID maps to an object with just a `key` field. IDs are `openai`, `anthropic`, `gemini`, `qwen`, `deepseek` and `glm`. A template with all providers disabled is below.
 
@@ -26,11 +75,11 @@ The Mac writes `models.json` in the private Router directory, in plaintext with 
 
 Use the Mac editor to preserve its canonical sorted JSON encoding. It refuses to overwrite files in a different format, externally modified values or files with unsafe permissions. A valid change is picked up without restarting. A missing or unreadable configuration disables cloud dispatch. No API call can set an endpoint, edit keys, override model IDs or grant access to project files.
 
-**Dispatch and context.** A send includes the actual `expectedProvider`. A stale choice cannot silently send to another provider. Rule-based reminders, explicit notes, watch commands and specialist requests run locally. Other requests can go to one configured model. At most four completed cloud exchanges with the same bot and provider epoch accompany the new request, within a 12,000-byte history selection limit including the current request and system instructions. The current request is always retained. Switching providers or rotating a key clears eligibility for past context. Manual copies of sensitive material in the new request still go to the selected provider.
+**Dispatch and context.** A send includes the actual `expectedProvider`. A stale choice cannot silently send to another provider. Rule-based reminders, explicit notes, watch commands and specialist requests run locally. Other requests can go to one configured model. At most four completed cloud exchanges with the same bot and provider epoch accompany the new request, within a 12,000-byte history selection limit including the current request and system instructions. The current request is always retained. Switching providers or rotating a key clears eligibility for past context. Manual copies of sensitive material in the new request still go to the selected provider. Confirmed one-time note shares use a separate prompt with no chat history.
 
 **Streaming and cost.** The server commits the user message and waits for a per-bot slot. There is one active generation per bot, up to three concurrently across the workspace, with up to five pending turns per bot including the active one. Each reply uses one outbound stream. While a stop control is present, clients read cumulative partial text from authenticated `GET /v1/streams`. Partial replies stay in memory. A successful completion writes the answer and settles usage together. Selecting a model, editing drafts and reading status do not call a provider.
 
-The default estimate limit is $1 per UTC day. Set $0 to pause new paid requests. Limits allow $0–1,000 per day and 64–2,048 output tokens per reply, initially 512. The ledger reserves a conservative short-prompt estimate before dispatch and adjusts it on final usage. Estimates include cached input pricing where reported and use peak DeepSeek prices. Unknown charges, interrupted requests and canceled in-flight streams retain the reservation as an estimate. A stop cannot undo an accepted request. The limit controls admission to new requests. It cannot guarantee a provider invoice amount. No automatic provider switch or retry occurs after an uncertain result. Choose **Try again** to make a new request.
+The default estimate limit is $1 per UTC day. Set $0 to pause new paid requests. Limits allow $0–1,000 per day and 64–2,048 output tokens per reply, initially 512. The ledger reserves a conservative short-prompt estimate before dispatch and adjusts it on final usage. Estimates include cached input pricing where reported and use peak DeepSeek prices. Unknown charges, interrupted requests and canceled in-flight streams retain the reservation as an estimate. A stop cannot undo an accepted request. The limit controls admission to new requests. Actual invoices may differ. No automatic provider switch or retry occurs after an uncertain result. Choose **Try again** to make a new request.
 
 **Intent handling.** “Could you remind me to call Legal in 10 minutes?” uses the local time parser. “Can you put together a brief for Atlas?” goes to the read-only specialist. For a less explicit request the model can propose a reminder or brief referencing words in that request. The Router validates the proposal and requires a user choice. Generated text cannot issue a tool call, start a file watch or send a message. See the [integration record](../docs/audits/proactive-models-2026-12-30.md).
 
@@ -43,7 +92,7 @@ The default estimate limit is $1 per UTC day. Set $0 to pause new paid requests.
 
 ### Connection and data boundary
 
-The default private directory is `~/Library/Application Support/dev.miniloop.proactive/Router` (mode 0700). It contains `workspace.sqlite`, `connection.json`, `access-token` and optionally `sources.json` and `models.json`. Keep the token and connection file private. Possession grants the whole single-user workspace, including all bots and access to granted sources. Bot IDs separate topics within that trust boundary. To rotate credentials, stop the service, move the private token out of the directory, restart and reconnect trusted clients. The login job's logs contain startup and operational messages.
+The default private directory is `~/Library/Application Support/dev.miniloop.proactive/Router` (mode 0700). It contains `workspace.sqlite`, `connection.json`, `access-token` and optionally `sources.json`, `resources.json`, device grants and `models.json`. Keep the token and connection file private. The original owner token grants the whole single-user workspace, including all bots and access to granted sources. Bot IDs separate topics within that trust boundary. To rotate the owner token, stop the service, move the private token out of the directory, restart and reconnect trusted clients. Revoke any separate device grants individually. The login job's logs contain startup and operational messages.
 
 Only `http://127.0.0.1:48762` is enabled by default. A phone on another device needs an explicit HTTPS endpoint reachable from it. For example, replace the placeholders below with a private host, its local interface address and a certificate chain trusted by the phone.
 
@@ -53,10 +102,14 @@ node proactive-router/service.mjs \
   --cert /private/tls/chain.pem --key /private/tls/key.pem
 ```
 
-Use the HTTPS origin in the native connection form or add `/connected/phone.html` for the web client. Enter the token privately. Do not paste it into chat or a URL. Both listeners use the same owner. There is no public relay, automatic pairing, per-device revocation, cross-origin API or account service.
+Use the HTTPS origin in the native connection form or add `/connected/phone.html` for the web client. Enter the token privately. Do not paste it into chat or a URL. Both listeners use the same owner. There is no public relay, automatic pairing, cross-origin API or account service.
 
 | Module | Responsibility |
 | --- | --- |
+| [devices](devices.mjs) | Issue individual expiring tokens locally. Check read or chat access on requests and re-check grants after receiving a write body. |
+| [routines](routines.mjs) and [routine time](routine-time.mjs) | Wall-clock recurrence, meeting preparation, quiet hours, deduplication, verified source selection and pause/resume. |
+| [memory](memory.mjs) | Manage note versions, source links and consent for one model reply without adding prior shares to ordinary context. |
+| [resource](resource.mjs) and [threshold](threshold.mjs) | Read one pinned MCP resource. Separately, compare explicit USD prices in watched local files. |
 | [service](service.mjs) | Connected web assets, exact Host and Origin checks, bearer authentication and bounded JSON commands. GET `/v1/workspace?since=N` returns 204 on an unchanged revision. POST `/v1/commands` returns the committed snapshot. |
 | [store](store.mjs) | Exclusive SQLite owner, versioned workspace and atomic request receipts. Replays return current state. Reusing a request ID with different input fails. |
 | [conversation](conversation.mjs) | Lightweight English rules shared with the [offline phone client](../docs/proactive/phone.js), bot identity, note citations, versioned actions and reminder delivery conditions. |
@@ -67,7 +120,7 @@ Use the HTTPS origin in the native connection form or add `/connected/phone.html
 | [source](source.mjs) | Only explicitly named regular .md and .txt files up to 256 KiB. A watch polls about every three seconds. Content versions suppress repeats. Read failures pause the watch and offer recovery. |
 | [brief harness](brief-harness.mjs) and [worker](brief-worker.mjs) | Bounded child process, selected inputs over stdin, deterministic extraction of project context, risks and next steps. No external messages, writes to project files or model calls. |
 
-The private database contains plaintext, including watched file snapshots while needed and excerpts in conversation history. Stopping a watch drops its cursor. Old posts and receipts remain. The service serializes the workspace on writes and delivers a full client snapshot when changed. This favors a single user's prototype over large shared archives. Checks observe stable snapshots and may miss edits between polls. Only matching, current inputs can finish a job. A receipt records the job identity and content hashes. It conveys no third-party approval.
+The private database contains plaintext, including watched file or MCP snapshots while needed and excerpts in conversation history. Stopping a watch drops its cursor. Old posts and receipts remain. The service serializes the workspace on writes and delivers a message delta to current clients with a recent base revision. This favors a single user's prototype over large shared archives. Checks observe stable snapshots and may miss edits between polls. Only matching, current inputs can finish a job. A receipt records the job identity and content hashes. It conveys no third-party approval.
 
 Run `node --test --test-concurrency=1 proactive-router/*.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js` and see the [integration record](../docs/audits/proactive-router-2026-12-30.md).
 
