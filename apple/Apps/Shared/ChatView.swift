@@ -8,6 +8,18 @@ import AppKit
 func composerAcceptsReturn(_ responder: NSResponder?, modifiers: EventModifiers) -> Bool {
     modifiers.isEmpty && (responder as? NSTextInputClient)?.hasMarkedText() != true
 }
+
+// AppKit can select the whole restored draft when it gives the first field
+// focus. Only collapse that initial full selection, never a marked range.
+@MainActor
+func resumeDraft(_ text: String, in editor: NSTextView) {
+    guard !text.isEmpty, editor.isEditable, !editor.hasMarkedText(), editor.string == text,
+          editor.selectedRanges.count == 1,
+          editor.selectedRange() == NSRange(location: 0, length: text.utf16.count) else { return }
+    let caret = NSRange(location: text.utf16.count, length: 0)
+    editor.setSelectedRange(caret)
+    editor.scrollRangeToVisible(caret)
+}
 #endif
 
 struct ChatView: View {
@@ -99,10 +111,12 @@ private struct Timeline: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     private let spacing: CGFloat = 15
     @ViewState private var firstVisible: Int64?
-    @ViewState private var reviewing = false
+    @ViewState private var awayFromPageEnd = false
     @ViewState private var ready = false
     let bot: Bot
     let inset: CGFloat
+    // The bottom of a historical page is not necessarily the end of the chat.
+    private var reviewing: Bool { store.hasLater || awayFromPageEnd }
 
     var body: some View {
         let snapshot = store.messages
@@ -117,7 +131,7 @@ private struct Timeline: View {
                                 let anchor = store.messages.first?.id
                                 store.loadEarlier()
                                 if let anchor { proxy.scrollTo(anchor, anchor: .bottom) }
-                            }.interactive(.link).foregroundStyle(Color.accentColor).padding(.vertical, 10)
+                            }.interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
                         }
                         ForEach(Array(snapshot.enumerated()), id: \.element.id) { index, line in
                             let previous = index == 0 ? nil : snapshot[index - 1]
@@ -133,13 +147,21 @@ private struct Timeline: View {
                                     if ready && reviewing { store.markReading(line.id, for: bot.id) }
                                 }
                         }
+                        if store.hasLater {
+                            Button("Later messages") {
+                                let anchor = store.messages.last?.id
+                                store.loadLater()
+                                if let anchor { proxy.scrollTo(anchor, anchor: .top) }
+                            }.interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
+                                .padding(.bottom, returnInset == 0 ? 44 : 0)
+                        }
                         Color.clear.frame(height: 1).id("tail")
                     }
                     .frame(maxWidth: 735).padding(.horizontal, inset).padding(.top, 24)
                     .frame(maxWidth: .infinity)
                     .onGeometryChange(for: Bool.self) { layout in
                         layout.frame(in: .scrollView).maxY > height + 48
-                    } action: { reviewing = $0 }
+                    } action: { awayFromPageEnd = $0 }
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
@@ -158,7 +180,7 @@ private struct Timeline: View {
                         .interactive(.send).help("Back to answer")
                         .padding(.bottom, 4)
                     } else if reviewing && ready {
-                        Button { jumpToLatest(proxy) } label: {
+                        Button { store.jumpToLatest() } label: {
                             Image(systemName: "arrow.down").font(.body.weight(.semibold))
                                 .frame(width: 36, height: 36)
                                 .background(Color.paper, in: Circle())
@@ -192,7 +214,10 @@ private struct Timeline: View {
                         proxy.scrollTo("tail", anchor: .bottom)
                     }
                 }
-                .onChange(of: snapshot.last?.id) { jumpToLatest(proxy) }
+                .onChange(of: store.latestRequest) {
+                    guard store.current.id == bot.id, store.latestRequest != nil else { return }
+                    jumpToLatest(proxy)
+                }
                 .onChange(of: store.sourceVisit) { previous, visit in
                     guard store.current.id == bot.id, let target = visit ?? previous,
                           store.expandedSourceID == target.answerID else { return }
@@ -209,7 +234,14 @@ private struct Timeline: View {
     }
 
     private func jumpToLatest(_ proxy: ScrollViewProxy) {
-        withAnimation(reduced ? nil : .easeOut(duration: 0.16)) {
+        let request = store.latestRequest
+        withAnimation(reduced ? nil : .easeOut(duration: 0.16), completionCriteria: .removed) {
+            proxy.scrollTo("tail", anchor: .bottom)
+        } completion: {
+            // When the old page was replaced, the lazy stack now knows the
+            // measured heights of the final rows. Settle on the true tail.
+            guard store.current.id == bot.id, store.latestRequest == request,
+                  !store.hasLater, store.sourceVisit == nil else { return }
             proxy.scrollTo("tail", anchor: .bottom)
         }
     }
@@ -353,6 +385,9 @@ private struct ConversationLine: View {
 private struct Composer: View {
     @Environment(BotStore.self) private var store
     @FocusState private var writing: Bool
+    #if os(macOS)
+    @ViewState private var receivedFocus = false
+    #endif
     let bot: Bot
     private var draft: Binding<String> {
         Binding(get: { store.current.id == bot.id ? store.draft : "" },
@@ -370,6 +405,19 @@ private struct Composer: View {
                     .font(.title3).textFieldStyle(.plain).lineLimit(1...6)
                     .focused($writing).padding(.vertical, 9)
                     #if os(macOS)
+                    .onChange(of: writing, initial: true) {
+                        guard writing, !receivedFocus else { return }
+                        receivedFocus = true
+                        guard !bot.draft.isEmpty else { return }
+                        // Allow AppKit to install the field editor and its initial selection.
+                        Task { @MainActor in
+                            await Task.yield()
+                            guard writing, store.current.id == bot.id, NSEvent.pressedMouseButtons == 0,
+                                  store.nameEditor == nil, !store.previewOpen,
+                                  let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+                            resumeDraft(bot.draft, in: editor)
+                        }
+                    }
                     .onKeyPress(keys: [.return], phases: .down) { key in
                         guard composerAcceptsReturn(NSApp.keyWindow?.firstResponder, modifiers: key.modifiers)
                         else { return .ignored }

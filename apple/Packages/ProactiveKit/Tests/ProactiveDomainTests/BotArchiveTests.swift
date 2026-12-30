@@ -136,6 +136,92 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func openingAroundASequenceReadsANeighborhoodAndCanPageBothWays() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = try archive.create(named: "Launch")
+        var all: [BotMessage] = []
+        for i in 1...130 {
+            all += try archive.send("Review item \(i)", to: id)
+            if i % 7 == 0 { try archive.send("Unrelated", to: Bot.originalID) }
+        }
+        let first = try archive.messagePage(for: id, around: all[10].id)
+        #expect(!first.hasEarlier && first.hasLater)
+        #expect(first.lines == Array(all.prefix(41)))
+        let mid = try archive.messagePage(for: id, around: all[130].id)
+        #expect(mid.hasEarlier && mid.hasLater)
+        #expect(mid.lines == Array(all[101...160]))
+        let older = try archive.messages(for: id, before: all[101].id)
+        let newer = try archive.messages(for: id, after: all[160].id)
+        let tail = try archive.messages(for: id, after: all[220].id)
+        #expect(first.lines + older + mid.lines + newer + tail == all)
+        #expect(try archive.messages(for: id, after: all[259].id).isEmpty)
+        let latest = try archive.messagePage(for: id)
+        let nearEnd = try archive.messagePage(for: id, around: all[233].id)
+        #expect(nearEnd.hasEarlier && !nearEnd.hasLater)
+        #expect(nearEnd.lines == latest.lines && latest.lines == Array(all.suffix(60)))
+        let whole = try archive.messagePage(for: id, around: all[130].id, limit: 500)
+        #expect(!whole.hasEarlier && !whole.hasLater && whole.lines == all)
+        #expect(throws: BotError.missing) { try archive.messagePage(for: Bot.originalID, around: all[10].id) }
+        for limit in [0, 501] {
+            #expect(throws: BotError.input) { try archive.messagePage(for: id, around: all[10].id, limit: limit) }
+            #expect(throws: BotError.input) { try archive.messages(for: id, after: all[10].id, limit: limit) }
+        }
+    }
+}
+
+@Test func seekingToAnAnswerKeepsItsSourceWhenTheQuestionIsJustOutsideThePage() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = try archive.create(named: "Launch")
+        let note = try archive.send("Remember that Maya owns Atlas.", to: id)
+        let turn = try archive.send("Who owns Atlas?", to: id)
+        try archive.send("Actually, Jordan owns Atlas.", to: id)
+        try archive.send("Who owns Atlas?", to: id)
+        let centered = try archive.messagePage(for: id, around: turn[1].id, limit: 1)
+        let next = try archive.messages(for: id, after: turn[0].id, limit: 1)
+        #expect(centered.hasEarlier && centered.hasLater)
+        #expect(centered.lines == [turn[1]] && next == centered.lines)
+        #expect(next.first?.source?.id == note[0].id)
+    }
+}
+
+@Test func newAnswersAndReopenedPagesKeepIdenticalSourcesAcrossCorrectionsAndBots() throws {
+    try withBotDirectory { folder in
+        let db = try BotArchive(directory: folder)
+        let a = try db.create(named: "Operations")
+        let b = try db.create(named: "Partner notes")
+        let first = try db.send("Remember that Maya is responsible for Atlas.", to: a)
+        let other = try db.send("Remember that Casey owns Atlas.", to: b)
+        let date = try db.send("Remember that the Atlas DATE IS June 12.", to: a)
+        var expected: [BotMessage] = []
+        func ask(_ text: String, _ ids: [Int64]) throws {
+            let pair = try db.send(text, to: a)
+            #expect(pair.count == 2 && pair[0].sources.isEmpty)
+            #expect(pair[1].sources.map(\.id) == ids)
+            #expect(try db.messages(for: a, limit: 2) == pair)
+            expected.append(pair[1])
+        }
+        try ask("Who owns Atlas?", [first[0].id])
+        try ask("When is the Atlas date?", [date[0].id])
+        let second = try db.send("Actually, Jordan is now responsible for Atlas.", to: a)
+        #expect(second[1].sources.isEmpty)
+        try ask("Who’s responsible for Atlas?", [second[0].id])
+        let third = try db.send("Correction: Ari now owns Atlas.", to: a)
+        try ask("What do you remember about Atlas?", [third[0].id, date[0].id])
+        try ask("Who is the owner of Atlas?", [third[0].id])
+        try ask("Who owns AtlasX?", [])
+        try ask("What do you remember?", [])
+        let peer = try db.send("Who owns Atlas?", to: b)
+        #expect(peer[1].source?.id == other[0].id && peer[1].text == "Casey owns Atlas.")
+        let reopened = try BotArchive(directory: folder)
+        for answer in expected {
+            let result = try reopened.messagePage(for: a, around: answer.id, limit: 1)
+            #expect(result.lines == [answer])
+        }
+    }
+}
+
 @Test func botRecallNeverUsesAnotherBotsMessagesOrNotes() throws {
     try withBotDirectory { folder in
         let archive = try BotArchive(directory: folder)

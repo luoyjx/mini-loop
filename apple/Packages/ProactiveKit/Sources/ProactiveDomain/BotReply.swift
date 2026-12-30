@@ -29,25 +29,26 @@ public enum BotReply {
     /// Only accepted corrections enter the notes index. Historical chat and
     /// unsuccessful corrections must not become instructions on a later read.
     static func response(to text: String, botName: String, previous: [String],
-                         context: Context) -> (text: String, corrected: Bool) {
+                         context: Context) -> (text: String, corrected: Bool, sources: [Int]) {
         guard context == .notes else {
-            return (chat(text, botName: botName, previous: previous, context: context), false)
+            return (chat(text, botName: botName, previous: previous, context: context), false, [])
         }
         let memory = Memory(previous)
         if let change = correction(text) {
             guard memory.answer(for: change.key) != nil else {
-                return ("\(change.key.missing) To save it, say “Remember that \(change.detail)”", false)
+                return ("\(change.key.missing) To save it, say “Remember that \(change.detail)”", false, [])
             }
-            return (change.confirmation, true)
+            return (change.confirmation, true, [])
         }
         if let key = memoryQuestion(text) {
-            return (memory.answer(for: key)?.text ?? key.missing, false)
+            guard let answer = memory.answer(for: key) else { return (key.missing, false, []) }
+            return (answer.text, false, answer.sources)
         }
         if memory.notes.isEmpty {
             return (normalized(text) == "你记得什么" ? "你还没有让我记住什么。" :
-                    "You haven’t asked me to remember anything in this chat yet.", false)
+                    "You haven’t asked me to remember anything in this chat yet.", false, [])
         }
-        return (memory.notes.map { "• \($0.detail)" }.joined(separator: "\n"), false)
+        return (memory.notes.map { "• \($0.detail)" }.joined(separator: "\n"), false, [])
     }
 
     private static func chat(_ text: String, botName: String, previous: [String], context: Context) -> String {
@@ -100,6 +101,7 @@ public enum BotReply {
 
         // Summary order is stable. Topic recall walks writes newest first,
         // skipping superseded slots and stopping at a fourth match.
+        private let patterns = FactPatterns()
         private(set) var notes: [Entry] = []
         private var facts: [MemoryKey: Int] = [:]
         private var writes: [(slot: Int, source: Int)] = []
@@ -110,7 +112,11 @@ public enum BotReply {
 
         mutating func add(_ text: String, at index: Int) {
             let explicit = note(text)
-            let fact = explicit.flatMap(Fact.init) ?? correction(text)
+            let fact: Fact? = if let explicit {
+                Fact(explicit, using: patterns)
+            } else {
+                correction(text, using: patterns)
+            }
             if let fact, let slot = facts[fact.key] {
                 notes[slot] = Entry(detail: fact.detail, source: index)
                 writes.append((slot, index))
@@ -157,15 +163,24 @@ public enum BotReply {
         }
     }
 
+    // Compile once per replay. Regex instances stay local to the caller.
+    private struct FactPatterns {
+        let owner = #/(\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*){0,2}) (?:(?:now )?owns|is (?:now )?responsible for) ([A-Za-z0-9][A-Za-z0-9 -]*?)\.?/#
+        let date = #/(?i)([a-z0-9][a-z0-9 -]* date) is (?:now )?(([a-z]+) ([0-9]{1,2})(?:, ([0-9]{4}))?)\.?/#
+    }
+
     private struct Fact {
         let key: MemoryKey
         let detail: String
         let confirmation: String
 
-        init?(_ detail: String) {
+        init?(_ detail: String, using patterns: FactPatterns) {
             // Match one owner in an explicit statement. A reviewer or
             // approver is not necessarily the owner.
-            if let match = detail.wholeMatch(of: #/(\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*){0,2}) (?:(?:now )?owns|is (?:now )?responsible for) ([A-Za-z0-9][A-Za-z0-9 -]*?)\.?/#) {
+            // Most project notes contain neither a transfer nor a deadline.
+            // Skip the full grammars only when a required phrase is absent.
+            if detail.contains(" owns ") || detail.contains(" responsible for "),
+               let match = detail.wholeMatch(of: patterns.owner) {
                 let person = String(match.1)
                 let subject = String(match.2)
                 let excluded: Set<Substring> = ["i", "we", "he", "she", "they", "who", "nobody", "no",
@@ -178,7 +193,8 @@ public enum BotReply {
                 return
             }
             // A single named date with a full US month.
-            guard let match = detail.wholeMatch(of: #/(?i)([a-z0-9][a-z0-9 -]* date) is (?:now )?(([a-z]+) ([0-9]{1,2})(?:, ([0-9]{4}))?)\.?/#),
+            guard detail.range(of: " date is ", options: .caseInsensitive) != nil,
+                  let match = detail.wholeMatch(of: patterns.date),
                   let month = Self.months.firstIndex(of: match.3.lowercased()),
                   let day = Int(match.4) else { return nil }
             let year = match.5.flatMap { Int($0) } ?? 2000
@@ -224,20 +240,22 @@ public enum BotReply {
             let phrase = topicWords(String(words.dropFirst(prefix.count)))
             return phrase.isEmpty ? nil : .topic(phrase)
         }
-        if let match = words.wholeMatch(of: #/(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)/#) {
+        if words.hasSuffix(" date"),
+           let match = words.wholeMatch(of: #/(?:what is|what's|when is) ([a-z0-9][a-z0-9 -]* date)/#) {
             return .date(subjectKey(String(match.1)))
         }
-        if let match = words.wholeMatch(of: #/(?:who owns|who(?: is|'s) (?:responsible for|the owner of)) ([a-z0-9][a-z0-9 -]*)/#),
+        if words.hasPrefix("who"),
+           let match = words.wholeMatch(of: #/(?:who owns|who(?: is|'s) (?:responsible for|the owner of)) ([a-z0-9][a-z0-9 -]*)/#),
            let subject = ownerSubject(String(match.1)) {
             return .owner(subject)
         }
         return nil
     }
 
-    private static func correction(_ text: String) -> Fact? {
+    private static func correction(_ text: String, using patterns: FactPatterns? = nil) -> Fact? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         for prefix in ["actually, ", "correction: "] where text.lowercased().hasPrefix(prefix) {
-            return Fact(String(text.dropFirst(prefix.count)))
+            return Fact(String(text.dropFirst(prefix.count)), using: patterns ?? FactPatterns())
         }
         return nil
     }

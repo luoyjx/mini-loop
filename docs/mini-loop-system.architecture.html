@@ -6043,8 +6043,8 @@
         <text data-detail="context" x="212.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">office-v1.json · read only</text>
         </g>
 
-        <g id="node-AppleStore" data-node-id="AppleStore" data-node-label="Device-local SQLite" tabindex="0" role="button" aria-label="Focus Device-local SQLite, History and reading positions, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="database" data-node-sublabel="History and reading positions" data-node-context="Proactive · one continuous conversation per bot">
-          <title>Device-local SQLite · History and reading positions · Proactive · one continuous conversation per bot</title>
+        <g id="node-AppleStore" data-node-id="AppleStore" data-node-label="Device-local SQLite" tabindex="0" role="button" aria-label="Focus Device-local SQLite, Seek by bot and message ID, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="database" data-node-sublabel="Seek by bot and message ID" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Device-local SQLite · Seek by bot and message ID · Proactive · one continuous conversation per bot</title>
           <rect x="485" y="7440" width="265" height="82" rx="6" class="c-mask"/>
           <rect x="485" y="7440" width="265" height="82" rx="6" class="c-database" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(491 7446) scale(0.6875)">
@@ -6052,7 +6052,7 @@
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-detail-anchor x="617.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Device-local SQLite</text>
-        <text data-detail="context" x="617.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">History and reading positions</text>
+        <text data-detail="context" x="617.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Seek by bot and message ID</text>
         </g>
 
         <g id="node-AppleDomain" data-node-id="AppleDomain" data-node-label="Offline replies" tabindex="0" role="button" aria-label="Focus Offline replies, Dates, owners, topics and sources, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Dates, owners, topics and sources" data-node-context="Proactive · one continuous conversation per bot">
@@ -6094,8 +6094,8 @@
         <text data-detail="context" x="1832.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Local WebKit · optional LAN</text>
         </g>
 
-        <g id="node-PhoneWeb" data-node-id="PhoneWeb" data-node-label="Phone web demo" tabindex="0" role="button" aria-label="Focus Phone web demo, Local drafts and reading position, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Local drafts and reading position" data-node-context="Proactive · one continuous conversation per bot">
-          <title>Phone web demo · Local drafts and reading position · Proactive · one continuous conversation per bot</title>
+        <g id="node-PhoneWeb" data-node-id="PhoneWeb" data-node-label="Phone web demo" tabindex="0" role="button" aria-label="Focus Phone web demo, Paged chat · separate drafts, Proactive · one continuous conversation per bot" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Paged chat · separate drafts" data-node-context="Proactive · one continuous conversation per bot">
+          <title>Phone web demo · Paged chat · separate drafts · Proactive · one continuous conversation per bot</title>
           <rect x="2105" y="7440" width="265" height="82" rx="6" class="c-mask"/>
           <rect x="2105" y="7440" width="265" height="82" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(2111 7446) scale(0.6875)">
@@ -6105,7 +6105,7 @@
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-detail-anchor x="2237.5" y="7479" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Phone web demo</text>
-        <text data-detail="context" x="2237.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Local drafts and reading position</text>
+        <text data-detail="context" x="2237.5" y="7495" class="t-muted" font-size="9" text-anchor="middle">Paged chat · separate drafts</text>
         </g>
 
         <g id="node-ReferenceRouter" data-node-id="ReferenceRouter" data-node-label="Router Agent · Node.js sample" tabindex="0" role="button" aria-label="Focus Router Agent · Node.js sample, Replies, reminders and triage, Router Agent research sample · standalone, no client connection" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Replies, reminders and triage" data-node-context="Router Agent research sample · standalone, no client connection">
@@ -6776,8 +6776,9 @@
         <ul>
           <li>&bull; The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.</li>
           <li>&bull; Each bot keeps the full draft. Above 4,000 UTF-16 code units, the composer shows the excess and blocks sending. Mac and web leave Return to the input method during composition.</li>
-          <li>&bull; Each bot resumes locally after reopening. SwiftUI reads its saved message ID from SQLite and loads older pages as needed. The web preview keeps a separate index, offset and message count in browser storage. Sending or reaching the end clears the position.</li>
-          <li>&bull; The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot remembers dates and owners separately. A topic question finds up to three current notes in that bot. Expand an answer to see the original messages, even after a correction. View in chat locates a source within this bot. Back to answer returns to the cited reply with the draft intact. This return point is temporary.</li>
+          <li>&bull; Each bot resumes locally. SwiftUI seeks to its saved message in SQLite and opens up to 60 rows. Readers can load earlier or later pages. Sending or reaching the end clears the position.</li>
+          <li>&bull; The web preview keeps the full conversation in browser storage and renders up to 180 messages around the reader. Reading positions use absolute indices. Bot selection and drafts are saved separately. Reopening ignores a selection from an outdated transcript. A conflicting copy in session storage lasts until the tab closes. Each sent turn records its draft revision. A failed save keeps the current input for retry.</li>
+          <li>&bull; The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot remembers dates and owners separately. A topic question finds up to three current notes in that bot. New native replies use the sources found during recall. Earlier answers reconstruct sources as of that turn, even after a correction. View in chat locates a source within this bot. Back to answer returns to the cited reply with the draft intact. This return point is temporary.</li>
           <li>&bull; The Apple archive bots-v1.sqlite stores bots, selection, drafts and ordered messages. The first saved position adds reading_positions. Sending clears the draft and position in one transaction. The first import reads the chat in office-v1.json if present and leaves the original file intact.</li>
           <li>&bull; The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.</li>
           <li>&bull; The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services.</li>

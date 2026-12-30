@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, isSendKey, draftOverflow} = require('./phone.js');
+const {draftStore, sendDraft, historyRange, selectionStore} = require('./phone.js');
 
 const fixture = {};
 vm.runInNewContext(fs.readFileSync(__dirname + '/work-sample.js', 'utf8'), fixture);
@@ -369,6 +370,79 @@ test('reading resumes on the same bubble after switching bots, reflow and an app
   assert.equal(y, end());
 });
 
+test('history seeks absolute rows at either end or in the middle of a long chat', () => {
+  assert.deepEqual(historyRange(0, -1), {first:0, end:0});
+  assert.deepEqual(historyRange(44, 43), {first:0, end:44});
+  for (const count of [179, 180, 181, 1000, 10000]) {
+    for (const index of [0, 10, Math.floor(count / 2), count - 1]) {
+      const {first, end} = historyRange(count, index);
+      assert(first >= 0 && first <= index && end > index && end <= count);
+      assert.equal(end - first, Math.min(count, 180));
+    }
+  }
+});
+
+test('only requested answers get sources, even if the question or correction is off screen', () => {
+  const state = fresh(), bot = selected(state);
+  say(state, 'Remember that Maya owns Atlas.');
+  const original = bot.messages.at(-2);
+  say(state, 'Who owns Atlas?');
+  const answer = bot.messages.length - 1;
+  say(state, 'Actually, Jordan Lee owns Atlas.');
+  const correction = bot.messages.at(-2);
+  say(state, 'Who owns Atlas?');
+  const last = bot.messages.length - 1;
+  assert.deepEqual([...memorySources(bot.messages, answer, answer + 1)], [[answer, [original]]]);
+  assert.deepEqual([...memorySources(bot.messages, last, last + 1)], [[last, [correction]]]);
+  assert.equal(memorySources(bot.messages, answer + 1, last).size, 0);
+});
+
+test('a page edge is not the last message, and scroll preserves the first visible absolute row', () => {
+  const lines = [], entries = new Map();
+  const storage = () => ({
+    getItem:key => entries.get(key), setItem:(key, value) => entries.set(key, value),
+    removeItem:key => entries.delete(key)
+  });
+  const stream = {
+    scrollTop:0, clientHeight:400,
+    get scrollHeight() { return lines.length * 50; },
+    getBoundingClientRect:() => ({top:0}), getElementsByClassName:() => lines
+  };
+  const page = {
+    count:10000, first:0,
+    center(index) {
+      const {first, end} = historyRange(this.count, index);
+      this.first = first;
+      lines.length = 0;
+      for (let i = first; i < end; i++) {
+        lines.push({getBoundingClientRect:() => {
+          const top = (i - this.first) * 50 - stream.scrollTop;
+          return {top, bottom:top + 50, height:50};
+        }});
+      }
+    }
+  };
+  const key = 'proactive:phone:reading:v1:a';
+  entries.set(key, JSON.stringify({count:10000, index:5115, offset:-4}));
+  const latest = {};
+  const reader = readingPositions(stream, latest, {}, storage, page);
+  reader.resume('a');
+  assert.equal(page.first + (stream.scrollTop - 4) / 50, 5115);
+  for (const y of [8600, 73, 8454]) {
+    const expected = page.first * 50 + y;
+    stream.scrollTop = y;
+    reader.scroll('a');
+    reader.flush();
+    assert.equal(page.first * 50 + stream.scrollTop, expected);
+    assert.equal(latest.hidden, false);
+    assert.equal(JSON.parse(entries.get(key)).index, Math.floor(expected / 50));
+  }
+  reader.jump('a');
+  assert.equal(page.first + lines.length, 10000);
+  assert.equal(latest.hidden, true);
+  assert.equal(entries.size, 0);
+});
+
 function readingPage(getStorage) {
   const lines = Array.from({length:100}, (_, i) => ({
     getBoundingClientRect() {
@@ -588,4 +662,295 @@ test('corrupt or ambiguous bot data does not silently reset or mix conversations
   assert.throws(() => load(JSON.stringify({...state, selectedID:'other'})));
   state.bots.push({...state.bots[0], name:'Other'});
   assert.throws(() => reopen(state));
+});
+
+function draftStorage() {
+  const values = new Map();
+  return {
+    getItem:key => values.get(key) ?? null,
+    setItem:(key, value) => values.set(key, value),
+    removeItem:key => values.delete(key)
+  };
+}
+
+test('100 edits never serialize messages and even an empty edit supersedes an inline v1 draft', () => {
+  const local = draftStorage(), tab = draftStorage();
+  const drafts = draftStore(() => local, () => tab);
+  const state = fresh();
+  selected(state).draft = 'Untouched older bot';
+  createBot(state, 'Design');
+  const bot = selected(state);
+  bot.draft = 'Older inline draft';
+  const baseline = JSON.stringify(state);
+  const key = 'proactive:phone:draft:v1:' + bot.id;
+  const reload = () => {
+    const next = load(baseline);
+    next.bots.forEach(draftStore(() => local, () => tab).restore);
+    return selected(next).draft;
+  };
+  for (const malformed of ['{', 'null', '{"text":"wrong"}', '{"revision":"1","text":{}}']) {
+    local.setItem(key, malformed);
+    assert.equal(reload(), bot.draft);
+  }
+  bot.messages.toJSON = () => assert.fail('typing serialized the history');
+  for (let i = 1; i <= 100; i++) drafts.edit(bot, 'a'.repeat(i));
+  assert.equal(reload(), 'a'.repeat(100));
+  const full = 'a'.repeat(4100) + '\nKeep this internal.  ';
+  drafts.edit(bot, full);
+  assert.equal(reload(), full);
+  drafts.edit(bot, '');
+  assert.equal(reload(), '');
+  delete bot.messages.toJSON;
+  renameBot(state, bot.id, 'Product');
+  const saved = load(drafts.serialize(state));
+  assert.equal(selected(saved).draft, '');
+  assert.equal(saved.bots[1].draft, 'Untouched older bot');
+});
+
+test('a failed send preserves both drafts and history, and a successful send survives interrupted cleanup', () => {
+  const local = draftStorage(), tab = draftStorage();
+  const drafts = draftStore(() => local, () => tab);
+  const state = fresh();
+  drafts.edit(selected(state), 'Project notes');
+  createBot(state, 'Hiring');
+  drafts.edit(selected(state), 'Candidate interview');
+  const before = reopen(state);
+  assert.equal(sendDraft(state, () => false), false);
+  assert.deepEqual(state, before);
+  const retry = load(drafts.serialize(state));
+  retry.bots.forEach(draftStore(() => local, () => tab).restore);
+  assert.deepEqual(retry, before);
+  local.removeItem = () => { throw new Error('Unavailable'); };
+  let raw;
+  assert.ok(sendDraft(state, next => {
+    raw = drafts.serialize(next, true);
+    drafts.sent(selected(next));
+    return true;
+  }));
+  const after = load(raw);
+  after.bots.forEach(draftStore(() => local, () => tab).restore);
+  assert.equal(selected(after).draft, '');
+  assert.equal(selected(after).messages[0].text, 'Candidate interview');
+  assert.equal(after.bots[1].draft, 'Project notes');
+});
+
+test('diverging same-bot edits survive reload in their own tabs and sending one preserves the other', () => {
+  const local = draftStorage(), a = draftStorage(), b = draftStorage();
+  const first = draftStore(() => local, () => a);
+  const second = draftStore(() => local, () => b);
+  const one = fresh(), two = fresh();
+  first.edit(selected(one), 'First draft');
+  second.restore(selected(two));
+  second.edit(selected(two), 'Second draft');
+  first.restore(selected(one));
+  assert.ok(first.hasConflict());
+  assert.equal(selected(one).draft, 'First draft');
+  assert.ok(renameBot(one, 'proactive', 'Design'));
+  first.edit(selected(one), 'Revised after rename');
+  const renamed = first.serialize(one);
+  assert.equal(renamed.includes('Revised after rename'), false);
+  const reopened = draftStore(() => local, () => a);
+  const after = load(renamed);
+  reopened.restore(selected(after));
+  assert.equal(selected(after).name, 'Design');
+  assert.equal(selected(after).draft, 'Revised after rename');
+  let raw;
+  assert.ok(sendDraft(after, next => {
+    raw = reopened.serialize(next, true);
+    reopened.sent(selected(next));
+    return true;
+  }));
+  assert.equal(reopened.hasConflict(), false);
+  const remote = load(raw);
+  second.restore(selected(remote));
+  assert.equal(selected(remote).draft, 'Second draft');
+  assert.equal(selected(remote).messages.at(-2).text, 'Revised after rename');
+});
+
+test('a newer shared draft survives sending before its storage event reaches this tab', () => {
+  const local = draftStorage(), a = draftStorage(), b = draftStorage();
+  const one = fresh(), two = fresh();
+  const first = draftStore(() => local, () => a);
+  const second = draftStore(() => local, () => b);
+  first.edit(selected(one), 'Ready to send');
+  second.restore(selected(two));
+  second.edit(selected(two), 'Keep this separate');
+  let raw;
+  assert.ok(sendDraft(one, (next, sending) => {
+    raw = first.serialize(next, sending);
+    first.sent(selected(next));
+    return true;
+  }));
+  const after = load(raw);
+  const blocked = () => { throw new Error('Session storage blocked'); };
+  draftStore(() => local, blocked).restore(selected(after));
+  assert.equal(selected(after).messages.at(-2).text, 'Ready to send');
+  assert.equal(selected(after).draft, 'Keep this separate');
+});
+
+test('a stale editor keeps a tab copy before a storage event arrives', () => {
+  const local = draftStorage(), a = draftStorage(), b = draftStorage();
+  const shared = fresh(), separate = fresh();
+  draftStore(() => local, () => a).edit(selected(shared), 'First');
+  const second = draftStore(() => local, () => b);
+  second.edit(selected(separate), 'Second');
+  assert.ok(second.hasConflict());
+  const restored = fresh();
+  draftStore(() => local, () => b).restore(selected(restored));
+  assert.equal(selected(restored).draft, 'Second');
+  draftStore(() => local, () => a).restore(selected(restored));
+  assert.equal(selected(restored).draft, 'First');
+});
+
+test('a quota failure mid-edit can recover in the tab without reviving the shorter draft after send', () => {
+  const local = draftStorage(), tab = draftStorage();
+  const open = () => draftStore(() => local, () => tab);
+  const editor = open(), state = fresh();
+  editor.edit(selected(state), 'Brief');
+  local.setItem = () => { throw new Error('Quota exceeded'); };
+  editor.edit(selected(state), 'Brief for Monday');
+  const recovered = open(), next = fresh();
+  recovered.restore(selected(next));
+  assert.equal(selected(next).draft, 'Brief for Monday');
+  local.removeItem = tab.removeItem = () => { throw new Error('Blocked'); };
+  let raw;
+  assert.ok(sendDraft(next, (turn, sending) => {
+    raw = recovered.serialize(turn, sending);
+    recovered.sent(selected(turn));
+    return true;
+  }));
+  const after = load(raw);
+  open().restore(selected(after));
+  assert.equal(selected(after).draft, '');
+});
+
+test('a suspended editor skips its consumed draft even after two sends with identical text', () => {
+  const local = draftStorage(), a = draftStorage(), b = draftStorage();
+  const suspended = draftStore(() => local, () => a), active = draftStore(() => local, () => b);
+  const tab = fresh(), state = fresh();
+  suspended.edit(selected(tab), 'Review the budget');
+  active.restore(selected(state));
+  let raw;
+  const submit = () => {
+    assert.ok(sendDraft(state, (turn, sending) => {
+      raw = active.serialize(turn, sending);
+      active.sent(selected(turn));
+      return true;
+    }));
+  };
+  submit();
+  active.edit(selected(state), 'Review the budget');
+  submit();
+  const resumed = load(raw);
+  suspended.restore(selected(resumed));
+  assert.equal(selected(resumed).draft, '');
+  assert.equal(suspended.hasConflict(), false);
+  assert.equal(a.getItem('proactive:phone:draft:v1:proactive'), null);
+  // Text equality alone should never consume a newly written draft.
+  suspended.edit(selected(resumed), 'Review the budget');
+  const latest = load(raw);
+  suspended.restore(selected(latest));
+  assert.equal(selected(latest).draft, 'Review the budget');
+});
+
+test('both storage areas are full, another tab renames, and retry saves exactly one turn', () => {
+  const local = draftStorage(), tab = draftStorage();
+  const editor = draftStore(() => local, () => tab), state = fresh();
+  const bot = selected(state);
+  const before = bot.messages.length;
+  editor.edit(bot, 'First');
+  const put = local.setItem;
+  local.setItem = tab.setItem = () => { throw new Error('Full'); };
+  editor.edit(bot, 'Second');
+  editor.edit(bot, 'Final');
+  assert.equal(editor.hasUnsaved(), true);
+  assert.equal(sendDraft(state, () => false), false);
+  assert.equal(selected(state).draft, 'Final');
+  assert.equal(bot.messages.length, before);
+  const update = load(editor.serialize(state));
+  assert.equal(selected(update).draft, '');
+  assert.ok(renameBot(update, bot.id, 'Customer briefing'));
+  editor.restore(selected(update));
+  assert.equal(selected(update).draft, 'Final');
+  local.setItem = put;
+  let raw;
+  assert.ok(sendDraft(update, (turn, sending) => {
+    raw = editor.serialize(turn, sending);
+    editor.sent(selected(turn));
+    return true;
+  }));
+  const after = load(raw);
+  draftStore(() => local, () => tab).restore(selected(after));
+  assert.equal(selected(after).messages.length, before + 2);
+  assert.equal(selected(after).messages.at(-2).text, 'Final');
+  assert.equal(selected(after).draft, '');
+  assert.equal(editor.hasUnsaved(), false);
+});
+
+test('an unsaved edit never leaks into a rename and writing resumes when quota returns', () => {
+  const local = draftStorage(), tab = draftStorage();
+  const editor = draftStore(() => local, () => tab), state = fresh();
+  const bot = selected(state);
+  bot.draft = 'Inline';
+  const put = local.setItem;
+  local.setItem = tab.setItem = () => { throw new Error('Full'); };
+  editor.edit(bot, 'Keep private');
+  editor.edit(bot, 'Still private');
+  assert.equal(selected(load(editor.serialize(state))).draft, 'Inline');
+  assert.equal(editor.hasUnsaved(), true);
+  local.setItem = put;
+  editor.edit(bot, 'Ready');
+  assert.equal(editor.hasUnsaved(), false);
+  const after = load(editor.serialize(state));
+  draftStore(() => local, () => tab).restore(selected(after));
+  assert.equal(selected(after).draft, 'Ready');
+});
+
+test('when only an expanded quote is visible, reopen the owning answer instead of jumping to latest', () => {
+  const storage = draftStorage(), page = readingPage(() => storage);
+  const lines = page.stream.getElementsByClassName('message');
+  page.stream.scrollTop = 500;
+  for (let i = 5; i < lines.length; i++) {
+    lines[i].getBoundingClientRect = () => ({top:1000 + i * 50, bottom:1050 + i * 50, height:50});
+  }
+  page.remember('a');
+  page.flush();
+  const reopened = readingPage(() => storage);
+  reopened.resume('a');
+  assert.equal(reopened.stream.scrollTop, 230);
+  assert.equal(reopened.latest.hidden, false);
+});
+
+test('opening another bot writes only a small hint and the next transcript supersedes it', () => {
+  const local = draftStorage(), state = fresh();
+  createBot(state, 'Atlas');
+  const original = JSON.stringify(state);
+  const selection = selectionStore(() => local);
+  selection.bind(state, true);
+  assert.equal(state.selectedID, 'bot-1');
+  selected(state).messages.toJSON = () => assert.fail('switching serialized a conversation');
+  selection.remember('proactive');
+  const restored = load(original);
+  selectionStore(() => local).bind(restored, true);
+  assert.equal(restored.selectedID, 'proactive');
+  const next = {...load(original), historyRevision:'changed'};
+  selectionStore(() => local).bind(next, true);
+  assert.equal(next.selectedID, 'bot-1');
+  selection.bind(next);
+  selection.remember('proactive');
+  const selectedAgain = reopen(next);
+  selectionStore(() => local).bind(selectedAgain, true);
+  assert.equal(selectedAgain.selectedID, 'proactive');
+});
+
+test('a foreign, damaged or unavailable last selection leaves the transcript default intact', () => {
+  const local = draftStorage(), state = fresh();
+  createBot(state, 'Launch');
+  for (const value of ['{', 'null', '{"id":"unknown","revision":null}', '{"id":"proactive","revision":"old"}']) {
+    local.setItem('proactive:phone:selection:v1', value);
+    selectionStore(() => local).bind(state, true);
+    assert.equal(state.selectedID, 'bot-1');
+  }
+  selectionStore(() => { throw new Error('Blocked'); }).bind(state, true);
+  assert.equal(state.selectedID, 'bot-1');
 });

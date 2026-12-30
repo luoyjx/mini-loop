@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `f12eacf`. The
+Architecture review **2026-12-30**, baseline `2fb2e65`. The
+[Proactive client](apple/README.md) opens a page around a saved message.
+The phone preview renders a moving window and saves drafts and bot
+selection separately.
+See the [10,000-message checks](docs/audits/proactive-scale-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `f12eacf`. The
 [Proactive client](apple/README.md) and the phone preview restore the
 last reading position and draft in each bot after reopening locally.
 See the [relaunch checks](docs/audits/proactive-resume-2026-12-30.md).
@@ -2111,11 +2117,11 @@ flowchart LR
     subgraph Proactive["Proactive · one continuous conversation per bot"]
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
-        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot reading positions"]
+        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>seek by bot and message ID"]
         AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>ordered sources"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · resume by message ID<br/>view cited message and return"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>drafts · earlier and later pages<br/>view cited message and return"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · local reading positions<br/>view cited message and return"]
+        PhoneWeb["Phone web demo<br/>180-message window · local positions<br/>drafts · selection · tab copies<br/>view cited message and return"]
         AppleUI -->|select or rename| AppleDomain
         AppleDomain -->|load and save| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2146,13 +2152,22 @@ the untrimmed length again before appending either message. On Mac,
 Return defers to the editor while it has marked text. The web shortcut
 ignores composition events, including the closing key with code 229.
 
-Each bot keeps a local reading position. SwiftUI reloads earlier pages
-through the saved top message on launch. The first save adds a small
+Each bot keeps a local reading position. SwiftUI opens up to 60 rows
+around the saved message or at the tail. A seek on the existing
+`(bot, seq)` index also locates distant citations. Readers can extend
+the page in either direction. The first position save adds a small
 `reading_positions` table to the v1 SQLite archive. A join checks the
 message belongs to that bot. Sending clears its position and draft in
-the same transaction. The web preview stores a message index, offset
-and row count separately from the transcript in browser storage. Both
-clients coalesce scroll updates and clear the position at the end.
+the same transaction. The web preview reads the full transcript into
+memory, renders up to 180 messages around an absolute index and stores
+the index, offset and row count separately. Selecting a bot saves its
+ID with the current transcript revision. Reopening ignores a stale ID.
+Each edit writes one bot's draft. Conflicting edits can use a tab-local
+copy until the tab closes.
+Sending records the consumed draft revision in the conversation before
+cleaning up that copy. If writes fail during editing, the page keeps
+the input and allows a retry. Both clients coalesce scroll updates
+and clear the position at the end.
 Missing or unusable positions fall back to the latest messages. Neither
 a temporary return link nor a reading position crosses devices.
 
@@ -2169,8 +2184,9 @@ the bot's saved notes. A topic answer shows up to three current matches
 in reverse write order. It skips superseded dates and owners. The full
 note summary keeps its original order. Ordinary chat stays out of both.
 
-For date, owner and topic questions, the client reconstructs the answer from
-notes that preceded the question. If it matches the stored reply, a single
+New native answers reuse the exact notes selected by the reply rules.
+When displaying earlier answers about dates, owners or topics, the client
+reconstructs each answer from notes that preceded the question. If it matches the stored reply, a single
 disclosure reveals the original messages and times in answer order.
 One indexed note query covers a page of answers, including notes outside
 the visible history. **View in chat** locates a cited message by sequence

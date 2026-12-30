@@ -15,6 +15,8 @@ final class BotStore {
     private(set) var messages: [BotMessage]
     private(set) var draft: String
     private(set) var hasEarlier: Bool
+    private(set) var hasLater: Bool
+    private(set) var latestRequest: UUID?
     private(set) var expandedSourceID: Int64?
     struct SourceVisit: Equatable {
         // A second click on the same quote still needs to scroll to it.
@@ -54,7 +56,7 @@ final class BotStore {
         guard let selected = all.first(where: { $0.id == id }) else { throw BotError.storage }
         // A missing position in an older archive simply opens the latest page.
         let positions = (try? db.readingPositions()) ?? [:]
-        let page = try Self.history(in: db, for: id, through: positions[id])
+        let page = try db.messagePage(for: id, around: positions[id], limit: Self.pageSize)
         reading = positions
         archive = db
         bots = all
@@ -62,6 +64,7 @@ final class BotStore {
         draft = selected.draft
         messages = page.lines
         hasEarlier = page.hasEarlier
+        hasLater = page.hasLater
         path = [id]
         if db.importWarning { notify("The previous sample couldn’t be imported. Its file is unchanged.", warning: true) }
     }
@@ -73,7 +76,7 @@ final class BotStore {
         let id = try archive.create(named: name)
         bots = try archive.bots()
         guard let bot = bots.first(where: { $0.id == id }) else { throw BotError.missing }
-        show(bot, history: [], hasEarlier: false)
+        show(bot)
         nameEditor = nil
     }
 
@@ -89,7 +92,9 @@ final class BotStore {
     }
 
     func toggleSource(for answer: BotMessage) {
-        guard answer.botID == current.id, !answer.sources.isEmpty else { return }
+        guard answer.botID == current.id, !answer.sources.isEmpty,
+              messages.contains(where: { $0.id == answer.id }) else { return }
+        latestRequest = nil
         sourceVisit = nil
         expandedSourceID = expandedSourceID == answer.id ? nil : answer.id
     }
@@ -97,22 +102,28 @@ final class BotStore {
     func viewInChat(_ source: BotMessage.Source, from answer: BotMessage) {
         guard answer.botID == current.id, expandedSourceID == answer.id,
               let reply = messages.last(where: { $0.id == answer.id }),
-              reply.sources.contains(source), let first = messages.first else { return }
+              reply.sources.contains(source) else { return }
         do {
-            if source.id < first.id {
-                // Publish older pages only after we prove the original is among them.
-                let older = try Self.history(in: archive, for: current.id, before: first.id, through: source.id)
-                guard older.lines.contains(where: { $0.id == source.id }) else { throw BotError.missing }
-                messages.insert(contentsOf: older.lines, at: 0)
-                hasEarlier = older.hasEarlier
-            }
+            try reveal(source.id)
             sourceVisit = SourceVisit(sourceID: source.id, answerID: answer.id)
         } catch { notify("Couldn’t open the original message.", warning: true) }
     }
 
     func backToAnswer(_ visit: SourceVisit) {
         guard sourceVisit == visit else { return }
-        sourceVisit = nil
+        do {
+            try reveal(visit.answerID)
+            sourceVisit = nil
+        } catch { notify("Couldn’t return to the answer.", warning: true) }
+    }
+
+    private func reveal(_ message: Int64) throws {
+        // For an in-page jump the viewport owns the reading position. On a
+        // short chat both the quote and the answer may already be visible.
+        guard !messages.contains(where: { $0.id == message }) else { return }
+        display(try archive.messagePage(for: current.id, around: message, limit: Self.pageSize))
+        // A replaced page needs a valid anchor even if we close before layout.
+        markReading(message, for: current.id)
     }
 
     func readingPosition(for id: String) -> Int64? { reading[id] }
@@ -145,20 +156,6 @@ final class BotStore {
         catch { notify("Couldn’t save your place in this chat.", warning: true) }
     }
 
-    // The sequence identifies a row even when timestamps and text repeat.
-    // Each query is scoped to this bot and moves strictly toward older rows.
-    private static func history(in archive: BotArchive, for id: String, before cursor: Int64 = .max,
-                                through anchor: Int64? = nil)
-        throws -> (lines: [BotMessage], hasEarlier: Bool) {
-        var page = try archive.messages(for: id, before: cursor, limit: Self.pageSize + 1)
-        var pages = [page.suffix(Self.pageSize)]
-        while let anchor, page.count > Self.pageSize, let first = pages.last?.first, anchor < first.id {
-            page = try archive.messages(for: id, before: first.id, limit: Self.pageSize + 1)
-            pages.append(page.suffix(Self.pageSize))
-        }
-        return (pages.reversed().flatMap { $0 }, page.count > Self.pageSize)
-    }
-
     func open(_ bot: Bot) {
         guard let bot = bots.first(where: { $0.id == bot.id }) else { return }
         if bot.id == current.id {
@@ -166,30 +163,58 @@ final class BotStore {
             return
         }
         do {
-            let page = try Self.history(in: archive, for: bot.id, through: reading[bot.id])
+            let page = try archive.messagePage(for: bot.id, around: reading[bot.id], limit: Self.pageSize)
             try archive.select(bot.id)
-            show(bot, history: page.lines, hasEarlier: page.hasEarlier)
+            show(bot, page: page)
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
-    private func show(_ bot: Bot, history: [BotMessage], hasEarlier: Bool) {
+    private func show(_ bot: Bot, page: BotArchive.MessagePage? = nil) {
         flushReadingPosition()
+        latestRequest = nil
         current = bot
         sourceVisit = nil
         expandedSourceID = nil
         draft = bot.draft
-        messages = history
-        self.hasEarlier = hasEarlier
+        display(page)
         path = [bot.id]
         toast = nil
     }
 
+    private func display(_ page: BotArchive.MessagePage?) {
+        messages = page?.lines ?? []
+        hasEarlier = page?.hasEarlier ?? false
+        hasLater = page?.hasLater ?? false
+    }
+
     func loadEarlier() {
         guard hasEarlier, let first = messages.first else { return }
+        latestRequest = nil
         do {
-            let older = try Self.history(in: archive, for: current.id, before: first.id)
-            messages.insert(contentsOf: older.lines, at: 0)
-            hasEarlier = older.hasEarlier
+            let older = try archive.messages(for: current.id, before: first.id, limit: Self.pageSize + 1)
+            messages.insert(contentsOf: older.suffix(Self.pageSize), at: 0)
+            hasEarlier = older.count > Self.pageSize
+        } catch { notify(error.localizedDescription, warning: true) }
+    }
+
+    func loadLater() {
+        guard hasLater, let last = messages.last else { return }
+        do {
+            let newer = try archive.messages(for: current.id, after: last.id, limit: Self.pageSize + 1)
+            messages.append(contentsOf: newer.prefix(Self.pageSize))
+            hasLater = newer.count > Self.pageSize
+        } catch { notify(error.localizedDescription, warning: true) }
+    }
+
+    func jumpToLatest() {
+        do {
+            if hasLater {
+                display(try archive.messagePage(for: current.id, limit: Self.pageSize))
+                expandedSourceID = nil
+            }
+            sourceVisit = nil
+            markReading(nil, for: current.id)
+            latestRequest = UUID()
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
@@ -208,6 +233,9 @@ final class BotStore {
     func send(to id: String) {
         guard current.id == id, canSend else { return }
         do {
+            // Avoid splicing a detached historical page onto a new turn.
+            // Read the tail first so a failed send leaves the visible page intact.
+            let tail = hasLater ? try archive.messagePage(for: id, limit: Self.pageSize - 2) : nil
             let pair = try archive.send(draft, to: id)
             draft = ""
             // The archive cleared this position in the send transaction.
@@ -216,7 +244,9 @@ final class BotStore {
             reading[id] = nil
             sourceVisit = nil
             expandedSourceID = nil
+            if let tail { display(tail) }
             messages.append(contentsOf: pair)
+            latestRequest = UUID()
             bots = try archive.bots()
             if let updated = bots.first(where: { $0.id == id }) { current = updated }
         } catch { notify(error.localizedDescription, warning: true) }

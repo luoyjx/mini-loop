@@ -1633,7 +1633,7 @@
       "id": "AppleStore",
       "type": "database",
       "label": "Device-local SQLite",
-      "sublabel": "History and reading positions",
+      "sublabel": "Seek by bot and message ID",
       "pos": [
         485,
         7440
@@ -1689,7 +1689,7 @@
       "id": "PhoneWeb",
       "type": "frontend",
       "label": "Phone web demo",
-      "sublabel": "Local drafts and reading position",
+      "sublabel": "Paged chat · separate drafts",
       "pos": [
         2105,
         7440
@@ -3554,8 +3554,9 @@
       "items": [
         "The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.",
         "Each bot keeps the full draft. Above 4,000 UTF-16 code units, the composer shows the excess and blocks sending. Mac and web leave Return to the input method during composition.",
-        "Each bot resumes locally after reopening. SwiftUI reads its saved message ID from SQLite and loads older pages as needed. The web preview keeps a separate index, offset and message count in browser storage. Sending or reaching the end clears the position.",
-        "The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot remembers dates and owners separately. A topic question finds up to three current notes in that bot. Expand an answer to see the original messages, even after a correction. View in chat locates a source within this bot. Back to answer returns to the cited reply with the draft intact. This return point is temporary.",
+        "Each bot resumes locally. SwiftUI seeks to its saved message in SQLite and opens up to 60 rows. Readers can load earlier or later pages. Sending or reaching the end clears the position.",
+        "The web preview keeps the full conversation in browser storage and renders up to 180 messages around the reader. Reading positions use absolute indices. Bot selection and drafts are saved separately. Reopening ignores a selection from an outdated transcript. A conflicting copy in session storage lasts until the tab closes. Each sent turn records its draft revision. A failed save keeps the current input for retry.",
+        "The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot remembers dates and owners separately. A topic question finds up to three current notes in that bot. New native replies use the sources found during recall. Earlier answers reconstruct sources as of that turn, even after a correction. View in chat locates a source within this bot. Back to answer returns to the cited reply with the draft intact. This return point is temporary.",
         "The Apple archive bots-v1.sqlite stores bots, selection, drafts and ordered messages. The first saved position adds reading_positions. Sending clears the draft and position in one transaction. The first import reads the chat in office-v1.json if present and leaves the original file intact.",
         "The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.",
         "The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services."

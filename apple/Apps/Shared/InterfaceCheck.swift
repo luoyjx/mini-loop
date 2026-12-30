@@ -80,9 +80,21 @@ func runInterfaceCheck(_ space: BotStore) {
             editor.setMarkedText("mei", selectedRange: NSRange(location: 3, length: 0),
                                  replacementRange: NSRange(location: NSNotFound, length: 0))
             precondition(editor.hasMarkedText() && !composerAcceptsReturn(editor, modifiers: []))
+            resumeDraft(editor.string, in: editor)
+            precondition(editor.hasMarkedText())
             editor.unmarkText()
             precondition(composerAcceptsReturn(editor, modifiers: []))
             precondition(!composerAcceptsReturn(editor, modifiers: .shift))
+            let restoredDraft = "Review the Atlas plan 📅"
+            editor.string = restoredDraft
+            editor.setSelectedRange(NSRange(location: 7, length: 3))
+            resumeDraft(restoredDraft, in: editor)
+            precondition(editor.selectedRange() == NSRange(location: 7, length: 3))
+            editor.selectAll(nil)
+            resumeDraft(restoredDraft, in: editor)
+            editor.insertText(" tomorrow", replacementRange: NSRange(location: NSNotFound, length: 0))
+            precondition(editor.string == restoredDraft + " tomorrow")
+            print("PASS: restored draft accepts a suffix, partial selection and marked text preserved")
             print("PASS: full oversized draft, blocked send, marked text and Shift-Return")
             space.updateDraft("Can we move the date?", for: launch)
             try await capture("bots")
@@ -185,25 +197,51 @@ func runInterfaceCheck(_ space: BotStore) {
             guard space.readingPosition(for: hiring) == anchor else { throw BotError.storage }
             main.setContentSize(NSSize(width: 1060, height: 730))
             space.loadEarlier()
+            space.loadLater()
             precondition(!space.hasEarlier && space.messages.count == 96 && space.messages.allSatisfy { $0.botID == hiring })
             try space.rename(hiring, to: "Hiring plan")
             precondition(!space.hasEarlier && space.messages.count == 96)
             try await Task.sleep(for: .milliseconds(400))
             let old = space.messages[10].id
+            let hiringHistory = space.messages
             space.markReading(old, for: hiring)
             try switchTo(launch)
             try await Task.sleep(for: .milliseconds(290))
             try switchTo(hiring)
             try await capture("old-page")
-            guard !space.hasEarlier, space.messages.count == 96, space.readingPosition(for: hiring) == old else {
+            guard !space.hasEarlier, space.hasLater, space.messages == Array(hiringHistory.prefix(41)),
+                  space.readingPosition(for: hiring) == old else {
                 throw BotError.storage
             }
             say("Thanks")
             try await capture("sent")
-            guard space.readingPosition(for: hiring) == nil, let content = main.contentView,
+            print("Tail after sending: \(space.messages.count) rows, earlier \(space.hasEarlier), later \(space.hasLater), anchor \(space.readingPosition(for: hiring) ?? -1)")
+            if let content = main.contentView, let scroll = transcript(content), let document = scroll.documentView {
+                print("Tail gap: \(document.bounds.maxY - scroll.documentVisibleRect.maxY)")
+            }
+            guard space.hasEarlier, !space.hasLater, space.messages.count == 60,
+                  space.messages.dropLast(2).elementsEqual(hiringHistory.suffix(58)),
+                  space.readingPosition(for: hiring) == nil, let content = main.contentView,
                   let scroll = transcript(content), let document = scroll.documentView,
                   document.bounds.maxY - scroll.documentVisibleRect.maxY <= 2 else { throw BotError.storage }
             print("PASS: reading position across resize, switch, older page and send")
+            // Switch away before the jump animation finishes. A transient
+            // visible row must never replace the cleared reading position.
+            space.markReading(old, for: hiring)
+            try switchTo(launch)
+            try await Task.sleep(for: .milliseconds(300))
+            try switchTo(hiring)
+            try await Task.sleep(for: .milliseconds(350))
+            guard space.hasLater else { throw BotError.storage }
+            say("Thanks again!")
+            try await Task.sleep(for: .milliseconds(50))
+            try switchTo(launch)
+            try await Task.sleep(for: .milliseconds(300))
+            try switchTo(hiring)
+            try await Task.sleep(for: .milliseconds(300))
+            print("Rapid switch after sending: anchor \(space.readingPosition(for: hiring) ?? -1)")
+            guard !space.hasLater, space.readingPosition(for: hiring) == nil,
+                  space.messages.dropLast().last?.text == "Thanks again!" else { throw BotError.storage }
             do {
                 try space.rename(launch, to: "Wrong bot")
                 throw BotError.storage
@@ -262,7 +300,8 @@ func runInterfaceCheck(_ space: BotStore) {
                 reopened.updateDraft("Launch review \(i)", for: project)
                 reopened.send(to: project)
             }
-            let note = reopened.messages[10].id
+            let all = reopened.messages
+            let note = all[10].id
             reopened.updateDraft("Check the estimate with Maya before Friday", for: project)
             reopened.markReading(note, for: project)
             try reopened.create("Hiring")
@@ -271,18 +310,27 @@ func runInterfaceCheck(_ space: BotStore) {
             guard let launchBot = reopened.bots.first(where: { $0.id == project }) else { throw BotError.missing }
             reopened.open(launchBot)
             let restored = try BotStore(directory: folder)
-            guard restored.messages.count == 144, restored.messages[10].id == note,
+            guard restored.messages == Array(all.prefix(41)), !restored.hasEarlier, restored.hasLater,
                   restored.readingPosition(for: project) == note,
                   restored.readingPosition(for: hiringID) == nil,
                   restored.draft == reopened.draft,
                   restored.sourceVisit == nil, restored.expandedSourceID == nil else { throw BotError.storage }
-            restored.markReading(restored.messages[40].id, for: project)
-            restored.markReading(restored.messages[41].id, for: project)
+            restored.markReading(all[39].id, for: project)
+            restored.markReading(all[40].id, for: project)
             try await Task.sleep(for: .milliseconds(350))
             let settled = try BotStore(directory: folder)
-            guard settled.messages.count == 120,
-                  settled.readingPosition(for: project) == restored.messages[41].id else { throw BotError.storage }
-            settled.markReading(nil, for: project)
+            guard settled.messages == Array(all[11...70]), settled.hasEarlier, settled.hasLater,
+                  settled.readingPosition(for: project) == all[40].id else { throw BotError.storage }
+            settled.loadEarlier()
+            guard !settled.hasEarlier, settled.messages == Array(all.prefix(71)) else { throw BotError.storage }
+            settled.loadLater()
+            guard settled.hasLater, settled.messages == Array(all.prefix(131)),
+                  settled.latestRequest == nil else { throw BotError.storage }
+            settled.loadLater()
+            guard !settled.hasLater, settled.messages == all else { throw BotError.storage }
+            restored.jumpToLatest()
+            guard !restored.hasLater, restored.messages == Array(all.suffix(60)),
+                  restored.latestRequest != nil else { throw BotError.storage }
             let latest = try BotStore(directory: folder)
             guard latest.messages.count == 60, latest.readingPosition(for: project) == nil,
                   latest.draft == restored.draft else { throw BotError.storage }
@@ -294,7 +342,7 @@ func runInterfaceCheck(_ space: BotStore) {
             let sent = try BotStore(directory: folder)
             guard sent.readingPosition(for: project) == nil, sent.draft.isEmpty,
                   sent.messages.last?.id == latest.messages.last?.id else { throw BotError.storage }
-            print("PASS: per-bot reading position after reopen, two older pages, switch, debounce, jump and send")
+            print("PASS: bounded reading window, both paging directions, switch, debounce, jump and send")
             main.setContentSize(NSSize(width: 1160, height: 820))
             try space.create("Client strategy")
             let client = space.current.id
@@ -352,7 +400,7 @@ func runInterfaceCheck(_ space: BotStore) {
             space.viewInChat(cited, from: answer)
             try await capture("context-original")
             guard let visit = space.sourceVisit, visit.sourceID == cited.id, visit.answerID == answer.id,
-                  space.messages.count == 156, !space.hasEarlier, space.messages[2].id == cited.id,
+                  space.messages.count == 33, !space.hasEarlier, space.hasLater, space.messages[2].id == cited.id,
                   space.messages[4].text == exception, space.draft == pending,
                   let firstNote = space.readingPosition(for: account), firstNote <= cited.id
             else { throw BotError.storage }
@@ -360,6 +408,7 @@ func runInterfaceCheck(_ space: BotStore) {
             space.backToAnswer(visit)
             try await capture("context-return")
             guard space.sourceVisit == nil, space.expandedSourceID == answer.id, space.draft == pending,
+                  space.messages.count == 60, !space.hasLater, space.messages.contains(answer),
                   let firstAnswer = space.readingPosition(for: account),
                   firstAnswer <= answer.id, firstAnswer >= answer.id - 7 else { throw BotError.storage }
             // A different bot's source must never navigate this chat.
@@ -368,7 +417,10 @@ func runInterfaceCheck(_ space: BotStore) {
             space.viewInChat(cited, from: answer)
             guard let repeated = space.sourceVisit else { throw BotError.missing }
             space.backToAnswer(visit)
-            precondition(space.sourceVisit == repeated && repeated.sourceID == cited.id && space.messages.count == 156)
+            precondition(space.sourceVisit == repeated && repeated.sourceID == cited.id && space.messages.count == 33)
+            space.toggleSource(for: answer) // Stale callback from the page we left.
+            precondition(space.sourceVisit == repeated)
+            space.backToAnswer(repeated)
             space.toggleSource(for: answer)
             space.viewInChat(cited, from: answer)
             precondition(space.sourceVisit == nil)
@@ -380,12 +432,13 @@ func runInterfaceCheck(_ space: BotStore) {
             precondition(space.sourceVisit == nil && space.expandedSourceID == nil)
             try switchTo(account)
             precondition(space.draft == pending)
+            space.jumpToLatest()
             space.toggleSource(for: answer)
             space.viewInChat(cited, from: answer)
             precondition(space.sourceVisit?.answerID == answer.id)
             say("Thanks!")
             precondition(space.sourceVisit == nil && space.expandedSourceID == nil)
-            print("PASS: original note across two older pages, adjacent context, return to earlier answer, rename, draft, send and stale requests")
+            print("PASS: bounded source and answer pages, adjacent context, rename, draft, send and stale requests")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

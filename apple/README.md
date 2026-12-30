@@ -13,9 +13,9 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 5. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
 6. Switch back to Proactive. The first draft is still there. Ask “What do you remember?” and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
 
-On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat loads the latest 60 messages plus any earlier pages needed to restore your place. Use **Earlier messages** to page back through older history. Scroll up, switch bots, and return to the earlier message. Use the down arrow above the composer (**Jump to latest**) to return to the end. Sending a message also returns you to the end. [Reopening the app or reloading the web preview](../docs/audits/proactive-resume-2026-12-30.md) restores your draft and the last message you were reading in each bot. Reaching the end or sending clears that bot’s saved position. Reading positions stay on this device or in this browser.
+On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat opens up to 60 messages around your last reading position, or at the end. Choose **Earlier messages** or **Later messages** for the next page in either direction. Scroll up, switch bots, and return to the earlier message. Use the down arrow above the composer (**Jump to latest**) to return to the end. Sending a message also returns you to the end. [Reopening the app or reloading the web preview](../docs/audits/proactive-resume-2026-12-30.md) restores your draft and the last message you were reading in each bot. Reaching the end or sending clears that bot’s saved position. Reading positions stay on this device or in this browser.
 
-[Long drafts](../docs/audits/proactive-input-2026-12-30.md) stay with the current bot. If the draft exceeds 4,000 UTF-16 code units, the composer shows the excess and disables sending until you shorten it. Some emoji count as multiple units. On Mac and in the phone web preview, Return leaves candidate selection to the input method.
+[Long drafts](../docs/audits/proactive-input-2026-12-30.md) stay with the current bot. If the draft exceeds 4,000 UTF-16 code units, the composer shows the excess and disables sending until you shorten it. Some emoji count as multiple units. On Mac, the insertion point starts at the end of a restored draft when the composer gets automatic focus. On Mac and in the phone web preview, Return leaves candidate selection to the input method.
 
 The prototype uses a small offline reply grammar and readable local storage. Use sample data.
 
@@ -25,7 +25,7 @@ The prototype uses a small offline reply grammar and readable local storage. Use
 
 [Recall a project](../docs/audits/proactive-recall-2026-12-30.md) by asking “What do you remember about Atlas?” after saving “Remember that Atlas wants a one-page brief.” and “Remember that Maya owns Atlas.” Choose **Show 2 sources** to see both messages. This question finds up to three recent saved notes in this bot that contain the phrase. It uses the latest saved owner and date at the time of the question.
 
-To [check the surrounding conversation](../docs/audits/proactive-context-2026-12-30.md), choose **View in chat** beside a quote. The original message is outlined, even if the app needs to load earlier pages. Choose **Back to answer** above the composer to return to the reply you were reading. Your draft and the expanded quote stay in place. Switching bots, sending or closing the quote clears the return point.
+To [check the surrounding conversation](../docs/audits/proactive-context-2026-12-30.md), choose **View in chat** beside a quote. The original message is outlined, even if it sits thousands of messages away. Choose **Back to answer** above the composer to return to the reply you were reading. Your draft and the expanded quote stay in place. Switching bots, sending or closing the quote clears the return point.
 
 [Show source](../docs/audits/proactive-sources-2026-12-30.md) is available on direct answers about a saved date or owner. It shows the user message behind that particular answer, even if it is older than the latest 60 messages. Later corrections leave earlier answers and their sources intact. The quote stays in the conversation and does not create a new message. Only one answer shows its sources at a time. Switching bots or sending a message closes it.
 
@@ -37,12 +37,13 @@ The macOS 14+ build uses Swift 6 and Apple's command line SDK. Run the commands 
 apple/scripts/build-mac.sh
 open apple/.build/Proactive.app
 apple/scripts/test-domain.sh
+apple/scripts/test-long-chat.sh
 node --test --test-concurrency=1 proactive-router/router.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js
 CONFIGURATION=Debug apple/scripts/build-mac.sh apple/.build/Debug
 node apple/scripts/test-bots.mjs apple/.build/Debug/Proactive.app
 ```
 
-The last check needs a graphical Mac session. It uses a temporary SQLite archive and loopback preview to verify bot creation, separate drafts, switching, recall, older history, reopening and static file isolation. The Node suite also checks the separate, historical Router sample.
+The [long chat check](../docs/audits/proactive-scale-2026-12-30.md) opens 1,000 and 10,000 messages in temporary SQLite archives and nonpersistent WebKit views. It verifies the loaded page size, citation navigation, consecutive sends and draft recovery after a storage failure. It also measures owner and topic recall after two handoffs with 502 and 4,997 saved notes. The last check needs a graphical Mac session. It uses a temporary SQLite archive and loopback preview to verify bot creation, separate drafts, switching, recall, older history, reopening and static file isolation. The Node suite also checks the separate, historical Router sample.
 
 [Proactive.xcodeproj](Proactive.xcodeproj/project.pbxproj) contains the shared Proactive-iOS and Proactive-macOS schemes. The iOS 17+ target requires full Xcode for a native build. Signing and a trusted device are required for installation on a physical phone. The current development Mac lacks the iOS SDK, so the iOS code has only been syntax-checked.
 
@@ -54,6 +55,8 @@ xcodebuild -project apple/Proactive.xcodeproj -scheme Proactive-iOS \
 ## Phone web preview
 
 **Window → iPhone Preview** on Mac opens the [phone page](../docs/proactive/phone.html) in a 402-point WebKit view. It works locally. **Share QR code** optionally serves the seven public assets over HTTP on port 48577 to the same IPv4 subnet. Use a trusted network. Closing the panel leaves sharing on until you stop it or quit. The preview uses browser local storage, has no Router connection and cannot access native conversations. It is separate from the iOS app.
+
+The web preview keeps the whole conversation in local storage and displays up to 180 messages at once. Scroll in either direction to see more. The double chevron in the top right jumps to the latest message without covering the text. Switching bots saves only a selection hint. Draft edits save separately for each bot. If another tab edits the same draft or local storage fills up, a warning identifies a copy kept in this tab. Closing the tab discards that copy. If sending fails, keep the tab open and retry.
 
 ## Code and storage
 

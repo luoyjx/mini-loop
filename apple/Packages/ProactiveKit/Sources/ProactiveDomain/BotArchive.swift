@@ -223,19 +223,60 @@ public final class BotArchive {
         }
     }
 
+    /// Seek by (bot, seq) first. The offset never grows with the distance from
+    /// the end of the conversation. Sequence values may be interleaved across bots.
+    private func upperBound(for id: String, after anchor: Int64, skipping count: Int) throws -> Int64? {
+        try db.read("""
+            SELECT seq FROM messages WHERE bot=? AND seq>? ORDER BY seq LIMIT 1 OFFSET ?
+            """, [.string(id), .number(anchor), .number(Int64(count))]) { $0.integer(0) }.first
+    }
+
+    public struct MessagePage {
+        public let lines: [BotMessage]
+        public let hasEarlier: Bool
+        public let hasLater: Bool
+    }
+
+    /// Open at the end, or leave room for context on both sides of a saved
+    /// message. Only the selected page needs its original sources reconstructed.
+    public func messagePage(for id: String, around anchor: Int64? = nil, limit: Int = 60) throws -> MessagePage {
+        guard (1...500).contains(limit) else { throw BotError.input }
+        let end = try anchor.flatMap { try upperBound(for: id, after: $0, skipping: limit / 2) }
+        let page = try readMessages(for: id, before: end ?? .max, limit: limit + 1)
+        let lines = Array(page.suffix(limit))
+        if let anchor, !lines.contains(where: { $0.id == anchor }) { throw BotError.missing }
+        return MessagePage(lines: lines, hasEarlier: page.count > limit, hasLater: end != nil)
+    }
+
+    public func messages(for id: String, after cursor: Int64, limit: Int = 60) throws -> [BotMessage] {
+        guard (1...500).contains(limit) else { throw BotError.input }
+        let end = try upperBound(for: id, after: cursor, skipping: limit)
+        // Reuse the same look-behind and citation rules in both directions.
+        // The final page may be shorter than the limit, so drop any overlap.
+        return try readMessages(for: id, before: end ?? .max, limit: limit).filter { $0.id > cursor }
+    }
+
     public func messages(for id: String, before cursor: Int64 = .max, limit: Int = 60) throws -> [BotMessage] {
         guard (1...500).contains(limit) else { throw BotError.input }
+        return try readMessages(for: id, before: cursor, limit: limit)
+    }
+
+    private func readMessages(for id: String, before cursor: Int64, limit: Int) throws -> [BotMessage] {
         // One look-behind row covers a page starting with the bot's answer.
-        var page: [BotMessage] = try db.read("""
-            SELECT seq, is_user, body, sent, original_stamp FROM messages
-            WHERE bot=? AND seq<? ORDER BY seq DESC LIMIT ?
-            """, [.string(id), .number(cursor), .number(Int64(limit + 1))]) { row in
-                BotMessage(id: row.integer(0), botID: id, isUser: row.integer(1) == 1,
-                           text: row.text(2), time: row.date(3), originalStamp: row.optional(4))
-            }.reversed()
+        var page = try rows(for: id, before: cursor, limit: limit + 1)
         try attachMemorySources(to: &page, for: id)
         if page.count > limit { page.removeFirst() }
         return page
+    }
+
+    private func rows(for id: String, before cursor: Int64, limit: Int) throws -> [BotMessage] {
+        try db.read("""
+            SELECT seq, is_user, body, sent, original_stamp FROM messages
+            WHERE bot=? AND seq<? ORDER BY seq DESC LIMIT ?
+            """, [.string(id), .number(cursor), .number(Int64(limit))]) { row in
+                BotMessage(id: row.integer(0), botID: id, isUser: row.integer(1) == 1,
+                           text: row.text(2), time: row.date(3), originalStamp: row.optional(4))
+            }.reversed()
     }
 
     /// At most one indexed note scan per page. Advance only as far as each
@@ -248,12 +289,7 @@ public final class BotArchive {
             return (index, key)
         }
         guard let last = questions.last else { return }
-        let notes = try db.read("""
-            SELECT seq, body, sent, original_stamp FROM messages
-            WHERE bot=? AND note=1 AND is_user=1 AND seq<? ORDER BY seq
-            """, [.string(id), .number(page[last.index - 1].id)]) { row in
-                BotMessage.Source(id: row.integer(0), text: row.text(1), time: row.date(2), originalStamp: row.optional(3))
-            }
+        let notes = try indexedNotes(for: id, before: page[last.index - 1].id)
         var memory = BotReply.Memory()
         var cursor = 0
         for (index, key) in questions {
@@ -267,6 +303,15 @@ public final class BotArchive {
         }
     }
 
+    private func indexedNotes(for id: String, before cursor: Int64 = .max) throws -> [BotMessage.Source] {
+        try db.read("""
+            SELECT seq, body, sent, original_stamp FROM messages
+            WHERE bot=? AND note=1 AND is_user=1 AND seq<? ORDER BY seq
+            """, [.string(id), .number(cursor)]) { row in
+                BotMessage.Source(id: row.integer(0), text: row.text(1), time: row.date(2), originalStamp: row.optional(3))
+            }
+    }
+
     /// Commit both lines and clear only this bot's draft and reading position as one unit.
     @discardableResult public func send(_ raw: String, to id: String) throws -> [BotMessage] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -275,6 +320,7 @@ public final class BotArchive {
             guard let name = try db.read("SELECT name FROM bots WHERE id=?", [.string(id)], { $0.text(0) }).first
             else { throw BotError.missing }
             let previous: [String]
+            var sources: [BotMessage.Source] = []
             let context = BotReply.context(for: text)
             switch context {
             case .none: previous = []
@@ -283,8 +329,8 @@ public final class BotArchive {
                 previous = try db.read("SELECT body FROM messages WHERE bot=? AND is_user=1 ORDER BY seq \(order) LIMIT 1",
                                        [.string(id)]) { $0.text(0) }
             case .notes:
-                previous = try db.read("SELECT body FROM messages WHERE bot=? AND note=1 ORDER BY seq",
-                                       [.string(id)]) { $0.text(0) }
+                sources = try indexedNotes(for: id)
+                previous = sources.map(\.text)
             }
             let response = BotReply.response(to: text, botName: name, previous: previous, context: context)
             let now = Date.now
@@ -292,7 +338,12 @@ public final class BotArchive {
             try append(response.text, to: id, user: false, at: now)
             try db.run("UPDATE bots SET draft='', updated=? WHERE id=?", [.date(now), .string(id)])
             try saveReadingPosition(nil, for: id)
-            return try messages(for: id, limit: 2)
+            // The response already identified the exact notes for this turn.
+            // Only a later history read needs to reconstruct its citations.
+            var pair = try rows(for: id, before: .max, limit: 2)
+            guard pair.count == 2 else { throw BotError.storage }
+            pair[1].sources = response.sources.map { sources[$0] }
+            return pair
         }
     }
 
