@@ -50,6 +50,12 @@ func runRouterCheck(_ local: BotStore) {
             try await local.connect(client)
             guard let space = local.connected, space.draft.isEmpty, space.bots.count == 1 else { throw BotError.storage }
             let original = space.current.id
+            try await capture("router-welcome")
+            space.openFind()
+            space.find("What can you do?", in: original)
+            try await waitFor("connected greeting") { space.findSelection == 1 }
+            try await capture("welcome-find")
+            space.closeFind()
             try space.create("Atlas review")
             try await waitFor("create") { !space.transmitting && space.current.id != original }
             let atlas = space.current.id

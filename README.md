@@ -21,7 +21,7 @@ orchestration remain explicit choices.
 | Run the opt-in Temporal Task HTTP server | [Task server](deepagents-server/TASK_SERVER.md) |
 | Inspect the optional Temporal experiment | [Temporal fault prototype](deepagents-server/TEMPORAL_PROTOTYPE.md) |
 | Try the proactive personal-assistant demo (Go) | [Go assistant demo](go/assistant/README.md) |
-| Keep a separate conversation for each bot | [Proactive Apple client](apple/README.md) · [iPhone web preview](docs/proactive/phone.html) |
+| Keep a separate conversation for each bot | [Proactive Apple client](apple/README.md) · [iPhone web preview](docs/proactive/phone.html) · [Design guide](docs/proactive/design.html) |
 | Understand one request | [How one turn works](#how-one-turn-works) |
 | Decide what to enable | [Runtime posture](#runtime-posture) |
 | Integrate over HTTP or Python | [Use the runtime](#use-the-runtime) |
@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-31**, baseline `5262473`. The connected
+Architecture review **2026-12-31**, baseline `8c6b789`. Proactive 0.9.1
+shares a [visual language](docs/proactive/design.html) across SwiftUI and
+the phone web client. Welcome shortcuts fill the existing draft editor.
+The user still sends each message. The client and Router boundaries,
+storage and permissions are unchanged. See the [UI checks](docs/audits/proactive-style-2026-12-31.md).
+
+Previous review **2026-12-31**, baseline `5262473`. The connected
 [Proactive Router](proactive-router/README.md) schedules recurring work,
 checks explicitly granted files or MCP resources, manages memory within a
 bot and supports expiring device grants. Clients verify incremental updates.

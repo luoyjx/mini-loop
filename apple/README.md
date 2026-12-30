@@ -2,7 +2,13 @@
 
 The Mac and iPhone clients open the last bot you used. Every bot has one continuous conversation. By default it stays on this device. To keep a topic separate, choose **New bot**, give it a name and start typing. There are no sessions or folders inside a bot.
 
-![Two bots with separate histories and drafts](../docs/audits/proactive-bots-mac-2026-12-29.png)
+![Proactive on Mac with a draft and a cited answer](../docs/audits/proactive-style-compact-mac-2026-12-31.png)
+
+## Appearance and controls in 0.9.1
+
+Open the [design guide](../docs/proactive/design.html) in a browser to switch themes, copy a swatch or try the sample composer. Its examples stay on the page. The app itself follows the system appearance. Indigo marks primary actions and focus, a light tint separates your messages, and the bot replies directly on the page. A selection bar identifies the current bot. Changing a bot’s name updates its initials and keeps its color.
+
+On the welcome screen, **Set a reminder** and **Get a brief** put editable examples in the message field. Review the draft and send it when ready. The clock menu keeps the same shortcuts available after the first message. A starter cannot replace a draft. See [comparisons and checks](../docs/audits/proactive-style-2026-12-31.md).
 
 ## Connect to the Router
 
@@ -82,7 +88,7 @@ apple/scripts/build-mac.sh
 open apple/.build/Proactive.app
 apple/scripts/test-domain.sh
 apple/scripts/test-long-chat.sh
-node --test --test-concurrency=1 proactive-router/*.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js
+node --test --test-concurrency=1 proactive-router/*.test.mjs docs/proactive/design.test.mjs docs/proactive/phone.test.js docs/proactive/session.test.js
 CONFIGURATION=Debug apple/scripts/build-mac.sh apple/.build/Debug
 node apple/scripts/test-bots.mjs apple/.build/Debug/Proactive.app
 node apple/scripts/test-connected.mjs apple/.build/Debug/Proactive.app
@@ -109,6 +115,8 @@ The web preview keeps the whole conversation in local storage and displays up to
 
 | File | Responsibility |
 | --- | --- |
+| [Components.swift](Apps/Shared/Components.swift) and [Interaction.swift](Apps/Shared/Interaction.swift) | Adaptive colors, type, button shapes, fields, keyboard focus and pointer feedback |
+| [Phone styles](../docs/proactive/phone.css) and [design checks](../docs/proactive/design.test.mjs) | Match the native color pairs, avatar tones and corner sizes, and verify text contrast |
 | [RouterForm.swift](Apps/Shared/RouterForm.swift) | Connection, Mac project grants, in-chat actions and receipts |
 | [WorkspaceRouter.swift](Packages/ProactiveKit/Sources/ProactiveDomain/WorkspaceRouter.swift) | Authenticated transport, commands and snapshot validation |
 | [RouterHistory.swift](Packages/ProactiveKit/Sources/ProactiveDomain/RouterHistory.swift) | Shared messages with device-local navigation and drafts |

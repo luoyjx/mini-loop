@@ -12,7 +12,6 @@ struct RouterKeyEditor: View {
     @ViewState private var provider = "openai"
     @ViewState private var secret = ""
     @ViewState private var editingKey = false
-    @FocusState private var keyFocused: Bool
     @ViewState private var workspaceDefault = "local"
     @ViewState private var budget = ""
     @ViewState private var tokens = ""
@@ -32,17 +31,18 @@ struct RouterKeyEditor: View {
     private var providerName: String { models.name(of: provider) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("API keys on this Mac", systemImage: "key").font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            RouterSectionTitle(title: "API keys on this Mac", symbol: "key")
             if let saved {
                 credentials
-                Divider().padding(.vertical, 3)
+                Divider().padding(.vertical, 6)
                 workspace(saved)
             }
             if let warning {
-                Text(verbatim: warning).font(.callout).foregroundStyle(.red)
+                Label(warning, systemImage: "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(Color.danger)
             } else if let notice {
-                Label(notice, systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary)
+                Label(notice, systemImage: "checkmark.circle").font(.callout).foregroundStyle(Color.success)
             }
         }
         .onAppear {
@@ -81,7 +81,7 @@ struct RouterKeyEditor: View {
     }
 
     private var credentials: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Picker("Provider", selection: $provider) {
                     ForEach(models.providers) { entry in
@@ -90,12 +90,16 @@ struct RouterKeyEditor: View {
                     }
                 }
                 if !editingKey {
-                    if configured { Button("Remove") { confirmation = .remove } }
-                    Button(configured ? "Replace key…" : "Add key…") { editingKey = true }
+                    Spacer(minLength: 0)
+                    if configured {
+                        Button("Remove") { confirmation = .remove }
+                            .foregroundStyle(Color.danger).interactive(.link, tint: .danger)
+                    }
+                    Chip(configured ? "Replace key…" : "Add key…") { editingKey = true }
                 }
             }
             if let selected {
-                Text(verbatim: selected.model + " · " + selected.region).font(.callout).foregroundStyle(.secondary)
+                Text(verbatim: selected.model + " · " + selected.region).font(.callout).foregroundStyle(Color.muted)
             }
             if provider == "qwen" {
                 Text("Use a Virginia key with a United States deployment.").font(.callout)
@@ -103,16 +107,16 @@ struct RouterKeyEditor: View {
             if editingKey {
                 HStack {
                     SecureField(configured ? "New API key" : "API key", text: $secret)
-                        .privacySensitive().textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                        .focused($keyFocused).onAppear { keyFocused = true }
+                        .privacySensitive().autocorrectionDisabled()
+                        .routerField(autofocus: true)
                         .onChange(of: secret) {
                             if secret.utf8.count > 512 {
                                 secret = ""
                                 warning = RouterModelSettings.Failure.key.localizedDescription
                             }
                         }
-                    Button("Cancel") { secret = ""; editingKey = false; warning = nil }
-                    Button("Save key") {
+                    Chip("Cancel") { secret = ""; editingKey = false; warning = nil }
+                    Chip("Save key", prominent: true) {
                         if configured { confirmation = .replace }
                         else { saveKey() }
                     }
@@ -120,37 +124,37 @@ struct RouterKeyEditor: View {
                 }
             }
             Text("Keys are stored in a private file on this Mac. Devices with chat access can use saved providers and spend the shared budget.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func workspace(_ values: RouterModelSettings.Values) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label("Workspace settings", systemImage: "slider.horizontal.3").font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            RouterSectionTitle(title: "Workspace settings", symbol: "slider.horizontal.3")
             Picker("Default", selection: $workspaceDefault) {
                 Text("Local only").tag("local")
                 ForEach(models.providers.filter { values.configured.contains($0.id) }) { choice in
                     Text(verbatim: choice.name).tag(choice.id)
                 }
             }
-            HStack(spacing: 15) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Daily budget (USD)").font(.callout)
-                    TextField("Daily budget (USD)", text: $budget)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Daily budget (USD)").font(.callout.weight(.medium))
+                    TextField("Daily budget (USD)", text: $budget).monospacedDigit().routerField()
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Max output tokens").font(.callout)
-                    TextField("Max output tokens", text: $tokens)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Max output tokens").font(.callout.weight(.medium))
+                    TextField("Max output tokens", text: $tokens).monospacedDigit().routerField()
                 }
-            }.textFieldStyle(.roundedBorder)
+            }
             HStack {
                 Text("Set $0 to pause paid replies.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(Color.muted)
                 Spacer()
-                Button("Save settings") {
+                Chip("Save settings", prominent: true) {
                     if workspaceDefault != saved?.defaultProvider { confirmation = .setDefault }
                     else { saveDefaults() }
-                }.buttonStyle(.borderedProminent)
+                }
             }
         }
     }

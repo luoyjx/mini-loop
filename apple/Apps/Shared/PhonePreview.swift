@@ -170,43 +170,59 @@ struct PhoneView: View {
         let server = space.preview
         HStack(spacing: 0) {
             PhonePage().frame(width: 402).frame(maxHeight: 874)
-            Divider()
+            Rectangle().fill(Color.rule).frame(width: 1)
             ScrollView {
-                VStack(spacing: 17) {
-                    Text("iPhone 16 Pro").font(.title2.bold())
-                    Text("Interactive web preview at 402 pt. Bot histories are separate from the Mac app.")
-                        .foregroundStyle(.secondary)
+                VStack(spacing: 20) {
+                    VStack(spacing: 8) {
+                        Text("iPhone 16 Pro").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        Text("Interactive web preview at 402 pt. Bot histories are separate from the Mac app.")
+                            .foregroundStyle(Color.muted)
+                    }
                     Divider()
                     if let url = server.url {
-                        Text("Scan from the same Wi-Fi network").font(.headline)
+                        Text("Scan from the same Wi-Fi network").font(.headline).accessibilityAddTraits(.isHeader)
                         if let qr = qrImage(url) {
+                            // Preserve the white quiet zone for scanning in either appearance.
                             Image(nsImage: qr).interpolation(.none).resizable().frame(width: 186, height: 186)
-                                .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .padding(12).background(.white, in: RoundedRectangle(cornerRadius: Corner.card))
+                                .accessibilityLabel("QR code for the iPhone preview")
                         }
-                        Text(url.absoluteString).font(.caption.monospaced()).textSelection(.enabled)
+                        Text(verbatim: url.absoluteString).font(.callout.monospaced())
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         HStack {
-                            Chip("Copy URL", "doc.on.doc") {
+                            Chip("Copy URL", "doc.on.doc", prominent: true) {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(url.absoluteString, forType: .string)
                                 space.notify("Preview URL copied")
                             }
                             Chip("Stop sharing", "stop.fill") { server.stop() }
                         }
-                        Text("Keep this Mac awake with sharing on to reload in Safari.")
-                        Text("Your Mac may ask for permission to accept incoming connections.")
-                            .foregroundStyle(.secondary)
+                        VStack(spacing: 8) {
+                            Text("Keep this Mac awake with sharing on to reload in Safari.")
+                            Text("Your Mac may ask for permission to accept incoming connections.")
+                                .foregroundStyle(Color.muted)
+                        }
                     } else if server.starting {
                         ProgressView("Starting preview…")
                     } else {
-                        Image(systemName: "qrcode.viewfinder").font(.system(size: 48)).foregroundStyle(Color.accentColor)
-                        Text("Try it on your iPhone").font(.headline)
-                        if let error = server.error { Text(error) }
-                        Chip("Share QR code", "iphone", prominent: true) { server.start() }
+                        VStack(spacing: 12) {
+                            Image(systemName: "qrcode.viewfinder").font(.system(size: 40))
+                                .foregroundStyle(Color.brand).accessibilityHidden(true)
+                            Text("Try it on your iPhone").font(.headline)
+                            if let error = server.error {
+                                Label(error, systemImage: "exclamationmark.circle")
+                                    .foregroundStyle(Color.danger)
+                            }
+                            Chip("Share QR code", "iphone", prominent: true) { server.start() }
+                        }
                     }
+                    Divider()
                     Text("Sharing makes sample files available over HTTP to devices on your subnet. The preview cannot read your Mac conversations. Use sample data only.")
-                        .foregroundStyle(.secondary)
-                }.multilineTextAlignment(.center).padding(22).lineSpacing(4)
+                        .font(.callout).foregroundStyle(Color.muted)
+                }
+                .multilineTextAlignment(.center).padding(20).lineSpacing(3)
             }
+            .foregroundStyle(Color.ink).background(Color.rail)
         }
     }
 

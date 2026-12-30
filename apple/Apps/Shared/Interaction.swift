@@ -6,19 +6,16 @@ enum ControlSurface {
 
     var radius: CGFloat {
         switch self {
-        case .pill, .primary: 9
-        case .send: 100
-        case .row: 12
-        case .sidebar: 11
-        case .link: 7
-        case .icon: 9
+        case .pill, .primary, .sidebar, .icon: Corner.control
+        case .row, .send: Corner.row
+        case .link: 8
         }
     }
 
     var pressScale: CGFloat {
         switch self {
-        case .icon, .send: 0.89
-        case .pill, .primary: 0.955
+        case .icon, .send: 0.94
+        case .pill, .primary: 0.97
         case .sidebar, .link: 0.978
         case .row: 0.989
         }
@@ -39,26 +36,17 @@ extension EnvironmentValues {
 extension View {
     /// Keep the native Button's keyboard, VoiceOver and cancel-on-drag behavior.
     @ViewBuilder
-    func interactive(_ surface: ControlSurface, tint: Color = .accentColor) -> some View {
-        #if os(macOS)
-        buttonStyle(DesktopButtonStyle(surface: surface, tint: tint))
-        #else
-        buttonStyle(.plain)
-        #endif
+    func interactive(_ surface: ControlSurface, tint: Color = .brand) -> some View {
+        buttonStyle(FeedbackButtonStyle(surface: surface, tint: tint))
     }
 
     @ViewBuilder
     func fieldOutline(_ focus: FocusState<Bool>.Binding, radius: CGFloat = 12, invalid: Bool = false) -> some View {
-        #if os(macOS)
         modifier(FieldOutline(focus: focus, radius: radius, invalid: invalid))
-        #else
-        self
-        #endif
     }
 }
 
-#if os(macOS)
-private struct DesktopButtonStyle: ButtonStyle {
+private struct FeedbackButtonStyle: ButtonStyle {
     let surface: ControlSurface
     let tint: Color
 
@@ -82,10 +70,10 @@ private struct DesktopButtonStyle: ButtonStyle {
             let card = surface == .row
             let filled = surface == .send || surface == .primary
             let bordered = card || filled || surface == .pill
-            let shape = RoundedRectangle(cornerRadius: surface.radius, style: .circular)
+            let shape = RoundedRectangle(cornerRadius: surface.radius, style: .continuous)
             let edge = contrast == .increased || focused ? 0.95 : 0.56
-            let shade = pressed ? (card ? 0.14 : 0.23) : (card ? 0.045 : 0.11)
-            let wash = surface == .sidebar && !pressed ? Color.primary.opacity(0.53) : tint
+            let shade = pressed ? 0.15 : (card ? 0.06 : 0.09)
+            let wash = filled ? Color.black : tint
             configuration.label
                 .environment(\.controlHighlighted, hot)
                 .overlay {
@@ -96,26 +84,22 @@ private struct DesktopButtonStyle: ButtonStyle {
                         }
                         .allowsHitTesting(false)
                 }
-                .background {
-                    if card || filled {
-                        shape.fill(tint.opacity(hot && !pressed ? 0.25 : 0))
-                            .shadow(color: tint.opacity(0.36), radius: card ? 10 : 6, y: 3)
-                    }
-                }
                 .scaleEffect(pressed && !reduced ? surface.pressScale : 1)
-                .offset(y: card && hot && !pressed && !reduced ? -1 : 0)
-                .opacity(enabled ? 1 : 0.41)
+                .opacity(enabled || filled ? 1 : 0.55)
                 .animation(reduced || pressed ? nil : .easeOut(duration: 0.14), value: hot)
                 .animation(reduced || pressed ? nil : .snappy(duration: 0.19), value: pressed)
                 // Hit-test the original bounds even when the drawing shrinks.
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
                 .onDisappear { hovering = false }
+                #if os(macOS)
                 .linkPointer(enabled)
+                #endif
         }
     }
 }
 
+#if os(macOS)
 private extension View {
     @ViewBuilder
     func linkPointer(_ enabled: Bool) -> some View {
@@ -124,6 +108,8 @@ private extension View {
         } else { self }
     }
 }
+
+#endif
 
 private struct FieldOutline: ViewModifier {
     let focus: FocusState<Bool>.Binding
@@ -135,33 +121,34 @@ private struct FieldOutline: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let active = focus.wrappedValue
-        let color: Color = invalid ? .red : .accentColor
+        let color: Color = invalid ? .danger : .brand
         content
             .overlay {
-                shape.strokeBorder(color.opacity(invalid || active ? 0.82 : (hovering ? 0.42 : 0)),
+                shape.strokeBorder(color.opacity(invalid || active ? 1 : (hovering ? 0.48 : 0)),
                                    lineWidth: active || invalid ? 1.6 : 1)
-                    .shadow(color: color.opacity(active ? 0.18 : 0), radius: 4)
+                    .shadow(color: color.opacity(active ? 0.10 : 0), radius: 3)
                     .allowsHitTesting(false)
                     .animation(reduced ? nil : .easeOut(duration: 0.14), value: active)
                     .animation(reduced ? nil : .easeOut(duration: 0.12), value: hovering)
             }
             .onHover { hovering = $0 }
             .contentShape(shape)
+            #if os(macOS)
             .onTapGesture { focus.wrappedValue = true }
+            #endif
     }
 }
-#endif
 
 /// Keep the resting arrow aligned with the other rows.
 struct DisclosureMark: View {
-    var tint: Color = .accentColor
+    var tint: Color = .brand
     @Environment(\.controlHighlighted) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         Image(systemName: "chevron.right")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(hot ? tint : Color.secondary.opacity(0.53))
+            .foregroundStyle(hot ? tint : Color.muted)
             .offset(x: hot && !reduced ? 3 : 0)
             .accessibilityHidden(true)
     }
@@ -179,9 +166,9 @@ struct Notice: Identifiable {
         }
         var color: Color {
             switch self {
-            case .success: .green
-            case .info: .blue
-            case .warning: .orange
+            case .success: .success
+            case .info: .brand
+            case .warning: .caution
             }
         }
     }
@@ -202,8 +189,7 @@ struct NoticeView: View {
                     Text(notice.text).font(.callout.weight(.medium)).lineLimit(3)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15))
-                .overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.rule))
+                .foregroundStyle(Color.ink).tile()
                 .shadow(color: .black.opacity(0.10), radius: 10, y: 4)
                 .id(notice.id)
                 .transition(reduced ? .opacity : .offset(y: -7).combined(with: .opacity))

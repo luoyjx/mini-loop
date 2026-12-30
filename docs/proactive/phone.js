@@ -2,6 +2,7 @@
 
 const storageKey = 'proactive:phone:bots:v1';
 const greeting = 'Hi, I’m Proactive. What are we working on?';
+const connectedGreeting = greeting + ' Ask “What can you do?” to get started.';
 const legacyKey = 'proactive:phone:work:v1';
 const revisionID = () => crypto.getRandomValues(new Uint32Array(4)).join('-');
 const now = () => Math.floor(Date.now() / 1000);
@@ -722,11 +723,13 @@ function historyRange(count, index) {
   return {first, end:Math.min(count, first + width)};
 }
 
+function hasGreeting(bot) {
+  const first = bot.messages[0];
+  return bot.id === 'proactive' && first?.role === 'bot' && !first.stamp && first.text === greeting;
+}
+
 function displayText(bot, index) {
-  const message = bot.messages[index];
-  const welcome = index === 0 && bot.id === 'proactive' && message.role === 'bot' &&
-    !message.stamp && message.text === greeting;
-  return welcome ? 'Hi, I’m ' + bot.name + '. What are we working on?' : message.text;
+  return index === 0 && hasGreeting(bot) ? 'Hi, I’m ' + bot.name + '. What are we working on?' : bot.messages[index].text;
 }
 
 // Match the complete chat, not the mounted page or the quoted copies under replies.
@@ -948,6 +951,8 @@ function mountPhone(router) {
   const latest = $('#latest');
   const starter = $('#starter');
   const examples = starter.querySelector('optgroup');
+  const quickStarts = $('#quick-starts').content.firstElementChild;
+  const quickButtons = quickStarts.querySelectorAll('button');
   const arrived = new Set();
   let wake, checking = false;
   const back = $('#back-answer');
@@ -1048,6 +1053,7 @@ function mountPhone(router) {
     state.bots.forEach(drafts.restore);
     draftNotice();
     $('#identity small').id = 'reply-status';
+    $('[data-go="rename"]').setAttribute('aria-describedby', 'reply-status');
     field.setAttribute('aria-describedby', 'reply-status draft-limit');
     setConnection(true);
     starter.title = 'Reminders, briefs and connections';
@@ -1055,6 +1061,7 @@ function mountPhone(router) {
       field.readOnly = true;
       $('[data-go="new"]').disabled = true;
       $('[data-go="rename"]').disabled = true;
+      $('[data-go="rename"]').removeAttribute('title');
       document.body.classList.add('read-only');
     } else if (state.models) {
       modelSheet = phoneRouter.modelSheet(() => ({bot:selected(state), models:state.models}), sendToRouter);
@@ -1082,6 +1089,8 @@ function mountPhone(router) {
 
   function setConnection(isOnline) {
     online = isOnline;
+    const phone = $('#phone'), connection = online ? 'connected' : 'reconnecting';
+    if (phone.dataset.connection !== connection) phone.dataset.connection = connection;
     const status = online ? (state.access === 'read' ? 'Read only' : 'Connected') : 'Reconnecting…';
     const name = $('#identity small'), bots = $('#bots-heading small');
     const id = phoneRouter.effectiveProvider(state.models, selected(state).provider);
@@ -1181,6 +1190,7 @@ function mountPhone(router) {
     }
   }
 
+  const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
   function avatar(bot) {
     if (bot.id === 'proactive') {
       const image = element('img', 'avatar brand');
@@ -1188,9 +1198,11 @@ function mountPhone(router) {
       image.alt = '';
       return image;
     }
-    const letters = bot.name.split(/\s+/).slice(0,2).map(word => Array.from(word)[0]).join('');
+    const letters = bot.name.split(/\s+/).filter(Boolean).slice(0,2).map(word =>
+      graphemes ? graphemes.segment(word).containing(0).segment : Array.from(word)[0]).join('');
     const initials = element('span', 'avatar', letters.toUpperCase());
-    initials.dataset.tone = Number(bot.id.slice(4)) % 6;
+    // Use the same stable ID hash as BotAvatar, including for non-numeric Router IDs.
+    initials.dataset.tone = new TextEncoder().encode(bot.id).reduce((tone, byte) => (tone * 31 + byte) % 4, 0);
     initials.setAttribute('aria-hidden', 'true');
     return initials;
   }
@@ -1211,6 +1223,7 @@ function mountPhone(router) {
     const button = element('button', 'row');
     button.dataset.go = 'open';
     button.dataset.id = bot.id;
+    if (bot.id === state.selectedID) button.setAttribute('aria-current', 'true');
     const last = bot.messages.at(-1);
     const content = element('span', 'preview');
     const line = element('span', 'line');
@@ -1473,6 +1486,10 @@ function mountPhone(router) {
   function updateStarterState() {
     examples.disabled = field.readOnly || !!field.value;
     starter.disabled = !router && examples.disabled && !starter.querySelector('.pending');
+    if (quickStarts.isConnected) {
+      const blocked = examples.disabled || composer.hasAttribute('aria-busy');
+      for (const button of quickButtons) if (button.disabled !== blocked) button.disabled = blocked;
+    }
   }
 
   function updateShortcuts(bot) {
@@ -1543,6 +1560,13 @@ function mountPhone(router) {
       reading.remember(item.botID);
       return;
     }
+    prefill(command);
+  });
+
+  // The welcome buttons and the clock menu share the editable message path.
+  for (const button of quickButtons) button.addEventListener('click', () => prefill(button.dataset.example));
+  function prefill(command) {
+    if (listing || sheet.open || modelDialog.open || field.readOnly || field.value || composer.hasAttribute('aria-busy')) return;
     const template = router && command.startsWith('router:') ? command.slice(7) : {
       remind:'Remind me in 10 seconds to review the launch brief.',
       offer:'I’m waiting for Legal to approve the Atlas brief.',
@@ -1550,12 +1574,12 @@ function mountPhone(router) {
       changes:'Brief me on Atlas in 10 seconds if anything changes',
       list:'What are my reminders?'
     }[command];
-    if (!template || field.value) return;
+    if (!template) return;
     closeFind();
     field.value = template;
     field.dispatchEvent(new Event('input', {bubbles:true}));
     field.focus();
-  });
+  }
 
   function markArrivals(next) {
     for (const updated of next.bots) {
@@ -1644,6 +1668,7 @@ function mountPhone(router) {
       line.setAttribute('aria-label', (message.role === 'user' ? 'You' : bot.name) + ' · ' + text);
       line.dir = 'auto';
       if (matches[matchNumber]?.index === i) markMatch(line, matches[matchNumber]);
+      else if (i === 0 && text === connectedGreeting) styleGreeting(line);
       fragment.append(line);
       if (sources.has(i)) {
         const box = sourceDisclosure(sources.get(i), i);
@@ -1660,6 +1685,7 @@ function mountPhone(router) {
   function showHistory(index) {
     const bot = selected(state);
     if (!bot.messages.length) return;
+    if (quickStarts.isConnected && !welcomeOnly(bot)) quickStarts.remove();
     const {first, end} = historyRange(bot.messages.length, index);
     if (first === page.first && end === page.end) return;
     const log = $('#log');
@@ -1680,13 +1706,40 @@ function mountPhone(router) {
   function markMatch(line, match) {
     const text = line.textContent;
     const mark = element('mark', '', text.slice(match.start, match.end));
-    line.replaceChildren(text.slice(0, match.start), mark, text.slice(match.end));
+    const split = greeting.length;
+    if (quickStarts.isConnected && text === connectedGreeting && match.start > split) {
+      const hint = element('span', 'welcome-hint');
+      hint.append(text.slice(split, match.start), mark, text.slice(match.end));
+      line.replaceChildren(greeting, hint);
+    } else if (quickStarts.isConnected && text === connectedGreeting && match.end <= split) {
+      line.replaceChildren(text.slice(0, match.start), mark, text.slice(match.end, split),
+        element('span', 'welcome-hint', text.slice(split)));
+    } else {
+      line.replaceChildren(text.slice(0, match.start), mark, text.slice(match.end));
+    }
     return mark;
   }
 
+  function welcomeOnly(bot) {
+    if (bot.messages.length !== 1) return false;
+    const first = bot.messages[0];
+    return hasGreeting(bot) || (bot.id === 'proactive' && first.role === 'bot' &&
+      !first.stamp && first.text === connectedGreeting);
+  }
+
+  function styleGreeting(line) {
+    // Keep textContent and search offsets identical to the stored message.
+    if (line.textContent === connectedGreeting && quickStarts.isConnected) {
+      line.replaceChildren(greeting, element('span', 'welcome-hint', connectedGreeting.slice(greeting.length)));
+    }
+  }
+
   function clearMatch() {
-    const line = $('#log .message mark')?.parentElement;
-    if (line) line.textContent = line.textContent;
+    const line = $('#log .message mark')?.closest('.message');
+    if (line) {
+      line.textContent = line.textContent;
+      styleGreeting(line);
+    }
   }
 
   function showMatch(number) {
@@ -1758,12 +1811,12 @@ function mountPhone(router) {
     document.title = bot.name + ' · ' + mode;
     $('#title').textContent = bot.name;
     const button = $('[data-go="rename"]');
-    button.setAttribute('aria-label', bot.name + ', ' + mode.toLowerCase() + '. Rename bot');
+    button.setAttribute('aria-label', bot.name + ', ' + mode.toLowerCase() + (field.readOnly ? '' : '. Rename bot'));
     button.querySelector('.avatar')?.remove();
     button.prepend(avatar(bot));
     $('#log').setAttribute('aria-label', 'Chat with ' + bot.name);
     // Personalize only the initial welcome. Never edit the stored transcript.
-    if (bot.id === 'proactive' && bot.messages[0]?.role === 'bot' && !bot.messages[0].stamp && bot.messages[0].text === greeting) {
+    if (hasGreeting(bot)) {
       const welcome = $('#log .message.bot[data-index="0"]');
       if (welcome) {
         welcome.textContent = displayText(bot, 0);
@@ -1774,7 +1827,7 @@ function mountPhone(router) {
     if (empty) {
       empty.querySelector('.avatar')?.remove();
       empty.prepend(avatar(bot));
-      empty.querySelector('h2').textContent = bot.name;
+      empty.querySelector('h2').textContent = 'Start a conversation with ' + bot.name;
     }
     field.placeholder = field.readOnly ? 'Read-only access' : 'Message ' + bot.name + '…';
     field.setAttribute('aria-label', 'Message ' + bot.name);
@@ -1809,9 +1862,11 @@ function mountPhone(router) {
     page.first = page.end = 0;
     if (!bot.messages.length) {
       const empty = element('div', 'empty');
-      empty.append(element('h2', ''), element('p', '', 'Send a message to start the conversation.'));
+      empty.append(element('h2', ''));
       log.append(empty);
     }
+    // Keep shortcuts outside the log so search and reading positions only see real messages.
+    if (!bot.messages.length || welcomeOnly(bot)) stream.append(quickStarts);
     updateIdentity(bot);
     updateShortcuts(bot);
     field.value = bot.draft;
@@ -1904,8 +1959,9 @@ function mountPhone(router) {
         editingID = button.dataset.go === 'rename' ? state.selectedID : null;
         $('#sheet-title').textContent = editingID ? 'Rename bot' : 'New bot';
         $('#create').textContent = editingID ? 'Save' : 'Create';
+        $('#create-note').hidden = !!editingID;
         $('#rename-note').hidden = !editingID;
-        name.setAttribute('aria-describedby', editingID ? 'rename-note error' : 'error');
+        name.setAttribute('aria-describedby', editingID ? 'rename-note error' : 'create-note error');
         editRequest = {};
         originalName = editingID ? selected(state).name : '';
         name.value = originalName;

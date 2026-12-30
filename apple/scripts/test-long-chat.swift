@@ -306,6 +306,37 @@ struct LongChatCheck {
         }
         try await open()
         if count == 1_000 {
+            // The same installed phone page starts with a searchable message.
+            // Starters are editor affordances and must never become transcript rows.
+            let welcome = """
+            const $ = selector => document.querySelector(selector);
+            const field = $('textarea'), hint = $('.message').textContent;
+            const reminder = $('[data-example="remind"]'), brief = $('[data-example="brief"]');
+            for (const control of [reminder, brief, $('#composer button'), $('#find-chat')]) {
+              const bounds = control.getBoundingClientRect();
+              if (bounds.height < 44 || bounds.width < 44) throw Error('Small touch target');
+            }
+            if (parseFloat(getComputedStyle(brief).fontSize) < 14 || $('#log .quick-starts')) {
+              throw Error('Incorrect starter size or placement');
+            }
+            reminder.click();
+            const draft = field.value;
+            brief.click();
+            if (!draft.startsWith('Remind me') || !brief.disabled || field.value !== draft) {
+              throw Error('A starter replaced a draft');
+            }
+            field.value = '';
+            field.dispatchEvent(new Event('input', {bubbles:true}));
+            brief.click();
+            if (field.value !== 'Brief me on Atlas' || document.querySelectorAll('.message').length !== 1 ||
+                $('.message').textContent !== hint || $('#composer button').disabled) {
+              throw Error('A starter must fill the editor without sending');
+            }
+            field.value = '';
+            field.dispatchEvent(new Event('input', {bubbles:true}));
+            """
+            _ = try await view.callAsyncJavaScript(welcome, arguments: [:], in: nil, contentWorld: .page)
+            print("PASS WebKit starter sizes, edit before send and preserve the original message and draft")
             // Force the same fallback as the HTTP preview. A transaction
             // queued behind a held writer must not run before its release.
             let coordination = """

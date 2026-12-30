@@ -26,6 +26,7 @@ struct ChatView: View {
     @Environment(BotStore.self) private var store
     let bot: Bot
     @ViewState private var showLatest = false
+    @FocusState private var writing: Bool
     #if os(macOS)
     private let inset: CGFloat = 30
     #else
@@ -51,31 +52,35 @@ struct ChatView: View {
                 Button { store.connectionOpen = true } label: {
                     HStack(spacing: 5) {
                         Image(systemName: store.isConnected ? (store.syncIssue == nil ? "checkmark.circle.fill" : "exclamationmark.circle") : "link")
-                            .foregroundStyle(store.isConnected ? (store.syncIssue == nil ? Color.success : .orange) : Color.accentColor)
+                            .foregroundStyle(store.isConnected ? (store.syncIssue == nil ? Color.success : .caution) : Color.brand)
                         Text(routerLabel)
-                            .font(.callout.weight(.medium))
-                    }.padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
-                }.interactive(.link)
+                            .font(.callout.weight(.medium)).foregroundStyle(Color.muted).lineLimit(1)
+                    }
+                    .padding(.horizontal, 10).frame(minHeight: 32)
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: Corner.control, style: .continuous))
+                    .contentShape(Rectangle())
+                }.interactive(.icon)
                     .help(store.syncIssue ?? (store.isConnected ? "Router connection and models" : "Connect to a separate Router workspace"))
                 latestButton
                 findButton
-            }.padding(.horizontal, inset).frame(height: 74)
-            Divider()
+            }.padding(.horizontal, inset).frame(height: 64)
+            Color.rule.frame(height: 1)
             #endif
             if store.findRequest != nil {
                 ChatFindBar(id: bot.id).padding(.horizontal, inset).padding(.vertical, 6)
-                Divider()
+                Color.rule.frame(height: 1)
             }
             if store.messages.isEmpty {
-                welcome(showGreeting: false)
-            } else if store.messages.count == 1, let first = store.messages.first, !store.hasEarlier, !first.isUser,
-                      first.text == BotArchive.greeting {
-                welcome(showGreeting: true)
+                welcome(greeting: nil)
+            } else if store.messages.count == 1, let first = store.messages.first,
+                      bot.id == Bot.originalID, !store.hasEarlier, !store.hasLater, !first.isUser, first.originalStamp == nil,
+                      first.text == BotArchive.greeting || first.text == Self.connectedGreeting {
+                welcome(greeting: first.text)
             } else {
                 Timeline(bot: bot, inset: inset, showLatest: $showLatest)
             }
-            Composer(bot: bot)
-                .frame(maxWidth: 745).padding(.horizontal, inset)
+            Composer(writing: $writing, bot: bot)
+                .frame(maxWidth: 736).padding(.horizontal, inset)
                 #if os(macOS)
                 .padding(.bottom, 24).padding(.top, 10)
                 #else
@@ -100,7 +105,7 @@ struct ChatView: View {
     @ViewBuilder private var latestButton: some View {
         if showLatest && store.sourceVisit == nil {
             IconButton("chevron.down.2", "Jump to latest") { store.jumpToLatest() }
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.brand)
         }
     }
 
@@ -123,35 +128,91 @@ struct ChatView: View {
         HStack(spacing: 9) {
             #if os(macOS)
             BotAvatar(name: bot.name, botID: bot.id, size: 36)
-            Text(verbatim: bot.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+            Text(verbatim: bot.name).font(.system(size: 18, weight: .semibold)).tracking(-0.25).lineLimit(1)
             #else
             BotAvatar(name: bot.name, botID: bot.id, size: 31)
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: bot.name).font(.headline).lineLimit(1)
-                Text(routerLabel).font(.caption2).lineLimit(1).foregroundStyle(.secondary)
+                Text(verbatim: bot.name).font(.headline).foregroundStyle(Color.ink).lineLimit(1)
+                Text(routerLabel).font(.caption2).lineLimit(1).foregroundStyle(Color.muted)
             }
             #endif
-            if !store.readOnly { Image(systemName: "pencil").font(.callout).foregroundStyle(.secondary) }
+            if !store.readOnly { Image(systemName: "pencil").font(.callout).foregroundStyle(Color.muted) }
         }
         .frame(minHeight: 44).padding(.horizontal, 8).contentShape(Rectangle())
     }
 
-    private func welcome(showGreeting: Bool) -> some View {
-        VStack(spacing: 22) {
-            BotAvatar(name: bot.name, botID: bot.id, size: 72)
-                .shadow(color: Color.accentColor.opacity(0.10), radius: 22, y: 8)
-            if showGreeting {
-                let greeting = "Hi, I’m \(bot.name). What are we working on?"
-                messageText(greeting, match: store.findSelection == 1 ? chatMatch(greeting, query: store.findText) : nil)
-                    .textSelection(.enabled)
-                    .font(.title2.weight(.medium)).multilineTextAlignment(.center)
-            } else {
-                Text("Start a conversation with \(bot.name)")
-                    .font(.title2.weight(.medium)).multilineTextAlignment(.center)
+    // Preserve the connected transcript verbatim, including when searching across the two lines.
+    private static let connectedHint = "Ask “What can you do?” to get started."
+    private static let connectedGreeting = BotArchive.greeting + " " + connectedHint
+
+    private func welcome(greeting message: String?) -> some View {
+        let local = "Hi, I’m \(bot.name). What are we working on?"
+        let text = message == BotArchive.greeting ? local : (message ?? "Start a conversation with \(bot.name)")
+        let match = message != nil && store.findSelection == 1 ? chatMatch(text, query: store.findText) : nil
+        let connected = message == Self.connectedGreeting
+        let titleMatch = connected && match != nil ? chatMatch(BotArchive.greeting, query: store.findText) : nil
+        let hintMatch = connected && match != nil && titleMatch == nil ? chatMatch(Self.connectedHint, query: store.findText) : nil
+        // Keep the two text styles unless a search result spans their boundary.
+        let separateHint = connected && (match == nil || titleMatch != nil || hintMatch != nil)
+        let greeting = messageText(separateHint ? BotArchive.greeting : text, match: separateHint ? titleMatch : match)
+            .textSelection(.enabled)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Color.ink)
+        return ViewThatFits(in: .vertical) {
+            VStack(spacing: 20) {
+                BotAvatar(name: bot.name, botID: bot.id, size: 64)
+                    .shadow(color: Color.action.opacity(0.14), radius: 14, y: 6)
+                greeting
+                    #if os(macOS)
+                    .font(.system(size: 23, weight: .semibold)).tracking(-0.5)
+                    #else
+                    .font(.title2.weight(.semibold))
+                    #endif
+                if separateHint {
+                    messageText(Self.connectedHint, match: hintMatch).font(.body).foregroundStyle(Color.muted)
+                        .multilineTextAlignment(.center).textSelection(.enabled).padding(.top, -10)
+                }
+                if !store.readOnly {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { starters }.fixedSize()
+                        VStack(spacing: 8) { starters }
+                    }
+                    .disabled(!store.draft.isEmpty || store.transmitting)
+                }
             }
+            messageText(text, match: match).font(.headline).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: 410).padding(.horizontal, 22)
+        .frame(maxWidth: 540).padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var starters: some View {
+        ForEach(Starter.allCases, id: \.self) { starter in
+            Button {
+                guard store.current.id == bot.id, store.draft.isEmpty, !store.readOnly, !store.transmitting else { return }
+                store.closeFind()
+                store.updateDraft(starter.example, for: bot.id)
+                writing = true
+            } label: {
+                Label(starter.rawValue, systemImage: starter.icon).followUpLabel()
+            }
+            .interactive(.pill)
+            .help("Insert an example to edit before sending")
+            .accessibilityHint("Adds an example to the message field")
+        }
+    }
+}
+
+private enum Starter: String, CaseIterable {
+    case reminder = "Set a reminder"
+    case brief = "Get a brief"
+
+    var icon: String { self == .reminder ? "clock" : "doc.text" }
+    var example: String {
+        switch self {
+        case .reminder: "Remind me in 10 seconds to review the launch brief."
+        case .brief: "Brief me on Atlas"
+        }
     }
 }
 
@@ -171,8 +232,8 @@ private func messageText(_ text: String, match: Range<String.Index>?) -> Text {
     guard let match else { return Text(verbatim: text) }
     var value = AttributedString(text)
     if let range = Range(NSRange(match, in: text), in: value) {
-        value[range].backgroundColor = Color.yellow
-        value[range].foregroundColor = Color.black
+        value[range].backgroundColor = Color.match
+        value[range].foregroundColor = Color.matchInk
     }
     return Text(value)
 }
@@ -202,7 +263,7 @@ private struct ChatFindBar: View {
             .padding(.leading, 12).frame(minHeight: 36)
             .accessibilityLabel("Find in chat")
             Text(verbatim: store.findMessage)
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.caption.monospacedDigit()).foregroundStyle(Color.muted)
                 .lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 4)
             IconButton("chevron.up", "Older match") { store.nextMatch(older: true) }
                 .disabled(store.findCount == 0).keyboardShortcut("g", modifiers: .command)
@@ -212,20 +273,20 @@ private struct ChatFindBar: View {
                 .keyboardShortcut(.cancelAction)
         }
         .padding(.trailing, 4)
-        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: Corner.row))
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(focused ? Color.accentColor : .clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Corner.row)
+                .strokeBorder(focused ? Color.brand : .clear, lineWidth: 1.5)
                 .allowsHitTesting(false)
         }
-        .frame(maxWidth: 745)
+        .frame(maxWidth: 736)
     }
 }
 
 private struct Timeline: View {
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduced
-    private let spacing: CGFloat = 15
+    private let spacing: CGFloat = 18
     @ViewState private var firstVisible: Int64?
     @ViewState private var awayFromPageEnd = false
     @ViewState private var ready = false
@@ -246,7 +307,7 @@ private struct Timeline: View {
                     LazyVStack(spacing: spacing) {
                         if store.hasEarlier {
                             Button("Earlier messages") { store.loadEarlier() }
-                                .interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
+                                .interactive(.link).foregroundStyle(Color.brand).frame(minHeight: 44)
                         }
                         ForEach(Array(snapshot.enumerated()), id: \.element.id) { index, line in
                             let previous = index == 0 ? nil : snapshot[index - 1]
@@ -272,11 +333,11 @@ private struct Timeline: View {
                         }
                         if store.hasLater {
                             Button("Later messages") { store.loadLater() }
-                                .interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
+                                .interactive(.link).foregroundStyle(Color.brand).frame(minHeight: 44)
                         }
                         Color.clear.frame(height: 1).id("tail")
                     }
-                    .frame(maxWidth: 735).padding(.horizontal, inset).padding(.top, 24)
+                    .frame(maxWidth: 736).padding(.horizontal, inset).padding(.top, 24)
                     .frame(maxWidth: .infinity)
                     .onGeometryChange(for: Bool.self) { layout in
                         layout.frame(in: .scrollView).maxY > height + 48
@@ -289,14 +350,10 @@ private struct Timeline: View {
                     if let visit = store.sourceVisit, ready {
                         Button { store.backToAnswer(visit) } label: {
                             Label("Back to answer", systemImage: "arrow.uturn.backward")
-                                .font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 15).frame(minHeight: 36)
-                                .background(Color.paper, in: Capsule())
-                                .overlay(Capsule().stroke(Color.rule))
-                                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                                .frame(minHeight: 44).contentShape(Capsule())
+                                .followUpLabel()
+                                .shadow(color: .black.opacity(0.08), radius: 5, y: 2)
                         }
-                        .interactive(.send).help("Back to answer")
+                        .interactive(.pill).help("Back to answer")
                         .padding(.bottom, 4)
                     }
                 }
@@ -402,6 +459,11 @@ private struct ConversationLine: View {
     let previous: BotMessage?
     let viewportHeight: CGFloat
     let settleMatch: (UUID, CGFloat) -> Void
+    #if os(macOS)
+    private let contentInset: CGFloat = 38
+    #else
+    private let contentInset: CGFloat = 0
+    #endif
 
     private var text: String {
         // Only the bundled welcome is a template. Keep all conversation text verbatim.
@@ -425,7 +487,7 @@ private struct ConversationLine: View {
     var body: some View {
         VStack(spacing: 14) {
             if startsGroup {
-                Text(stamp).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                Text(stamp).font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Color.muted)
             }
             VStack(alignment: .leading, spacing: 0) {
                 if let prompt = line.inReplyToText {
@@ -434,25 +496,25 @@ private struct ConversationLine: View {
                     } icon: {
                         Image(systemName: "arrowshape.turn.up.left")
                     }
-                    .font(.callout).foregroundStyle(.secondary)
-                    .padding(.leading, 37).padding(.bottom, 5)
+                    .font(.callout).foregroundStyle(Color.muted)
+                    .padding(.leading, contentInset).padding(.bottom, 6)
                     .help(prompt)
                 }
                 bubble
                 if !line.sources.isEmpty {
-                    sourceDisclosure.padding(.leading, 37)
+                    sourceDisclosure.padding(.leading, contentInset)
                 }
                 if !line.isUser, let item = store.followUps[line.id] {
-                    FollowUpLine(item: item).padding(.leading, 37).padding(.top, 5).disabled(store.transmitting || store.readOnly)
+                    FollowUpLine(item: item).padding(.leading, contentInset).padding(.top, 5).disabled(store.transmitting || store.readOnly)
                 }
                 ForEach(store.controls[line.id] ?? []) { item in
-                    RouterControlLine(botID: bot.id, item: item).padding(.leading, 37).padding(.top, 4)
+                    RouterControlLine(botID: bot.id, item: item).padding(.leading, contentInset).padding(.top, 4)
                 }
                 if let info = line.modelInfo {
-                    ModelUsageLine(info: info).padding(.leading, 37).padding(.top, 5)
+                    ModelUsageLine(info: info).padding(.leading, contentInset).padding(.top, 5)
                 }
                 if let receipt = line.receipt {
-                    RouterReceiptLine(receipt: receipt).padding(.leading, 37).padding(.top, 4)
+                    RouterReceiptLine(receipt: receipt).padding(.leading, contentInset).padding(.top, 4)
                 }
             }
         }
@@ -471,8 +533,8 @@ private struct ConversationLine: View {
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                         .font(.caption2.weight(.semibold)).accessibilityHidden(true)
                 }
-                .foregroundStyle(Color.accentColor).font(.callout.weight(.medium))
-                .padding(.horizontal, 9)
+                .foregroundStyle(Color.brand).font(.callout.weight(.medium))
+                .padding(.trailing, 8)
                 #if os(iOS)
                 .frame(minHeight: 44)
                 #else
@@ -489,10 +551,10 @@ private struct ConversationLine: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 12) {
                                 Text("You · \(timestamp(source.time, source.originalStamp))")
-                                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    .font(.caption.weight(.medium)).foregroundStyle(Color.muted)
                                 Button { store.viewInChat(source, from: line) } label: {
                                     Text("View in chat")
-                                        .font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
+                                        .font(.callout.weight(.medium)).foregroundStyle(Color.brand)
                                         .padding(.horizontal, 5)
                                         #if os(iOS)
                                         .frame(minHeight: 44)
@@ -510,9 +572,11 @@ private struct ConversationLine: View {
                         }
                         .padding(.leading, 12).padding(.vertical, 3)
                         .overlay(alignment: .leading) {
-                            Capsule().fill(Color.accentColor.opacity(0.5)).frame(width: 3)
+                            Capsule().fill(Color.brand.opacity(0.5)).frame(width: 3)
                         }
-                        .padding(.leading, 9).frame(maxWidth: 520, alignment: .leading)
+                        .frame(maxWidth: 520, alignment: .leading)
+                        .padding(.trailing, 12).padding(.vertical, 4)
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: Corner.control))
                         .accessibilityElement(children: .contain)
                     }
                 }
@@ -521,12 +585,13 @@ private struct ConversationLine: View {
     }
 
     private var bubble: some View {
-        HStack(alignment: .bottom, spacing: 9) {
+        HStack(alignment: .top, spacing: 12) {
             if line.isUser {
-                Spacer(minLength: 50)
-            } else {
-                BotAvatar(name: bot.name, botID: bot.id, size: 28)
+                Spacer(minLength: 32)
             }
+            #if os(macOS)
+            if !line.isUser { BotAvatar(name: bot.name, botID: bot.id, size: 26) }
+            #endif
             VStack(alignment: line.isUser ? .trailing : .leading, spacing: 5) {
                 let match = store.findSelection == line.id ? chatMatch(text, query: store.findText) : nil
                 messageText(text, match: match)
@@ -555,26 +620,22 @@ private struct ConversationLine: View {
                             .allowsHitTesting(false)
                         }
                     }
-                    #if os(macOS)
-                    .font(.system(size: 15.5))
-                    #else
-                    .font(.body)
-                    #endif
+                    .font(.messageBody)
                     .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                    .foregroundStyle(line.isUser ? Color.white : .primary)
-                    .padding(.horizontal, 15).padding(.vertical, 11)
-                    .background(line.isUser ? Color.violet : Color.primary.opacity(0.055),
-                                in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                    .foregroundStyle(line.isUser ? Color.outgoingInk : .ink)
+                    .padding(.horizontal, line.isUser ? 15 : 0).padding(.vertical, line.isUser ? 10 : 4)
+                    .background(line.isUser ? Color.outgoing : .clear,
+                                in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
                     .overlay {
                         if store.sourceVisit?.sourceID == line.id {
-                            RoundedRectangle(cornerRadius: 21, style: .continuous)
-                                .stroke(Color.accentColor, lineWidth: 2).padding(-4)
+                            RoundedRectangle(cornerRadius: Corner.composer, style: .continuous)
+                                .stroke(Color.brand, lineWidth: 2).padding(-4)
                                 .allowsHitTesting(false)
                         }
                     }
-            }.help(stamp).frame(maxWidth: 545, alignment: line.isUser ? .trailing : .leading)
-            if !line.isUser { Spacer(minLength: 25) }
+            }.help(stamp).frame(maxWidth: 580, alignment: line.isUser ? .trailing : .leading)
+            if !line.isUser { Spacer(minLength: 0) }
         }.accessibilityElement(children: .combine)
             .accessibilityLabel((line.isUser ? "You" : bot.name) + ", " + text + ", " + stamp)
     }
@@ -600,7 +661,7 @@ private struct FollowUpLine: View {
             case .scheduled:
                 if let due = item.due {
                     Label("Next · " + due.formatted(date: .abbreviated, time: .standard), systemImage: "clock")
-                        .foregroundStyle(.secondary).font(.callout)
+                        .foregroundStyle(Color.muted).font(.callout)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 5) { scheduling }.fixedSize()
@@ -621,7 +682,7 @@ private struct FollowUpLine: View {
 
     private func status(_ text: String) -> some View {
         Label(text, systemImage: item.state == .done || item.state == .unchanged ? "checkmark.circle" : "xmark.circle")
-            .font(.callout).foregroundStyle(.secondary)
+            .font(.callout).foregroundStyle(Color.muted)
     }
     @ViewBuilder private var scheduling: some View {
         Menu {
@@ -632,17 +693,9 @@ private struct FollowUpLine: View {
                 Text("Change time")
                 Image(systemName: "chevron.down").font(.caption2)
             }
-            .font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 10)
-            #if os(iOS)
-            .frame(minHeight: 44)
-            #else
-            .frame(minHeight: 30)
-            #endif
-            .background(Color.accentColor.opacity(0.085), in: Capsule())
-            .contentShape(Rectangle())
+            .followUpLabel()
         }
-        .menuStyle(.button).buttonStyle(.plain)
+        .menuStyle(.button).interactive(.pill)
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif
@@ -660,15 +713,7 @@ private struct FollowUpLine: View {
     }
     private func action(_ text: String, _ action: BotFollowUp.Action) -> some View {
         Button { store.act(action, on: item) } label: {
-            Text(text).font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 10)
-                #if os(iOS)
-                .frame(minHeight: 44)
-                #else
-                .frame(minHeight: 30)
-                #endif
-                .background(Color.accentColor.opacity(0.085), in: Capsule())
-                .contentShape(Rectangle())
+            Text(text).followUpLabel()
         }
         .interactive(.pill)
         .accessibilityHint(Text(verbatim: item.title))
@@ -677,7 +722,7 @@ private struct FollowUpLine: View {
 
 private struct Composer: View {
     @Environment(BotStore.self) private var store
-    @FocusState private var writing: Bool
+    @FocusState.Binding var writing: Bool
     #if os(macOS)
     @ViewState private var receivedFocus = false
     #endif
@@ -718,9 +763,9 @@ private struct Composer: View {
     private var shortcuts: some View {
         Menu {
             Section("Try a message") {
-                Button("Set a reminder") { insert("Remind me in 10 seconds to review the launch brief.") }
+                Button("Set a reminder") { insert(Starter.reminder.example) }
                 Button("Suggest a follow-up") { insert("I’m waiting for Legal to approve the Atlas brief.") }
-                Button("Get a project brief") { insert("Brief me on Atlas") }
+                Button("Get a project brief") { insert(Starter.brief.example) }
                 Button("Check for changes") { insert("Brief me on Atlas in 10 seconds if anything changes") }
                 Button("List reminders") { insert("What are my reminders?") }
             }.disabled(!store.draft.isEmpty || store.readOnly)
@@ -770,15 +815,15 @@ private struct Composer: View {
                 #if os(iOS)
                 .frame(width: 44, height: 44)
                 #else
-                .frame(width: 28, height: 36)
+                .frame(width: 36, height: 36)
                 #endif
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain)
+        .menuStyle(.button).interactive(.icon)
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif
-        .foregroundStyle(store.pendingReminders.isEmpty ? Color.secondary : Color.accentColor)
+        .foregroundStyle(store.pendingReminders.isEmpty ? Color.muted : Color.brand)
         .accessibilityLabel("Reminders, briefs and Router connection")
         .help(store.isConnected ? "Reminders, routines, memory and Router connection" : "Reminders and briefs")
     }
@@ -787,20 +832,20 @@ private struct Composer: View {
         if store.syncIssue != nil {
             HStack(spacing: 8) {
                 Label("Reconnecting. Drafts stay on this device.", systemImage: "wifi.exclamationmark")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.caution)
                 Spacer(minLength: 0)
                 Button("Try now") { Task { await store.refreshRouter() } }
                     .disabled(store.transmitting)
             }
         } else if store.readOnly {
             Label("This device has read-only access.", systemImage: "lock")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.muted)
         } else if store.unconfirmedProvider != nil && !store.transmitting {
             Label(store.retryNeedsEdit
                   ? "Replies changed. Edit your draft or restore the previous model before sending."
                   : "Delivery unconfirmed. Send this draft again to retry the same request.",
                   systemImage: "exclamationmark.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.caution)
         }
     }
 
@@ -811,11 +856,16 @@ private struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: 10) {
+            HStack(alignment: .bottom, spacing: 6) {
                 shortcuts
-                TextField("Message \(bot.name)…", text: draft, axis: .vertical)
-                    .font(.title3).textFieldStyle(.plain).lineLimit(1...6)
-                    .focused($writing).padding(.vertical, 9).disabled(store.readOnly)
+                TextField("Message \(bot.name)…", text: draft,
+                          prompt: Text("Message \(bot.name)…").foregroundColor(.muted), axis: .vertical)
+                    .font(.messageBody).textFieldStyle(.plain).lineLimit(1...6)
+                    .focused($writing).padding(.vertical, 9)
+                    #if os(iOS)
+                    .frame(minHeight: 44)
+                    #endif
+                    .disabled(store.readOnly)
                     #if os(macOS)
                     .onChange(of: store.findRequest) { _, request in
                         guard store.current.id == bot.id else { return }
@@ -848,21 +898,31 @@ private struct Composer: View {
                     #endif
                 Button(action: send) {
                     Image(systemName: store.transmitting ? "ellipsis" : "arrow.up").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white).frame(width: 36, height: 36)
-                        .background(store.canSend ? Color.violet : Color.secondary, in: Circle())
+                        .foregroundStyle(store.canSend ? Color.onAction : Color.muted)
+                        .frame(width: 36, height: 36)
+                        .background(store.canSend ? Color.action : Color.surface,
+                                    in: RoundedRectangle(cornerRadius: Corner.row, style: .continuous))
                         #if os(iOS)
                         .padding(4).contentShape(Rectangle())
                         #endif
                 }.interactive(.send).disabled(!store.canSend).accessibilityLabel("Send message")
                     .help("Send message")
             }
-            .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 10)
-            .tile(21).fieldOutline($writing, radius: 21, invalid: store.draftOverflow > 0)
-            .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
+            #if os(macOS)
+            .padding(10)
+            #else
+            .padding(4)
+            #endif
+            .background {
+                RoundedRectangle(cornerRadius: Corner.composer, style: .continuous).fill(Color.raised)
+                    .shadow(color: .black.opacity(0.07), radius: 10, y: 3)
+            }
+            .overlay(RoundedRectangle(cornerRadius: Corner.composer, style: .continuous).strokeBorder(Color.edge))
+            .fieldOutline($writing, radius: Corner.composer, invalid: store.draftOverflow > 0)
             connectionStatus.font(.callout).padding(.horizontal, 12)
             if store.draftOverflow > 0 {
                 Text("\(store.draftOverflow) over the \(BotArchive.messageLimitUTF16) limit. Shorten to send.")
-                    .font(.callout).foregroundStyle(.red).padding(.horizontal, 12)
+                    .font(.callout).foregroundStyle(Color.danger).padding(.horizontal, 12)
             }
         }
     }

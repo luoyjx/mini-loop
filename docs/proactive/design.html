@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proactive · Design guide</title>
+  <link rel="icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="design.css">
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="wordmark" href="#top"><img src="apple-touch-icon.png" alt="" width="32" height="32">Proactive</a>
+      <nav aria-label="Guide sections">
+        <a href="#color">Color</a>
+        <a href="#type">Type &amp; spacing</a>
+        <a href="#controls">Controls</a>
+      </nav>
+      <button id="theme" type="button" aria-label="Dark mode" aria-pressed="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 14A9.3 9.3 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/>
+          <g><circle cx="12" cy="12" r="4"/><path d="M12 2v2m10 8h-2m-8 10v-2M2 12h2m1-7 1.5 1.5m13 13-1.5-1.5m0-12 1.5-1.5M5 19l1.5-1.5"/></g>
+        </svg>
+        <span>Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">Design guide</p>
+        <h1>Ribbon <span>indigo</span></h1>
+        <p>The folded P identifies Proactive. Indigo draws attention to actions. A soft tint groups your messages, leaving the bot’s replies on the page.</p>
+      </div>
+      <figure aria-label="Conversation example">
+        <div class="thread">
+          <time datetime="09:15">Today, 9:15 AM</time>
+          <div class="message">Who owns the Atlas launch?</div>
+          <div class="reply">
+            <img src="apple-touch-icon.png" alt="" width="26" height="26">
+            <div>
+              Maya owns the Atlas launch.
+              <details>
+                <summary><span>Show source</span><span>Hide source</span></summary>
+                <blockquote>“Maya is leading Atlas through launch.”</blockquote>
+              </details>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </div>
+
+    <section id="color" aria-labelledby="colors">
+      <div class="title">
+        <h2 id="colors">Color palette</h2>
+        <p>Select a swatch to copy its sRGB hex value.</p>
+      </div>
+      <div class="pair">
+        <div><h3>Brand &amp; messages</h3><p>Use Brand for links and focus. Pair Action with white text for Send and Save.</p></div>
+        <div class="swatches" id="brand"></div>
+      </div>
+      <div class="pair">
+        <div><h3>Text &amp; surfaces</h3><p>Use Paper for conversations, Rail for the bot list and Raised for the composer. Rule separates content. Edge outlines controls.</p></div>
+        <div class="swatches" id="surface"></div>
+      </div>
+      <div class="pair">
+        <div><h3>Status &amp; search</h3><p>Pair status color with a symbol and text. Reserve the yellow highlight for <mark>search matches</mark>.</p></div>
+        <div class="swatches" id="status"></div>
+      </div>
+    </section>
+
+    <section id="type" aria-labelledby="metrics">
+      <h2 id="metrics">Type &amp; spacing</h2>
+      <div class="pair">
+        <div><h3>System type</h3><p>Use SF on Apple devices. Keep time stamps aligned with tabular digits. On iPhone, use the scalable Body style for messages.</p></div>
+        <dl>
+          <div><dt>Chat title · 18 semibold</dt><dd class="chat-title">Atlas launch</dd></div>
+          <div><dt>Bot row · 14 semibold</dt><dd class="bot-title">Weekly planning</dd></div>
+          <div><dt>Mac · 15.5 regular</dt><dd class="desktop">The review moved to Friday.</dd></div>
+          <div><dt>Phone · 17 regular</dt><dd class="mobile">The review moved to Friday.</dd></div>
+          <div><dt>Detail · 12 medium</dt><dd class="detail">Today, 9:15 AM</dd></div>
+        </dl>
+      </div>
+      <div class="pair">
+        <div><h3>Geometry</h3><p>Space elements in steps of 4. Give touch controls at least 44 × 44 points. Increase the corner radius as the surface grows.</p></div>
+        <ol aria-label="Corner radii in points">
+          <li>Control <b>10</b></li><li>Row <b>12</b></li><li>Message <b>16</b></li><li>Composer <b>20</b></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="controls" aria-labelledby="components">
+      <h2 id="components">Controls</h2>
+      <div class="pair">
+        <div><h3>Message composer</h3><p>Use a 36-point Send tile inside a 44-point target. Try a starter or type a draft. This example stays on this page.</p></div>
+        <div class="try">
+          <button type="button" id="starter">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+            Set a reminder
+          </button>
+          <form id="sample" autocomplete="off">
+            <input aria-label="Sample message" placeholder="Message Proactive…" maxlength="160">
+            <button type="submit" aria-label="Preview message" disabled>
+              <svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+            </button>
+          </form>
+          <output form="sample" hidden class="message"></output>
+        </div>
+      </div>
+      <div class="pair">
+        <div><h3>Rename a bot</h3><p>Edit the sample name to enable Save. Clear the field to see validation. Changes stay in this example.</p></div>
+        <form id="editor" autocomplete="off">
+          <label for="name">Bot name</label>
+          <input id="name" value="Atlas launch" aria-describedby="hint" required>
+          <p id="hint" role="status">Your conversation and draft stay with this bot.</p>
+          <div class="buttons">
+            <button type="reset">Cancel</button>
+            <button type="submit" disabled>Save</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <p id="feedback" role="status"></p>
+  <script id="palette" type="application/json">
+  [
+    ["brand",       "--accent",       "503BC4", "B9AFFF", "Links and focus"],
+    ["action",      "--send",         "5943D6", "6851DC", "Primary button"],
+    ["onAction",    "--on-action",    "FFFFFF", "FFFFFF", "Primary label"],
+    ["selection",   "--selection",    "EAE7FF", "353052", "Selected row"],
+    ["outgoing",    "--outgoing",     "EFEDFF", "302B50", "Sent message"],
+    ["outgoingInk", "--outgoing-ink", "30265E", "EAE7FF", "Sent text"],
+    ["ink",         "--ink",          "191B2F", "F4F4FC", "Body text"],
+    ["muted",       "--muted",        "60647B", "B0B3CA", "Secondary text"],
+    ["rule",        "--line",         "E2E4EF", "343747", "Divider"],
+    ["edge",        "--edge",         "C8CBDE", "555971", "Control outline"],
+    ["paper",       "--paper",        "FFFFFF", "15161F", "Conversation"],
+    ["rail",        "--rail",         "F7F8FC", "191B26", "Bot list"],
+    ["surface",     "--bubble",       "F3F4FA", "222432", "Input field"],
+    ["raised",      "--raised",       "FFFFFF", "20222F", "Composer and sheets"],
+    ["success",     "--success",      "107355", "6ADBB3", "Connected"],
+    ["caution",     "--caution",      "93550C", "FFC477", "Needs attention"],
+    ["danger",      "--error",        "B23449", "FF99AC", "Error"],
+    ["match",       "--match",        "FFE299", "FFDB80", "Search result"],
+    ["matchInk",    "--match-ink",    "483000", "382400", "Highlighted text"]
+  ]
+  </script>
+  <script>
+    const palette = JSON.parse(document.getElementById('palette').textContent);
+    const theme = document.getElementById('theme');
+    const system = matchMedia('(prefers-color-scheme: dark)');
+    const feedback = document.getElementById('feedback');
+    let timeout;
+
+    async function copy(value) {
+      try {
+        await navigator.clipboard.writeText(value);
+        feedback.textContent = 'Copied ' + value;
+      } catch {
+        // Local files and nonsecure previews may not have a clipboard API.
+        window.prompt('Copy this hex value', value);
+        return;
+      }
+      clearTimeout(timeout);
+      timeout = setTimeout(() => feedback.textContent = '', 2200);
+    }
+
+    const swatches = palette.map(([token, css, light, dark, role], index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.token = token;
+      button.style.setProperty('--swatch', 'var(' + css + ')');
+      const label = token.replace(/[A-Z]/g, ch => ' ' + ch.toLowerCase());
+      button.textContent = label[0].toUpperCase() + label.slice(1);
+      button.title = role + ' · Color.' + token + ' · ' + css;
+      const code = button.appendChild(document.createElement('code'));
+      button.addEventListener('click', () => copy(code.textContent));
+      document.getElementById(index < 6 ? 'brand' : index < 14 ? 'surface' : 'status').append(button);
+      return isDark => {
+        code.textContent = '#' + (isDark ? dark : light);
+        button.setAttribute('aria-label', 'Copy ' + label + ' ' + code.textContent + ', ' + role);
+        document.documentElement.style.setProperty(css, code.textContent);
+      };
+    });
+
+    function setTheme(isDark) {
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+      swatches.forEach(update => update(isDark));
+      theme.setAttribute('aria-pressed', String(isDark));
+      theme.querySelector('span').textContent = isDark ? 'Light' : 'Dark';
+    }
+    setTheme(system.matches);
+    theme.addEventListener('click', () => setTheme(theme.getAttribute('aria-pressed') === 'false'));
+
+    const sample = document.getElementById('sample');
+    const draft = sample.querySelector('input');
+    const send = sample.querySelector('button');
+    const starter = document.getElementById('starter');
+    const preview = document.querySelector('output');
+    function syncDraft() {
+      send.disabled = !draft.value.trim();
+      starter.disabled = Boolean(draft.value);
+    }
+    starter.addEventListener('click', () => {
+      draft.value = 'Remind me tomorrow at 9 AM to review the launch brief.';
+      draft.focus();
+      syncDraft();
+    });
+    draft.addEventListener('input', syncDraft);
+    sample.addEventListener('submit', event => {
+      event.preventDefault();
+      if (send.disabled) return;
+      preview.textContent = draft.value.trim();
+      preview.hidden = false;
+      draft.value = '';
+      syncDraft();
+      draft.focus();
+    });
+
+    const editor = document.getElementById('editor');
+    const field = document.getElementById('name');
+    const hint = document.getElementById('hint');
+    const helper = hint.textContent;
+    function check() {
+      const name = field.value.trim();
+      const issue = !name ? 'Enter a bot name.' : name.length > 48 ? 'Use 48 characters or fewer.' : '';
+      field.setAttribute('aria-invalid', String(Boolean(issue)));
+      editor.querySelector('[type=submit]').disabled = Boolean(issue) || name === field.defaultValue;
+      hint.textContent = issue || helper;
+    }
+    field.addEventListener('input', check);
+    editor.addEventListener('reset', () => { field.value = field.defaultValue; check(); });
+    editor.addEventListener('submit', event => {
+      event.preventDefault();
+      field.defaultValue = field.value = field.value.trim();
+      check();
+      hint.textContent = 'Saved in this example.';
+    });
+  </script>
+</body>
+</html>
