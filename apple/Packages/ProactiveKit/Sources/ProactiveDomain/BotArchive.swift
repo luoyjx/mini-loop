@@ -57,6 +57,7 @@ public enum BotError: LocalizedError {
 /// The message sequence is the cursor, even for imported or equal timestamps.
 public final class BotArchive {
     private let db: BotDatabase
+    public let messageSearch: MessageSearch
     public private(set) var importWarning = false
     public static let filename = "bots-v1.sqlite"
     /// Applies to outgoing messages, never to saved drafts.
@@ -66,7 +67,9 @@ public final class BotArchive {
     public init(directory: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        db = try BotDatabase(file: directory.appendingPathComponent(Self.filename))
+        let file = directory.appendingPathComponent(Self.filename)
+        messageSearch = MessageSearch(file: file)
+        db = try BotDatabase(file: file)
         try db.run("PRAGMA foreign_keys = ON")
         let version = try db.read("PRAGMA user_version") { $0.integer(0) }.first
         guard version == 1 || version == 0 else { throw BotError.storage }
@@ -221,6 +224,35 @@ public final class BotArchive {
                 """, [.string(id), .number(position)])
             guard db.updated else { throw BotError.missing }
         }
+    }
+
+    /// Copy this value to a background task. Only the URL crosses isolation
+    /// boundaries. Each search sees one committed snapshot through its own reader.
+    public struct MessageSearch: Sendable {
+        fileprivate let file: URL
+
+        public func matchingMessageIDs(for id: String, containing query: String) throws -> [Int64] {
+            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return [] }
+            try Task.checkCancellation()
+            let reader = try BotDatabase(file: file, readOnly: true)
+            // instr treats punctuation literally. SQLite lower folds ASCII.
+            // Mirror the chat's one personalized welcome, never user text.
+            return try reader.read("""
+                SELECT m.seq FROM messages AS m JOIN bots AS b ON b.id=m.bot
+                WHERE m.bot=? AND instr(lower(CASE
+                    WHEN m.seq=1 AND m.bot=? AND m.is_user=0 AND m.original_stamp IS NULL AND m.body=?
+                    THEN replace(m.body, 'Proactive', b.name)
+                    ELSE m.body END), lower(?)) > 0
+                ORDER BY m.seq
+                """, [.string(id), .string(Bot.originalID), .string(BotArchive.greeting), .string(text)]) {
+                    $0.integer(0)
+                }
+        }
+    }
+
+    public func matchingMessageIDs(for id: String, containing query: String) throws -> [Int64] {
+        try messageSearch.matchingMessageIDs(for: id, containing: query)
     }
 
     /// Seek by (bot, seq) first. The offset never grows with the distance from

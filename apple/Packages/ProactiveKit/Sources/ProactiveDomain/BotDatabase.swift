@@ -22,15 +22,21 @@ struct BotRow {
 final class BotDatabase {
     private let handle: OpaquePointer
 
-    init(file: URL) throws {
+    init(file: URL, readOnly: Bool = false) throws {
         var database: OpaquePointer?
-        let status = sqlite3_open_v2(file.path, &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        let flags = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
+        let status = sqlite3_open_v2(file.path, &database, flags, nil)
         guard status == SQLITE_OK, let database else {
             sqlite3_close(database)
             throw BotError.storage
         }
         handle = database
         sqlite3_busy_timeout(handle, 250)
+        if readOnly {
+            // A superseded search can stop even when no row matches. Never
+            // interrupt the UI's separate write connection or its transactions.
+            sqlite3_progress_handler(handle, 1_000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        }
     }
     deinit { sqlite3_close(handle) }
 
@@ -76,6 +82,9 @@ final class BotDatabase {
             switch sqlite3_step(statement) {
             case SQLITE_ROW: results.append(transform(BotRow(statement: statement)))
             case SQLITE_DONE: return results
+            case SQLITE_INTERRUPT:
+                try Task.checkCancellation()
+                throw BotError.storage
             default: throw BotError.storage
             }
         }

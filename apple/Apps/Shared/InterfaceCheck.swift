@@ -296,11 +296,14 @@ func runInterfaceCheck(_ space: BotStore) {
             print("PASS: selection and draft recovery")
             // Keep this independent of the visible window and the user's real archive.
             let project = reopened.current.id
+            var all: [BotMessage] = []
             for i in 1...72 {
                 reopened.updateDraft("Launch review \(i)", for: project)
                 reopened.send(to: project)
+                all += reopened.messages.suffix(2)
             }
-            let all = reopened.messages
+            guard all.count == 144, reopened.hasEarlier, !reopened.hasLater,
+                  reopened.messages.elementsEqual(all.suffix(60)) else { throw BotError.storage }
             let note = all[10].id
             reopened.updateDraft("Check the estimate with Maya before Friday", for: project)
             reopened.markReading(note, for: project)
@@ -328,6 +331,11 @@ func runInterfaceCheck(_ space: BotStore) {
                   settled.latestRequest == nil else { throw BotError.storage }
             settled.loadLater()
             guard !settled.hasLater, settled.messages == all else { throw BotError.storage }
+            settled.jumpToLatest()
+            guard settled.hasEarlier, !settled.hasLater, settled.messages.elementsEqual(all.suffix(60)),
+                  settled.draft == restored.draft, settled.readingPosition(for: project) == nil else {
+                throw BotError.storage
+            }
             restored.jumpToLatest()
             guard !restored.hasLater, restored.messages == Array(all.suffix(60)),
                   restored.latestRequest != nil else { throw BotError.storage }
@@ -439,6 +447,131 @@ func runInterfaceCheck(_ space: BotStore) {
             say("Thanks!")
             precondition(space.sourceVisit == nil && space.expandedSourceID == nil)
             print("PASS: bounded source and answer pages, adjacent context, rename, draft, send and stale requests")
+
+            // Exercise both edges in a real window. Move the scroll view to the
+            // paging control, then invoke the same action as its button.
+            main.setContentSize(NSSize(width: 1100, height: 750))
+            try space.create("Release planning")
+            let calendar = space.current.id
+            for i in 1...130 {
+                let detail = i.isMultiple(of: 4) ? " Confirm the assignment and the delivery date with the design team." : ""
+                say("Review item \(i) with Maya." + detail)
+            }
+            let calendarDraft = "Send Jordan the revised timeline on Friday."
+            space.updateDraft(calendarDraft, for: calendar)
+            let recent = space.messages
+            guard recent.count == 60, space.hasEarlier, !space.hasLater else { throw BotError.storage }
+            try await Task.sleep(for: .milliseconds(400))
+            @MainActor func scrollToEdge(earlier: Bool) async throws {
+                guard let root = main.contentView, let view = transcript(root), let page = view.documentView
+                else { throw BotError.storage }
+                let y = earlier ? 0 : page.bounds.maxY - view.documentVisibleRect.height
+                view.contentView.scroll(to: NSPoint(x: 0, y: y))
+                view.reflectScrolledClipView(view.contentView)
+                try await Task.sleep(for: .milliseconds(180))
+            }
+            for _ in 0..<2 {
+                try await scrollToEdge(earlier: true)
+                space.loadEarlier()
+                try await Task.sleep(for: .milliseconds(320))
+            }
+            guard space.messages.count == 180, let firstEdge = space.messages.first?.id else { throw BotError.storage }
+            try await scrollToEdge(earlier: true)
+            space.loadEarlier()
+            try await capture("window-earlier")
+            print("Earlier boundary \(firstEdge), first visible \(space.readingPosition(for: calendar) ?? -1)")
+            guard space.hasEarlier, space.hasLater, space.messages.count == 180,
+                  space.messages[60].id == firstEdge, let firstRow = space.readingPosition(for: calendar),
+                  firstRow <= firstEdge, firstRow >= firstEdge - 15,
+                  let lastEdge = space.messages.last?.id else { throw BotError.storage }
+            try await scrollToEdge(earlier: false)
+            space.loadLater()
+            try await capture("window-later")
+            print("Later boundary \(lastEdge), first visible \(space.readingPosition(for: calendar) ?? -1)")
+            guard space.hasEarlier, !space.hasLater, space.messages.count == 180,
+                  space.messages[119].id == lastEdge, space.messages.suffix(60).elementsEqual(recent),
+                  let top = space.readingPosition(for: calendar), abs(top - lastEdge) <= 1 else { throw BotError.storage }
+            space.jumpToLatest()
+            try await capture("window-jump")
+            guard space.messages == recent, space.hasEarlier, !space.hasLater, space.draft == calendarDraft,
+                  space.readingPosition(for: calendar) == nil, let root = main.contentView,
+                  let finalScroll = transcript(root), let finalPage = finalScroll.documentView,
+                  finalPage.bounds.maxY - finalScroll.documentVisibleRect.maxY <= 2 else { throw BotError.storage }
+            print("PASS: 180-row bidirectional paging, visible boundaries, jump to 60 rows and preserved draft")
+            let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                                             timestamp: 0, windowNumber: main.windowNumber, context: nil,
+                                             characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
+            guard main.performKeyEquivalent(with: shortcut), space.findRequest != nil else { throw BotError.storage }
+            try await Task.sleep(for: .milliseconds(100))
+            guard let searchEditor = main.firstResponder as? NSTextView, searchEditor.string.isEmpty
+            else { throw BotError.storage }
+            searchEditor.insertText("Review item", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await Task.sleep(for: .milliseconds(60))
+            guard space.findText == "Review item", space.draft == calendarDraft else { throw BotError.storage }
+            space.find("review item 12", in: calendar)
+            try await capture("find-recent")
+            guard space.findMessage == "1 of 22", let hit = space.findSelection,
+                  space.messages.first(where: { $0.id == hit })?.text.contains("Review item 129 with Maya.") == true
+            else { throw BotError.storage }
+            space.nextMatch(older: false)
+            try await capture("find-early")
+            guard space.findMessage == "22 of 22", let early = space.findSelection,
+                  space.messages.first(where: { $0.id == early })?.text.hasPrefix("Review item 12 with Maya.") == true,
+                  space.hasLater, space.messages.count <= 60, space.draft == calendarDraft
+            else { throw BotError.storage }
+            let foundPage = space.messages
+            space.closeFind()
+            try await capture("find-closed")
+            guard let messageEditor = main.firstResponder as? NSTextView, messageEditor.string == calendarDraft,
+                  messageEditor.selectedRange().length == 0, space.findSelection == nil,
+                  space.messages == foundPage, space.draft == calendarDraft
+            else { throw BotError.storage }
+            space.openFind()
+            space.find("Review item", in: calendar)
+            try switchTo(original)
+            try await Task.sleep(for: .milliseconds(230))
+            guard space.findText.isEmpty, space.findSelection == nil, space.findRequest == nil,
+                  space.current.id == original else { throw BotError.storage }
+            print("PASS: scoped find, superseded query, wrap to old match, close, preserved draft and switch")
+            let mixed = "MÜNCHEN 📅 München"
+            guard let found = chatMatch(mixed, query: "münchen"), mixed[found] == "München" else { throw BotError.storage }
+            main.setContentSize(NSSize(width: 710, height: 510))
+            try space.create("Launch agenda")
+            let agenda = space.current.id
+            let agendaLines = (1...120).map { number -> String in
+                switch number {
+                case 1: return "Atlas opening remarks"
+                case 84: return "ATLAS review with Maya"
+                case 120: return "Atlas legal handoff"
+                default: return "Agenda item \(number)"
+                }
+            }
+            say(agendaLines.joined(separator: "\n"))
+            space.updateDraft("Ask Maya for the latest agenda", for: agenda)
+            try await Task.sleep(for: .milliseconds(360))
+            space.openFind()
+            var agendaOffsets: [CGFloat] = []
+            for term in ["legal handoff", "review with Maya", "opening remarks"] {
+                space.find(term, in: agenda)
+                if term == "opening remarks" {
+                    try await Task.sleep(for: .milliseconds(300))
+                    space.nextMatch(older: true)
+                }
+                try await capture("agenda-" + String(term.prefix(4)))
+                guard let root = main.contentView, let view = transcript(root), let page = view.documentView,
+                      space.findSelection != nil, space.draft == "Ask Maya for the latest agenda" else { throw BotError.storage }
+                agendaOffsets.append(view.documentVisibleRect.minY)
+                if term == "legal handoff" {
+                    space.closeFind()
+                    try await capture("agenda-closed")
+                    guard abs(agendaOffsets[0] - view.documentVisibleRect.minY) < 90 else { throw BotError.storage }
+                    space.openFind()
+                }
+                print("Agenda \(term) y=\(view.documentVisibleRect.minY) total=\(page.bounds.height)")
+            }
+            guard agendaOffsets[0] > agendaOffsets[1] + 250, agendaOffsets[1] > agendaOffsets[2] + 600,
+                  agendaOffsets[2] < 100 else { throw BotError.storage }
+            print("PASS: Command-F, case folding, 120-line message targets and preserved reading position")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

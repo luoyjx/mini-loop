@@ -23,6 +23,35 @@ function say(state, text) {
   return selected(state).messages.at(-1).text;
 }
 
+test('Find in chat matches literal text once per message across pages and only in the current bot', () => {
+  const {findMessages} = require('./phone.js');
+  const state = fresh();
+  const primary = selected(state);
+  assert.ok(renameBot(state, primary.id, 'Account review'));
+  assert.deepEqual(findMessages(primary, 'ACCOUNT REVIEW'), [{index:0, start:8, end:22}]);
+  assert.deepEqual(findMessages(primary, 'Proactive'), []);
+  assert.ok(createBot(state, 'Launch'));
+  const bot = selected(state);
+  bot.draft = 'Unsent draft';
+  bot.messages = Array.from({length:10000}, (_, index) => ({
+    role:index % 2 ? 'bot' : 'user', text:'No update.', at:123
+  }));
+  bot.messages[10].text = '📎 İ Atlas[1].* and Atlas[1].*';
+  bot.messages[5000].text = 'Atlas1 was delivered.';
+  bot.messages[9999].text = 'x'.repeat(3900) + 'ATLAS[1].*';
+  const before = JSON.stringify(state);
+  const results = findMessages(bot, '  atlas[1].*  ');
+  assert.deepEqual(results, [{index:9999, start:3900, end:3910}, {index:10, start:5, end:15}]);
+  for (const {index,start,end} of results) {
+    assert.equal(bot.messages[index].text.slice(start, end).toLowerCase(), 'atlas[1].*');
+  }
+  for (const query of ['Unsent draft', 'Account review', '  ', '']) {
+    assert.deepEqual(findMessages(bot, query), []);
+  }
+  assert.deepEqual(findMessages(primary, 'Atlas[1].*'), []);
+  assert.equal(JSON.stringify(state), before);
+});
+
 test('a fresh install and untouched old walkthrough open only the Proactive greeting', () => {
   const state = fresh();
   assert.equal(state.bots.length, 1);
@@ -953,4 +982,110 @@ test('a foreign, damaged or unavailable last selection leaves the transcript def
   }
   selectionStore(() => { throw new Error('Blocked'); }).bind(state, true);
   assert.equal(state.selectedID, 'bot-1');
+});
+
+test('a valid v1 list with a custom ID sequence can create a separate bot and reopen', () => {
+  const bots = [1, 2, 3, 5].map(n => ({id:'bot-'+n, name:'Team '+n, draft:'Draft '+n, messages:[]}));
+  const state = reopen({version:1, bots, selectedID:'bot-2'});
+  assert.equal(createBot(state, 'Team 4'), true);
+  assert.equal(createBot(state, 'Legal'), true);
+  const loaded = reopen(state);
+  assert.equal(loaded.selectedID, 'bot-6');
+  assert.equal(selected(loaded).draft, '');
+  assert.deepEqual(loaded.bots.slice(2), bots);
+});
+
+test('history writers serialize on one key and never replay a failed callback', async () => {
+  const {historyLock} = require('./phone.js');
+  let queue = Promise.resolve();
+  const order = [];
+  const manager = {request(key, callback) {
+    assert.equal(key, 'proactive:phone:bots:v1');
+    const result = queue.then(callback);
+    queue = result.catch(() => {});
+    return result;
+  }};
+  const scope = {navigator:{locks:manager}};
+  await Promise.all([
+    historyLock(scope, async () => {
+      order.push('begin');
+      await Promise.resolve();
+      order.push('sent');
+    }),
+    historyLock(scope, () => order.push('renamed'))
+  ]);
+  assert.deepEqual(order, ['begin', 'sent', 'renamed']);
+  let calls = 0;
+  const denied = new DOMException('Opaque origin', 'SecurityError');
+  await assert.rejects(historyLock(scope, () => { calls++; throw denied; }), {name:'SecurityError'});
+  assert.equal(calls, 1);
+  for (const context of [{}, {get locks() { throw denied; }},
+                          {locks:{request() { return Promise.reject(denied); }}}]) {
+    assert.equal(await historyLock({navigator:context}, () => ++calls), calls);
+  }
+  assert.equal(calls, 4);
+  const blocked = {locks:{request() { throw new Error('interrupted'); }}};
+  await assert.rejects(historyLock({navigator:blocked}, () => ++calls), /interrupted/);
+  assert.equal(calls, 4);
+});
+
+test('editing even the same words invalidates a queued send when both stores are full', () => {
+  const bucket = draftStorage();
+  const drafts = draftStore(() => bucket, () => bucket);
+  const bot = selected(fresh());
+  const words = 'Follow up with Jordan';
+  drafts.edit(bot, words);
+  const initial = drafts.version(bot.id);
+  bucket.setItem = () => { throw Error('Full'); };
+  drafts.edit(bot, words);
+  const failed = drafts.version(bot.id);
+  assert.notEqual(failed, initial);
+  drafts.edit(bot, words);
+  assert.notEqual(failed, drafts.version(bot.id));
+  assert.equal(bot.draft, words);
+});
+
+test('a change to another bot keeps both quote links live, while a replacement invalidates them', () => {
+  const {retainConversation} = require('./phone.js');
+  const state = fresh();
+  say(state, 'Remember that Maya owns Atlas.');
+  say(state, 'Who owns Atlas?');
+  const current = selected(state), note = current.messages[1];
+  const next = reopen(state);
+  createBot(next, 'Hiring');
+  selectBot(next, current.id);
+  selected(next).draft = 'Review on Friday';
+  assert.equal(retainConversation(current, next), true);
+  assert.equal(selected(next), current);
+  assert.equal(selected(next).messages[1], note);
+  assert.equal(current.draft, 'Review on Friday');
+  const replaced = reopen(next);
+  selected(replaced).messages[1].text = 'Remember that Ari owns Atlas.';
+  assert.equal(retainConversation(current, replaced), false);
+  assert.equal(current.messages[1].text, 'Remember that Maya owns Atlas.');
+  const receipt = reopen(next);
+  selected(receipt).messages[1].sentDraft = 'new revision';
+  assert.equal(retainConversation(current, receipt), false);
+});
+
+test('deferred startup postpones the first reading measurement until the page has styles', () => {
+  let waiting;
+  const document = {
+    readyState: 'interactive',
+    querySelector(selector) {
+      assert.equal(selector, 'link[rel="stylesheet"]', 'no timeline layout before styles arrive');
+      return {sheet:null};
+    }
+  };
+  const window = {addEventListener(type, fn, options) {
+    assert.equal(type, 'load');
+    assert.equal(options.once, true);
+    waiting = fn;
+  }};
+  vm.runInNewContext(fs.readFileSync(__dirname + '/phone.js', 'utf8'), {window, document});
+  assert.equal(typeof waiting, 'function');
+  document.readyState = 'complete';
+  const reached = new Error('initializing chat');
+  document.querySelector = () => { throw reached; };
+  assert.throws(waiting, err => err === reached);
 });

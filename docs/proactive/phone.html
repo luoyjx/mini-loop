@@ -34,10 +34,30 @@
         <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
         New bot
       </button>
-      <button id="latest" type="button" data-go="latest" aria-label="Jump to latest" aria-controls="stream" title="Jump to latest" hidden>
-        <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7 7-7M5 12l7 7 7-7"/></svg>
-      </button>
+      <div id="chat-actions">
+        <button id="latest" type="button" data-go="latest" aria-label="Jump to latest" aria-controls="stream" title="Jump to latest" hidden>
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7 7-7M5 12l7 7 7-7"/></svg>
+        </button>
+        <button id="find-chat" type="button" data-go="find" aria-label="Find in chat" aria-controls="find-bar" aria-expanded="false" title="Find in chat">
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+        </button>
+      </div>
     </header>
+    <div id="find-bar" role="search" aria-label="Find in chat" hidden>
+      <div class="find-text">
+        <input id="find-query" type="text" role="searchbox" aria-label="Find in chat" aria-controls="stream" placeholder="Find in chat" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <span id="find-count" role="status"></span>
+      </div>
+      <button id="find-older" type="button" data-go="older" aria-label="Older match" title="Older match" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7"/></svg>
+      </button>
+      <button id="find-newer" type="button" data-go="newer" aria-label="Newer match" title="Newer match" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>
+      </button>
+      <button id="find-close" type="button" data-go="close-find" aria-label="Close find" title="Close find">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>
+      </button>
+    </div>
     <aside id="warning" role="alert" hidden></aside>
     <main id="stream" tabindex="-1"></main>
     <footer id="bottom">

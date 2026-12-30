@@ -41,7 +41,10 @@ function nameError(state, input, editingID = null) {
 
 function createBot(state, input) {
   if (nameError(state, input)) return false;
-  const id = 'bot-' + state.bots.length;
+  const used = new Set(state.bots.map(bot => bot.id));
+  let number = used.size;
+  while (used.has('bot-' + number)) number++;
+  const id = 'bot-' + number;
   state.bots.unshift({id, name:input.trim(), messages:[], draft:''});
   state.selectedID = id;
   return true;
@@ -398,8 +401,63 @@ function draftStore(shared, tab) {
     } catch { /* The saved revision already prevents restoring this text. */ }
   }
 
-  return {restore, edit, serialize, sent, hasUnsaved:() => unsaved.size > 0,
+  // Identity, not text equality: a new edit may contain exactly the same words.
+  const version = id => unsaved.get(id) ?? entries.get(id)?.revision;
+  return {restore, edit, serialize, sent, version, hasUnsaved:() => unsaved.size > 0,
     hasConflict:() => [...entries.values()].some(entry => entry.separate)};
+}
+
+// The optional LAN preview uses plain HTTP, where Web Locks are unavailable.
+// Overlapping readwrite transactions on one empty IndexedDB store serialize
+// their callbacks. No conversation, draft, or lock record goes into this DB.
+// The localStorage operation must finish synchronously inside onsuccess.
+function storageTurn(factory, change) {
+  return new Promise((resolve, reject) => {
+    const open = factory.open(storageKey + ':coordination', 1);
+    let blocked = false;
+    open.onupgradeneeded = () => open.result.createObjectStore('writers');
+    open.onblocked = () => {
+      blocked = true;
+      reject(new Error('Another page is blocking the write queue'));
+    };
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        if (blocked) return;
+        const tx = db.transaction('writers', 'readwrite');
+        tx.onabort = () => reject(tx.error);
+        const request = tx.objectStore('writers').count();
+        request.onsuccess = () => {
+          try { resolve(change()); } catch (error) { reject(error); }
+        };
+      } catch (error) { reject(error); }
+      finally { db.close(); }
+    };
+  });
+}
+
+async function historyLock(scope, change) {
+  let entered = false;
+  const run = () => {
+    entered = true;
+    return change();
+  };
+  const unavailable = error => !entered && ['SecurityError', 'NotSupportedError'].includes(error?.name);
+  try {
+    const locks = scope.navigator?.locks;
+    if (locks) return await locks.request(storageKey, run);
+  } catch (error) {
+    if (!unavailable(error)) throw error;
+  }
+  try {
+    const factory = scope.indexedDB;
+    if (factory) return await storageTurn(factory, run);
+  } catch (error) {
+    // Never replay a mutation even when it throws after a successful write.
+    if (!unavailable(error)) throw error;
+  }
+  return run();
 }
 
 function isSendKey(event) {
@@ -430,12 +488,49 @@ function sendDraft(state, commit) {
   return true;
 }
 
+// Source buttons and Back to answer retain object references. A write to
+// another bot must not invalidate those references or replace the current DOM.
+function retainConversation(current, next) {
+  const updated = selected(next);
+  if (current.id !== updated.id || current.name !== updated.name ||
+      current.messages.length !== updated.messages.length) return false;
+  for (let i = 0; i < current.messages.length; i++) {
+    const a = current.messages[i], b = updated.messages[i];
+    for (const key in a) if (a[key] !== b[key]) return false;
+    for (const key in b) if (!Object.hasOwn(a, key)) return false;
+  }
+  Object.assign(current, updated, {messages:current.messages});
+  next.bots[next.bots.indexOf(updated)] = current;
+  return true;
+}
+
 // Keep three pages around the reader, including room to scroll either way.
 // The half-open range always refers to the complete, append-only transcript.
 function historyRange(count, index) {
   const width = 180;
   const first = Math.max(0, Math.min(index - width / 2, count - width));
   return {first, end:Math.min(count, first + width)};
+}
+
+function displayText(bot, index) {
+  const message = bot.messages[index];
+  const welcome = index === 0 && bot.id === 'proactive' && message.role === 'bot' &&
+    !message.stamp && message.text === greeting;
+  return welcome ? 'Hi, I’m ' + bot.name + '. What are we working on?' : message.text;
+}
+
+// Match the complete chat, not the mounted page or the quoted copies under replies.
+// ASCII folding mirrors the native search and keeps UTF-16 highlight offsets intact.
+function findMessages(bot, query) {
+  const lower = text => text.replace(/[A-Z]+/g, part => part.toLowerCase());
+  const term = lower(query.trim());
+  const matches = [];
+  if (!term) return matches;
+  for (let index = bot.messages.length - 1; index >= 0; index--) {
+    const start = lower(displayText(bot, index)).indexOf(term);
+    if (start !== -1) matches.push({index, start, end:start + term.length});
+  }
+  return matches;
 }
 
 // Indices are stable within an append-only conversation, even for identical
@@ -608,16 +703,26 @@ function readingPositions(stream, latest, back, getStorage, page) {
   return {remember, scroll, resume, jump, flush, viewSource, backToAnswer, clearVisit};
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore};
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, findMessages, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore, historyLock, retainConversation};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
+  // WebKit can execute a deferred script before the stylesheet arrives.
+  // Measuring an unstyled transcript makes every row appear visible, which
+  // would replace a valid saved position with the first row of the window.
+  if (document.readyState !== 'complete' && !document.querySelector('link[rel="stylesheet"]')?.sheet) {
+    window.addEventListener('load', startPhone, {once:true});
+    return;
+  }
   const $ = selector => document.querySelector(selector);
   const stream = $('#stream'), sheet = $('#sheet'), name = $('#name'), composer = $('#composer');
   const field = $('textarea'), sendButton = $('#composer button');
   const limitNote = $('#draft-limit');
   const latest = $('#latest');
   const back = $('#back-answer');
+  const findButton = $('#find-chat'), findBar = $('#find-bar'), query = $('#find-query');
+  const older = $('#find-older'), newer = $('#find-newer'), counter = $('#find-count');
+  let matches = [], matchNumber = 0, findTimer;
   const page = {
     first:0, end:0,
     get count() { return selected(state).messages.length; },
@@ -637,6 +742,7 @@ function startPhone() {
     return node;
   };
   let state, stored, listing = false, persistent = true, editingID = null;
+  let originalName, editRequest;
   const drafts = draftStore(() => localStorage, () => sessionStorage);
   const selection = selectionStore(() => localStorage);
   function notice(message) {
@@ -660,13 +766,15 @@ function startPhone() {
       return false;
     }
     try {
+      const snapshot = {...candidate, historyRevision:revisionID()};
+      const next = drafts.serialize(snapshot, sending);
+      // Narrow the race on hosts without either coordinator. This comparison is not
+      // an atomic compare-and-swap on those hosts.
       const raw = localStorage.getItem(storageKey);
       if (raw !== stored) {
         refreshHistory(raw);
         return failed('Updated in another tab. Check your changes and try again.');
       }
-      const snapshot = {...candidate, historyRevision:revisionID()};
-      const next = drafts.serialize(snapshot, sending);
       localStorage.setItem(storageKey, next);
       stored = next;
       selection.bind(snapshot);
@@ -679,10 +787,24 @@ function startPhone() {
       return false;
     }
   }
+  async function changeHistory(change) {
+    if (!persistent) return change();
+    try {
+      await historyLock(window, () => {
+        const raw = localStorage.getItem(storageKey);
+        if (raw !== stored) refreshHistory(raw);
+        change();
+      });
+    } catch {
+      const message = 'Couldn’t update local history. Check your changes and try again.';
+      if (sheet.open) $('#error').textContent = message;
+      else notice(message);
+    }
+  }
   try {
     stored = localStorage.getItem(storageKey);
     state = load(stored, stored === null ? localStorage.getItem(legacyKey) : null, globalThis.proactiveSample);
-    if (stored === null) save();
+    if (stored === null) changeHistory(() => { if (stored === null) save(); });
     else {
       selection.bind(state, true);
       state.bots.forEach(drafts.restore);
@@ -788,12 +910,12 @@ function startPhone() {
           fragment.append(date);
         }
       }
-      const welcome = i === 0 && bot.id === 'proactive' && message.role === 'bot' && !message.stamp && message.text === greeting;
-      const text = welcome ? 'Hi, I’m ' + bot.name + '. What are we working on?' : message.text;
+      const text = displayText(bot, i);
       const line = element('p', 'message ' + message.role, text);
       line.dataset.index = i;
       line.setAttribute('aria-label', (message.role === 'user' ? 'You' : bot.name) + ' · ' + text);
       line.dir = 'auto';
+      if (matches[matchNumber]?.index === i) markMatch(line, matches[matchNumber]);
       fragment.append(line);
       if (sources.has(i)) {
         const box = sourceDisclosure(sources.get(i), i);
@@ -824,6 +946,66 @@ function startPhone() {
     log.classList.toggle('has-earlier', first > 0);
   }
 
+  function markMatch(line, match) {
+    const text = line.textContent;
+    const mark = element('mark', '', text.slice(match.start, match.end));
+    line.replaceChildren(text.slice(0, match.start), mark, text.slice(match.end));
+    return mark;
+  }
+
+  function clearMatch() {
+    const line = $('#log .message mark')?.parentElement;
+    if (line) line.textContent = line.textContent;
+  }
+
+  function showMatch(number) {
+    clearMatch();
+    matchNumber = number;
+    older.disabled = number + 1 >= matches.length;
+    newer.disabled = number === 0;
+    const match = matches[number];
+    counter.textContent = match ? (number + 1) + ' of ' + matches.length : (query.value.trim() ? 'No matches' : '');
+    if (!match) return;
+    if (match.index < page.first || match.index >= page.end) page.center(match.index);
+    const line = $('#log .message[data-index="' + match.index + '"]');
+    const mark = line.querySelector('mark') || markMatch(line, match);
+    // A match can be dozens of lines into a single message.
+    mark.scrollIntoView({block:mark.offsetHeight > stream.clientHeight ? 'start' : 'center'});
+    reading.remember(state.selectedID);
+  }
+
+  function openFind() {
+    if (listing || sheet.open) return;
+    closeSource();
+    findBar.hidden = false;
+    findButton.setAttribute('aria-expanded', 'true');
+    query.focus({preventScroll:true});
+    query.select();
+  }
+
+  function closeFind() {
+    if (findBar.hidden) return;
+    clearTimeout(findTimer);
+    findBar.hidden = true;
+    findButton.setAttribute('aria-expanded', 'false');
+    matches = [];
+    query.value = '';
+    showMatch(0);
+  }
+
+  function queueFind(event) {
+    clearTimeout(findTimer);
+    if (event.isComposing || findBar.hidden) return;
+    older.disabled = newer.disabled = true;
+    findTimer = setTimeout(() => {
+      matches = findMessages(selected(state), query.value);
+      showMatch(0);
+    }, 100);
+  }
+  query.addEventListener('input', queueFind);
+  query.addEventListener('compositionstart', () => clearTimeout(findTimer));
+  query.addEventListener('compositionend', queueFind);
+
   function resizeField() {
     // Let the browser fit the text without forcing a synchronous layout of
     // the conversation on every keystroke. Older WebKit needs measurement.
@@ -832,7 +1014,7 @@ function startPhone() {
       field.style.height = field.scrollHeight + 'px';
     }
     const excess = draftOverflow(field.value);
-    sendButton.disabled = excess > 0 || !field.value.trim();
+    sendButton.disabled = composer.hasAttribute('aria-busy') || excess > 0 || !field.value.trim();
     field.setAttribute('aria-invalid', String(excess > 0));
     limitNote.hidden = !excess;
     limitNote.textContent = excess
@@ -852,7 +1034,7 @@ function startPhone() {
     if (bot.id === 'proactive' && bot.messages[0]?.role === 'bot' && !bot.messages[0].stamp && bot.messages[0].text === greeting) {
       const welcome = $('#log .message.bot[data-index="0"]');
       if (welcome) {
-        welcome.textContent = 'Hi, I’m ' + bot.name + '. What are we working on?';
+        welcome.textContent = displayText(bot, 0);
         welcome.setAttribute('aria-label', bot.name + ' · ' + welcome.textContent);
       }
     }
@@ -867,6 +1049,7 @@ function startPhone() {
   }
 
   function render() {
+    closeFind();
     reading.clearVisit();
     const bot = selected(state);
     $('#phone').classList.toggle('listing', listing);
@@ -901,7 +1084,7 @@ function startPhone() {
   function validateName() {
     const error = nameError(state, name.value, editingID);
     $('#error').textContent = name.value ? error : '';
-    $('#create').disabled = !!error || (editingID !== null && selected(state).name === name.value.trim());
+    $('#create').disabled = sheet.hasAttribute('aria-busy') || !!error || (editingID !== null && selected(state).name === name.value.trim());
     name.setAttribute('aria-invalid', String(!!name.value && !!error));
   }
 
@@ -909,7 +1092,22 @@ function startPhone() {
     const button = event.target.closest('[data-go]');
     if (!button) return;
     switch (button.dataset.go) {
+      case 'find':
+        if (findBar.hidden) openFind();
+        else closeFind();
+        break;
+      case 'older':
+        if (!older.disabled) showMatch(matchNumber + 1);
+        break;
+      case 'newer':
+        if (!newer.disabled) showMatch(matchNumber - 1);
+        break;
+      case 'close-find':
+        closeFind();
+        findButton.focus({preventScroll:true});
+        break;
       case 'source': {
+        closeFind();
         const opening = button.getAttribute('aria-expanded') !== 'true';
         closeSource();
         if (opening) {
@@ -930,6 +1128,7 @@ function startPhone() {
         break;
       case 'latest':
         if (latest.hidden) return;
+        closeFind();
         if (document.activeElement === latest) stream.focus({preventScroll:true});
         reading.jump(state.selectedID);
         break;
@@ -960,12 +1159,15 @@ function startPhone() {
         break;
       }
       case 'new': case 'rename':
+        closeFind();
         editingID = button.dataset.go === 'rename' ? state.selectedID : null;
         $('#sheet-title').textContent = editingID ? 'Rename bot' : 'New bot';
         $('#create').textContent = editingID ? 'Save' : 'Create';
         $('#rename-note').hidden = !editingID;
         name.setAttribute('aria-describedby', editingID ? 'rename-note error' : 'error');
-        name.value = editingID ? selected(state).name : '';
+        editRequest = {};
+        originalName = editingID ? selected(state).name : '';
+        name.value = originalName;
         validateName();
         sheet.showModal();
         name.focus();
@@ -975,15 +1177,47 @@ function startPhone() {
     }
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented &&
-        !back.hidden && !sheet.open && event.target !== field) {
+    if (listing || sheet.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      openFind();
+    } else if (event.key === 'Escape' && !findBar.hidden) {
+      event.preventDefault();
+      closeFind();
+      findButton.focus({preventScroll:true});
+    } else if (event.target === query && ['Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      const down = event.key === 'ArrowDown' || (event.key === 'Enter' && event.shiftKey);
+      (down ? newer : older).click();
+    } else if (event.key === 'Escape' && !back.hidden && event.target !== field) {
       event.preventDefault();
       reading.backToAnswer(selected(state));
     }
   });
   name.addEventListener('input', validateName);
-  $('#new-bot').addEventListener('submit', event => {
+  $('#new-bot').addEventListener('submit', async event => {
     event.preventDefault();
+    if (!sheet.open || sheet.hasAttribute('aria-busy')) return;
+    const request = editRequest, input = name.value;
+    sheet.setAttribute('aria-busy', 'true');
+    $('#create').disabled = true;
+    try {
+      await changeHistory(() => {
+        if (!sheet.open || editRequest !== request || input !== name.value) return;
+        if (editingID && (state.selectedID !== editingID || originalName !== selected(state).name)) {
+          originalName = selected(state).name;
+          $('#error').textContent = 'Renamed to “' + originalName + '” in another tab. Save again to use your name.';
+          return;
+        }
+        saveName();
+      });
+    } finally {
+      sheet.removeAttribute('aria-busy');
+      if (sheet.open) $('#create').disabled = !!nameError(state, name.value, editingID) ||
+        (editingID !== null && selected(state).name === name.value.trim());
+    }
+  });
+  function saveName() {
     const next = {...state, bots:state.bots.map(b => b.id === editingID ? {...b} : b)};
     if (editingID) {
       if (!renameBot(next, editingID, name.value)) return validateName();
@@ -1008,7 +1242,7 @@ function startPhone() {
     listing = false;
     render();
     field.focus();
-  });
+  }
   field.addEventListener('input', () => {
     const bot = selected(state);
     if (!persistent) bot.draft = field.value;
@@ -1020,14 +1254,28 @@ function startPhone() {
     event.preventDefault();
     if (!event.repeat && !sendButton.disabled) composer.requestSubmit();
   });
-  composer.addEventListener('submit', event => {
+  composer.addEventListener('submit', async event => {
     event.preventDefault();
-    if (listing || !sendDraft(state, save)) return;
-    const bot = selected(state);
-    closeSource();
-    field.value = '';
-    resizeField();
-    reading.jump(bot.id);
+    if (listing || sendButton.disabled) return;
+    const id = state.selectedID, text = field.value, version = drafts.version(id);
+    composer.setAttribute('aria-busy', 'true');
+    sendButton.disabled = true;
+    try {
+      await changeHistory(() => {
+        // Do not submit a replacement edit, a consumed draft or a different bot
+        // if this tab changed while waiting for the other writer.
+        if (listing || state.selectedID !== id || selected(state).draft !== text ||
+            drafts.version(id) !== version || !sendDraft(state, save)) return;
+        closeFind();
+        closeSource();
+        field.value = '';
+        resizeField();
+        reading.jump(id);
+      });
+    } finally {
+      composer.removeAttribute('aria-busy');
+      resizeField();
+    }
   });
 
   function fit() {
@@ -1037,8 +1285,13 @@ function startPhone() {
     document.body.style.setProperty('--offset', viewport.offsetTop + 'px');
     document.body.classList.toggle('typing', innerHeight - viewport.height > 100);
   }
-  render();
   fit();
+  render();
+  // The browser can restore a raw scroll offset as it first presents the
+  // page. Only the bot's absolute message index identifies the right row.
+  window.addEventListener('pageshow', () => {
+    if (!listing) reading.resume(state.selectedID);
+  }, {once:true});
   stream.addEventListener('scroll', () => {
     if (!listing && !document.hidden) reading.scroll(state.selectedID);
   }, {passive:true});
@@ -1057,13 +1310,22 @@ function startPhone() {
     const next = load(raw);
     next.bots.forEach(drafts.restore);
     draftNotice();
-    reading.flush();
-    if (!listing) reading.remember(state.selectedID, false);
-    selectBot(next, state.selectedID);
+    const current = selected(state);
+    selectBot(next, current.id);
+    const updated = selected(next);
+    const unchanged = !listing && retainConversation(current, next);
+    if (!unchanged) {
+      reading.flush();
+      if (!listing) reading.remember(current.id, false);
+    }
     state = next;
     stored = raw;
     selection.bind(next);
-    render();
+    if (!unchanged) render();
+    else if (field.value !== updated.draft) {
+      field.value = updated.draft;
+      resizeField();
+    }
     if (sheet.open) validateName();
   }
   window.addEventListener('storage', event => {

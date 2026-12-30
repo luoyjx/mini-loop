@@ -16,7 +16,17 @@ final class BotStore {
     private(set) var draft: String
     private(set) var hasEarlier: Bool
     private(set) var hasLater: Bool
-    private(set) var latestRequest: UUID?
+    enum ScrollRequest: Equatable {
+        case latest(UUID)
+        case earlier(Int64)
+        case later(Int64)
+        case search(Int64, UUID)
+    }
+    private(set) var scrollRequest: ScrollRequest?
+    var latestRequest: UUID? {
+        guard case let .latest(request) = scrollRequest else { return nil }
+        return request
+    }
     private(set) var expandedSourceID: Int64?
     struct SourceVisit: Equatable {
         // A second click on the same quote still needs to scroll to it.
@@ -25,7 +35,18 @@ final class BotStore {
         let answerID: Int64
     }
     private(set) var sourceVisit: SourceVisit?
+    // Search is transient. The results are ordered message IDs, not a second transcript.
+    private(set) var findRequest: UUID?
+    private(set) var findText = ""
+    private(set) var findMessage = ""
+    private(set) var findSelection: Int64?
+    private(set) var findCount = 0
+    @ObservationIgnored private var matches: [Int64] = []
+    @ObservationIgnored private var matchIndex = 0
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+
     private static let pageSize = 60
+    private static let windowSize = 3 * pageSize
     // Only the active bot can have an unsaved reading position.
     @ObservationIgnored private var reading: [String: Int64]
     @ObservationIgnored private var readingSave: Task<Void, Never>?
@@ -89,12 +110,82 @@ final class BotStore {
         bots = updated
         current = bot
         nameEditor = nil
+        // The original welcome includes the current bot name.
+        if id == Bot.originalID, findRequest != nil { find(findText, in: id) }
+    }
+
+    func openFind() { findRequest = UUID() }
+
+    func closeFind() {
+        findRequest = nil
+        resetFind()
+    }
+
+    private func resetFind() {
+        searchTask?.cancel()
+        searchTask = nil
+        matches = []
+        findCount = 0
+        findSelection = nil
+        findText = ""
+        findMessage = ""
+    }
+
+    func find(_ text: String, in id: String) {
+        guard current.id == id, findRequest != nil else { return }
+        resetFind()
+        findText = text
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        findMessage = "Searching…"
+        let reader = archive.messageSearch
+        searchTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(110))
+                let worker = Task.detached(priority: .userInitiated) {
+                    try reader.matchingMessageIDs(for: id, containing: query)
+                }
+                let results = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, let self, current.id == id else { return }
+                matches = results
+                findCount = results.count
+                if results.isEmpty { findMessage = "No matches" }
+                else { showMatch(at: results.count - 1) }
+            } catch {
+                guard !Task.isCancelled, let self, current.id == id else { return }
+                findMessage = "Search failed"
+            }
+        }
+    }
+
+    func nextMatch(older: Bool) {
+        guard !matches.isEmpty else { return }
+        showMatch(at: (matchIndex + matches.count + (older ? -1 : 1)) % matches.count)
+    }
+
+    private func showMatch(at index: Int) {
+        let target = matches[index]
+        do {
+            try reveal(target)
+            sourceVisit = nil
+            expandedSourceID = nil
+            matchIndex = index
+            findSelection = target
+            findMessage = "\(matches.count - index) of \(matches.count)"
+            scrollRequest = .search(target, UUID())
+        } catch {
+            findMessage = "Can’t open match"
+            findSelection = nil
+        }
     }
 
     func toggleSource(for answer: BotMessage) {
         guard answer.botID == current.id, !answer.sources.isEmpty,
               messages.contains(where: { $0.id == answer.id }) else { return }
-        latestRequest = nil
+        closeFind()
+        scrollRequest = nil
         sourceVisit = nil
         expandedSourceID = expandedSourceID == answer.id ? nil : answer.id
     }
@@ -105,6 +196,7 @@ final class BotStore {
               reply.sources.contains(source) else { return }
         do {
             try reveal(source.id)
+            closeFind()
             sourceVisit = SourceVisit(sourceID: source.id, answerID: answer.id)
         } catch { notify("Couldn’t open the original message.", warning: true) }
     }
@@ -113,11 +205,13 @@ final class BotStore {
         guard sourceVisit == visit else { return }
         do {
             try reveal(visit.answerID)
+            closeFind()
             sourceVisit = nil
         } catch { notify("Couldn’t return to the answer.", warning: true) }
     }
 
     private func reveal(_ message: Int64) throws {
+        scrollRequest = nil
         // For an in-page jump the viewport owns the reading position. On a
         // short chat both the quote and the answer may already be visible.
         guard !messages.contains(where: { $0.id == message }) else { return }
@@ -171,7 +265,8 @@ final class BotStore {
 
     private func show(_ bot: Bot, page: BotArchive.MessagePage? = nil) {
         flushReadingPosition()
-        latestRequest = nil
+        closeFind()
+        scrollRequest = nil
         current = bot
         sourceVisit = nil
         expandedSourceID = nil
@@ -189,11 +284,14 @@ final class BotStore {
 
     func loadEarlier() {
         guard hasEarlier, let first = messages.first else { return }
-        latestRequest = nil
         do {
             let older = try archive.messages(for: current.id, before: first.id, limit: Self.pageSize + 1)
-            messages.insert(contentsOf: older.suffix(Self.pageSize), at: 0)
+            let page = older.suffix(Self.pageSize)
+            closeFind()
+            trimWindow(to: messages.prefix(Self.windowSize - page.count))
+            messages.insert(contentsOf: page, at: 0)
             hasEarlier = older.count > Self.pageSize
+            scrollRequest = .earlier(first.id)
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
@@ -201,8 +299,12 @@ final class BotStore {
         guard hasLater, let last = messages.last else { return }
         do {
             let newer = try archive.messages(for: current.id, after: last.id, limit: Self.pageSize + 1)
-            messages.append(contentsOf: newer.prefix(Self.pageSize))
+            let page = newer.prefix(Self.pageSize)
+            closeFind()
+            trimWindow(to: messages.suffix(Self.windowSize - page.count))
+            messages.append(contentsOf: page)
             hasLater = newer.count > Self.pageSize
+            scrollRequest = .later(last.id)
         } catch { notify(error.localizedDescription, warning: true) }
     }
 
@@ -211,11 +313,28 @@ final class BotStore {
             if hasLater {
                 display(try archive.messagePage(for: current.id, limit: Self.pageSize))
                 expandedSourceID = nil
+            } else {
+                trimWindow(to: messages.suffix(Self.pageSize))
             }
+            closeFind()
+            if sourceVisit != nil { expandedSourceID = nil }
             sourceVisit = nil
             markReading(nil, for: current.id)
-            latestRequest = UUID()
+            scrollRequest = .latest(UUID())
         } catch { notify(error.localizedDescription, warning: true) }
+    }
+
+    // Copy the retained slice so discarded rows can be released. Never remove
+    // the edge we are reading across. SQLite can refill the opposite edge.
+    private func trimWindow(to kept: ArraySlice<BotMessage>) {
+        guard kept.count < messages.count else { return }
+        if kept.startIndex > messages.startIndex { hasEarlier = true }
+        if kept.endIndex < messages.endIndex { hasLater = true }
+        messages = Array(kept)
+        // A live return link needs its answer even when we read past the quote.
+        if sourceVisit == nil, let expandedSourceID, !messages.contains(where: { $0.id == expandedSourceID }) {
+            self.expandedSourceID = nil
+        }
     }
 
     func updateDraft(_ value: String, for id: String) {
@@ -237,6 +356,7 @@ final class BotStore {
             // Read the tail first so a failed send leaves the visible page intact.
             let tail = hasLater ? try archive.messagePage(for: id, limit: Self.pageSize - 2) : nil
             let pair = try archive.send(draft, to: id)
+            closeFind()
             draft = ""
             // The archive cleared this position in the send transaction.
             readingSave?.cancel()
@@ -245,8 +365,9 @@ final class BotStore {
             sourceVisit = nil
             expandedSourceID = nil
             if let tail { display(tail) }
+            else { trimWindow(to: messages.suffix(Self.pageSize - pair.count)) }
             messages.append(contentsOf: pair)
-            latestRequest = UUID()
+            scrollRequest = .latest(UUID())
             bots = try archive.bots()
             if let updated = bots.first(where: { $0.id == id }) { current = updated }
         } catch { notify(error.localizedDescription, warning: true) }

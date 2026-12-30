@@ -25,6 +25,7 @@ func resumeDraft(_ text: String, in editor: NSTextView) {
 struct ChatView: View {
     @Environment(BotStore.self) private var store
     let bot: Bot
+    @ViewState private var showLatest = false
     #if os(macOS)
     private let inset: CGFloat = 30
     #else
@@ -38,16 +39,22 @@ struct ChatView: View {
                 identity.padding(.leading, -8)
                 Spacer()
                 Text("Local demo").font(.callout).foregroundStyle(.secondary)
+                latestButton
+                findButton
             }.padding(.horizontal, inset).frame(height: 74)
             Divider()
             #endif
+            if store.findRequest != nil {
+                ChatFindBar(id: bot.id).padding(.horizontal, inset).padding(.vertical, 6)
+                Divider()
+            }
             if store.messages.isEmpty {
                 welcome(showGreeting: false)
             } else if store.messages.count == 1, let first = store.messages.first, !store.hasEarlier, !first.isUser,
                       first.text == BotArchive.greeting {
                 welcome(showGreeting: true)
             } else {
-                Timeline(bot: bot, inset: inset)
+                Timeline(bot: bot, inset: inset, showLatest: $showLatest)
             }
             Composer(bot: bot)
                 .frame(maxWidth: 745).padding(.horizontal, inset)
@@ -63,8 +70,25 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) {
                 identity
             }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                latestButton
+                findButton
+            }
         }
+        .onDisappear { if store.current.id == bot.id { store.closeFind() } }
         #endif
+    }
+
+    @ViewBuilder private var latestButton: some View {
+        if showLatest && store.sourceVisit == nil {
+            IconButton("chevron.down.2", "Jump to latest") { store.jumpToLatest() }
+                .foregroundStyle(Color.accentColor)
+        }
+    }
+
+    private var findButton: some View {
+        IconButton("magnifyingglass", "Find in chat") { store.openFind() }
+            .keyboardShortcut("f", modifiers: .command)
     }
 
     private var identity: some View {
@@ -93,7 +117,8 @@ struct ChatView: View {
             BotAvatar(name: bot.name, botID: bot.id, size: 72)
                 .shadow(color: Color.accentColor.opacity(0.10), radius: 22, y: 8)
             if showGreeting {
-                Text(verbatim: "Hi, I’m \(bot.name). What are we working on?")
+                let greeting = "Hi, I’m \(bot.name). What are we working on?"
+                messageText(greeting, match: store.findSelection == 1 ? chatMatch(greeting, query: store.findText) : nil)
                     .textSelection(.enabled)
                     .font(.title2.weight(.medium)).multilineTextAlignment(.center)
             } else {
@@ -106,6 +131,73 @@ struct ChatView: View {
     }
 }
 
+// Match SQLite lower() and the phone preview, including mixed-case text
+// containing non-ASCII letters. Folding ASCII leaves UTF-16 offsets intact.
+func chatMatch(_ text: String, query: String) -> Range<String.Index>? {
+    func folded(_ s: String) -> String {
+        String(decoding: s.utf8.map { (65...90).contains($0) ? $0 + 32 : $0 }, as: UTF8.self)
+    }
+    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let haystack = folded(text)
+    guard !needle.isEmpty, let range = haystack.range(of: folded(needle), options: .literal) else { return nil }
+    return Range(NSRange(range, in: haystack), in: text)
+}
+
+private func messageText(_ text: String, match: Range<String.Index>?) -> Text {
+    guard let match else { return Text(verbatim: text) }
+    var value = AttributedString(text)
+    if let range = Range(NSRange(match, in: text), in: value) {
+        value[range].backgroundColor = Color.yellow
+        value[range].foregroundColor = Color.black
+    }
+    return Text(value)
+}
+
+private struct ChatFindBar: View {
+    @Environment(BotStore.self) private var store
+    @FocusState private var focused: Bool
+    let id: String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            TextField("Find in chat", text: Binding(
+                get: { store.findText }, set: { store.find($0, in: id) }
+            ))
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .task(id: store.findRequest) {
+                // AppKit installs the field editor after the bar enters the
+                // hierarchy. An immediate focus request can leave the draft
+                // receiving the next keystroke instead of the query.
+                await Task.yield()
+                guard !Task.isCancelled, store.findRequest != nil, store.current.id == id else { return }
+                focused = true
+            }
+            .onSubmit { store.nextMatch(older: true) }
+            .submitLabel(.search)
+            .padding(.leading, 12).frame(minHeight: 36)
+            .accessibilityLabel("Find in chat")
+            Text(verbatim: store.findMessage)
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 4)
+            IconButton("chevron.up", "Older match") { store.nextMatch(older: true) }
+                .disabled(store.findCount == 0).keyboardShortcut("g", modifiers: .command)
+            IconButton("chevron.down", "Newer match") { store.nextMatch(older: false) }
+                .disabled(store.findCount == 0).keyboardShortcut("g", modifiers: [.command, .shift])
+            IconButton("xmark", "Close find") { store.closeFind() }
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(.trailing, 4)
+        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(focused ? Color.accentColor : .clear, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .frame(maxWidth: 745)
+    }
+}
+
 private struct Timeline: View {
     @Environment(BotStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -113,8 +205,10 @@ private struct Timeline: View {
     @ViewState private var firstVisible: Int64?
     @ViewState private var awayFromPageEnd = false
     @ViewState private var ready = false
+    @ViewState private var settledMatch: UUID?
     let bot: Bot
     let inset: CGFloat
+    @Binding var showLatest: Bool
     // The bottom of a historical page is not necessarily the end of the chat.
     private var reviewing: Bool { store.hasLater || awayFromPageEnd }
 
@@ -127,33 +221,34 @@ private struct Timeline: View {
                 ScrollView {
                     LazyVStack(spacing: spacing) {
                         if store.hasEarlier {
-                            Button("Earlier messages") {
-                                let anchor = store.messages.first?.id
-                                store.loadEarlier()
-                                if let anchor { proxy.scrollTo(anchor, anchor: .bottom) }
-                            }.interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
+                            Button("Earlier messages") { store.loadEarlier() }
+                                .interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
                         }
                         ForEach(Array(snapshot.enumerated()), id: \.element.id) { index, line in
                             let previous = index == 0 ? nil : snapshot[index - 1]
-                            ConversationLine(line: line, bot: bot, previous: previous)
+                            ConversationLine(line: line, bot: bot, previous: previous, viewportHeight: height) { token, y in
+                                guard settledMatch != token, store.current.id == bot.id,
+                                      store.scrollRequest == .search(line.id, token), store.findSelection == line.id
+                                else { return }
+                                settledMatch = token
+                                proxy.scrollTo(line.id, anchor: UnitPoint(x: 0.5, y: y))
+                            }
                                 .id(line.id)
                                 .onGeometryChange(for: Bool.self) { [spacing] item in
                                     let bounds = item.frame(in: .scrollView)
                                     // Include the gap before this bubble and the earlier-page control.
                                     return bounds.maxY > 0 && (index == 0 || bounds.minY <= spacing)
                                 } action: { isFirst in
-                                    guard isFirst else { return }
+                                    guard isFirst, store.current.id == bot.id,
+                                          let first = store.messages.first, let last = store.messages.last,
+                                          first.id <= line.id, line.id <= last.id else { return }
                                     firstVisible = line.id
                                     if ready && reviewing { store.markReading(line.id, for: bot.id) }
                                 }
                         }
                         if store.hasLater {
-                            Button("Later messages") {
-                                let anchor = store.messages.last?.id
-                                store.loadLater()
-                                if let anchor { proxy.scrollTo(anchor, anchor: .top) }
-                            }.interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
-                                .padding(.bottom, returnInset == 0 ? 44 : 0)
+                            Button("Later messages") { store.loadLater() }
+                                .interactive(.link).foregroundStyle(Color.accentColor).frame(minHeight: 44)
                         }
                         Color.clear.frame(height: 1).id("tail")
                     }
@@ -179,17 +274,6 @@ private struct Timeline: View {
                         }
                         .interactive(.send).help("Back to answer")
                         .padding(.bottom, 4)
-                    } else if reviewing && ready {
-                        Button { store.jumpToLatest() } label: {
-                            Image(systemName: "arrow.down").font(.body.weight(.semibold))
-                                .frame(width: 36, height: 36)
-                                .background(Color.paper, in: Circle())
-                                .overlay(Circle().stroke(Color.rule))
-                                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                                .frame(width: 44, height: 44).contentShape(Circle())
-                        }
-                        .interactive(.send).help("Jump to latest").accessibilityLabel("Jump to latest")
-                        .padding(.bottom, 4)
                     }
                 }
                 .task {
@@ -202,21 +286,44 @@ private struct Timeline: View {
                         proxy.scrollTo("tail", anchor: .bottom)
                     }
                     ready = true
+                    showLatest = reviewing
                 }
                 .onChange(of: reviewing) {
+                    showLatest = reviewing
                     if ready { store.markReading(reviewing ? firstVisible : nil, for: bot.id) }
                 }
-                .onChange(of: viewport.size) {
+                .onChange(of: viewport.size) { old, new in
                     guard ready else { return }
+                    // A closing find bar increases the viewport. Keep the
+                    // offset inside a multi-screen message instead of jumping
+                    // to the beginning of its first visible row.
+                    if reviewing, old.width == new.width, new.height > old.height { return }
                     if reviewing, let firstVisible {
                         proxy.scrollTo(firstVisible, anchor: .top)
                     } else {
                         proxy.scrollTo("tail", anchor: .bottom)
                     }
                 }
-                .onChange(of: store.latestRequest) {
-                    guard store.current.id == bot.id, store.latestRequest != nil else { return }
-                    jumpToLatest(proxy)
+                .onChange(of: store.scrollRequest) { _, request in
+                    guard store.current.id == bot.id, let request else { return }
+                    // Move only after the new rows have been installed. The previous
+                    // edge remains visible next to the newly revealed messages.
+                    switch request {
+                    case .latest: jumpToLatest(proxy)
+                    case .earlier(let edge): proxy.scrollTo(edge, anchor: .bottom)
+                    case .later(let edge): proxy.scrollTo(edge, anchor: .top)
+                    case .search(let line, let token):
+                        // A lazy stack may still be estimating a very tall
+                        // row. Seek to the right end before measuring its text.
+                        let anchor = initialAnchor(for: line, height: height)
+                        withAnimation(nil, completionCriteria: .removed) {
+                            proxy.scrollTo(line, anchor: anchor)
+                        } completion: {
+                            guard store.current.id == bot.id, store.scrollRequest == request,
+                                  store.findSelection == line, settledMatch != token else { return }
+                            proxy.scrollTo(line, anchor: anchor)
+                        }
+                    }
                 }
                 .onChange(of: store.sourceVisit) { previous, visit in
                     guard store.current.id == bot.id, let target = visit ?? previous,
@@ -231,6 +338,16 @@ private struct Timeline: View {
                 }
             }
         }
+    }
+
+    private func initialAnchor(for line: Int64, height: CGFloat) -> UnitPoint {
+        guard let body = store.messages.first(where: { $0.id == line })?.text,
+              let match = chatMatch(body, query: store.findText) else { return .center }
+        let rows = body.utf8.filter { $0 == 10 }.count
+        guard CGFloat(rows) * 18 > height || body.utf8.count > 800 else { return .center }
+        let fraction = CGFloat(body.utf8.distance(from: body.startIndex, to: match.lowerBound)) /
+            CGFloat(max(1, body.utf8.count))
+        return UnitPoint(x: 0.5, y: fraction < 0.05 ? 0 : fraction > 0.95 ? 1 : fraction)
     }
 
     private func jumpToLatest(_ proxy: ScrollViewProxy) {
@@ -252,6 +369,8 @@ private struct ConversationLine: View {
     let line: BotMessage
     let bot: Bot
     let previous: BotMessage?
+    let viewportHeight: CGFloat
+    let settleMatch: (UUID, CGFloat) -> Void
 
     private var text: String {
         // Only the bundled welcome is a template. Keep all conversation text verbatim.
@@ -356,7 +475,33 @@ private struct ConversationLine: View {
                 BotAvatar(name: bot.name, botID: bot.id, size: 28)
             }
             VStack(alignment: line.isUser ? .trailing : .leading, spacing: 5) {
-                Text(verbatim: text)
+                let match = store.findSelection == line.id ? chatMatch(text, query: store.findText) : nil
+                messageText(text, match: match)
+                    .overlay {
+                        // Centering an entire multi-screen bubble can hide the match.
+                        // Measure a prefix in the actual column, with the same font
+                        // and wrapping. Only the active, oversized row does this.
+                        if let match, case .search(_, let token) = store.scrollRequest {
+                            GeometryReader { full in
+                                if full.size.height > viewportHeight - 64 {
+                                    let prefix = String(text[..<match.upperBound])
+                                    Text(verbatim: prefix)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .hidden().accessibilityHidden(true)
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { offset in
+                                            let delta = max(1, full.size.height - viewportHeight + 22)
+                                            let y = (offset - viewportHeight * 0.45) / delta
+                                            Task { @MainActor in
+                                                await Task.yield()
+                                                settleMatch(token, min(1, max(0, y)))
+                                            }
+                                        }
+                                        .id(token)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                        }
+                    }
                     #if os(macOS)
                     .font(.system(size: 15.5))
                     #else
@@ -405,6 +550,15 @@ private struct Composer: View {
                     .font(.title3).textFieldStyle(.plain).lineLimit(1...6)
                     .focused($writing).padding(.vertical, 9)
                     #if os(macOS)
+                    .onChange(of: store.findRequest) { _, request in
+                        guard store.current.id == bot.id else { return }
+                        if request != nil {
+                            writing = false
+                            receivedFocus = false
+                        } else if store.nameEditor == nil {
+                            writing = true
+                        }
+                    }
                     .onChange(of: writing, initial: true) {
                         guard writing, !receivedFocus else { return }
                         receivedFocus = true

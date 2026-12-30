@@ -2,35 +2,42 @@
 
 ## 结论先行
 
-Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了连续发言和在对话中提出连接建议，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 只在需要隔离新主题时创建新 Bot。0.4.10 让用户在一万条消息中直接回到先前的项目讨论，核对引用后继续写草稿。见[本轮实测与局限](audits/proactive-scale-2026-12-30.md)。
+Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了连续发言和在对话中提出连接建议，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 只在需要隔离新主题时创建新 Bot。0.4.11 聚焦在当前 Bot 的全部历史里找回原话，即使那条消息没有被记为项目笔记。见[查找与连续阅读记录](audits/proactive-find-2026-12-30.md)。
 
 [打开原图对照图册](proactive/product-gallery.html)，通过左右方向键切换场景，点图可查看原尺寸。图册从发布方网站加载原图，需联网。
 
-2026-12-30 核对了以下 11 张公开原图和对应说明。每张图均在浏览器里打开查看，包含媒体实测、厂商演示和商店宣传三类。未登录这些产品做端到端测试。原图链接指向发布方，图片可能随版本调整。下文把画面可见的行为、公开文档和本项目的选择分开记录。截图无法证明私有存储格式或内部调度方案。
+2026-12-30 核对了以下 12 张公开原图和对应说明。每张图均在浏览器里打开查看，包含媒体实测、厂商演示和商店宣传三类。未登录这些产品做端到端测试。原图链接指向发布方，图片可能随版本调整。下文把画面可见的行为、公开文档和本项目的选择分开记录。截图无法证明私有存储格式或内部调度方案。
 
 ## xAI Grok Bot · 让人一眼知道在和谁说话
 
 - [桌面端 · 协作对话](https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D720%2Cheight%3D415%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-for-mobile-app-development-bots-handoff-chat-a5851460.jpg)（官方指南截图，[xAI · App development 原文](https://grok.com/guides/bot/grok-bot-for-mobile-app-development)）。左侧选中 Mobile Orchestrator，右侧消息之间穿插向其他 Bot 发信的简短记录。人可以继续输入。
 - [桌面端 · Bot 详情](https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D800%2Cheight%3D500%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-101-anatomy-2135357a.jpg)（官方指南截图，[xAI · Grok Bot 101 原文](https://grok.com/guides/bot/grok-bot-101)）。左栏的不同 Bot 各自显示头像和最后一行消息。中间是 Grocery 的对话，右栏展示日程等信息。
+- [桌面端 · Marketplace 对话与搜索入口](https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D800%2Cheight%3D500%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-101-chain-8599ce17.jpg)（[Grok Bot 101](https://grok.com/guides/bot/grok-bot-101)，2026-09-11，[图册直达](proactive/product-gallery.html#12)）。左栏有 Search，选中的是 mr. marketplace。中间可见咖啡机截图、Send that reply 和 Hold off 两个选项、用户回复与输入框。右侧 Routines 下有 Marketplace watch，还能看到电脑预览。图中未展开搜索结果。
 
 官方说明每个 Bot 有自己的对话和长期职责，部分用户资料和云电脑仍共享。聊天顶部的名称可以进入详情并改名。 [Bot 身份与改名](https://docs.grok.com/grok-bot/bots) · [共享范围](https://docs.grok.com/grok-bot/faq)
 
-2026-12-30 复核 [Grok Bot 的记忆说明](https://docs.grok.com/grok-bot/bots#see-correct-or-remove-a-memory)。官方说明个人 Bot 可以在对话里查询、更正或删除记忆，部分事实可共享。上面两张图只展示对话与 Bot 详情，无法验证更正后的存储方式。
+2026-12-30 复核 [Grok Bot 的记忆说明](https://docs.grok.com/grok-bot/bots#see-correct-or-remove-a-memory)。官方说明个人 Bot 可以在对话里查询、更正或删除记忆，部分事实可共享。[Bot 管理说明](https://docs.grok.com/grok-bot/bots#organize-your-roster)（2026-12-13 更新）还区分了隐藏和复制。隐藏保留原来的历史，iPhone 复制一个 Bot 时沿用角色配置，副本不带原对话、已学记忆和附件。
 
-[Expenses 对话演示](https://docs.grok.com/grok-bot/how-grok-bot-works#1-it-checks-its-memory)（官方网页示例，页面更新于 2026-12-15）在一条回答中列出个人信息、会议付款规则和去年的票价。画面里没有逐条展开原文的操作。此示例独立于图册的两张截图。查找历史消息另有[桌面搜索](https://docs.grok.com/grok-bot/chat-and-collaboration#find-prior-work)和[手机搜索](https://docs.grok.com/grok-bot/mobile#search-and-review-prior-work)。
+[Expenses 对话演示](https://docs.grok.com/grok-bot/how-grok-bot-works#1-it-checks-its-memory)（官方网页示例，页面更新于 2026-12-15）在一条回答中列出个人信息、会议付款规则和去年的票价。画面里没有逐条展开原文的操作。此示例独立于图册。
 
-**本项目的选择**　Proactive 以 Bot ID 绑定消息、草稿和记忆。用户直接问 “What do you remember about Atlas?” 即可看到最近三条匹配的有效笔记，在回答下展开原文和时间。新主题建独立 Bot，记忆保持隔离。尚不支持删除记忆。
+**查找范围与恢复**　以下行为来自官方说明，不能仅从上图的 Search 入口判断。
+
+- [桌面快捷键](https://docs.grok.com/grok-bot/chat-and-collaboration#keyboard-shortcuts)（2026-12-22 更新）区分两种查找方式。在 Mac 上，⌘F 查当前对话，⌘K 跨对话找消息和文件。当[搜索结果](https://docs.grok.com/grok-bot/chat-and-collaboration#find-prior-work)提示只查了最近消息时，可以选择 Search older。
+- [手机搜索](https://docs.grok.com/grok-bot/mobile#search-and-review-prior-work)（2026-12-16 更新）从首页查消息、Bot、群聊、文件和定时任务。[手机消息说明](https://docs.grok.com/grok-bot/mobile#message-a-bot)提到离开时按会话保存草稿。[常见问题](https://docs.grok.com/grok-bot/faq)说明同账号的 Bot 和对话跨设备同步，未承诺草稿或阅读位置也同步。
+- [Grok Bot 版本记录](https://grok.com/product/bot/changelog)在 2026-12-18 的 Desktop 1.13.1+ 条目中提到，切换对话或刷新时保留正在查看的早期消息。2026-12-15 的 iPhone 1.31.0+ 条目说明切换 Bot 后直接显示近期消息，实时回复和通知同时到达时保持时间顺序。官方没有说明每页大小或定位算法。
+
+**本项目的选择**　Proactive 以 Bot ID 绑定消息、草稿和记忆。使用 **Find in chat** 时，只在当前 Bot 的全部消息中匹配字面内容，从最近一条开始查看。若问 “What do you remember about Atlas?”，则查看最多三条匹配的有效笔记，在回答下展开原文和时间。新主题建独立 Bot，记忆保持隔离。尚不支持删除记忆。
 
 ## Meta Muse · 在对话里建立身份
 
 - [桌面端 · 给助手取名](https://images.ctfassets.net/lzny33ho1g45/weoolgKKqCEKth1WbotL6/eef3aea9952d59779447e43837d150a7/image2.png)（Zapier 实测截图，[Zapier 原文](https://zapier.com/blog/muse-ai/)）。助手在消息里提供名称选项。选中的 Rumi 同时出现在回复和顶部头像下方，输入框上方还有新消息提示。
 - [iPhone · 深色对话](https://img-cdn.inc.com/image/upload/f_webp%2Cq_auto%2Cc_fit%2Cw_1024/vip/2026/09/CleanShot-2026-09-19-at-16.12.13%402x.png)（Inc. 实测截图，[Inc. · Jason Aten 原文](https://www.inc.com/jason-aten/metas-new-muse-ai-agent-read-my-private-messages-i-never-asked-it-to/91408202)）。三张手机画面中，顶部保留助手身份。屏幕下方有蓝色下箭头和常驻输入框。
 
-2026-12-30 另在 [Meta 设计文章 · 后台工作配图](https://muse.ai/blog/how-we-designed-muse#work-title)查看了 Veda 的官方界面。顶部头像下方是 Checking price，Today 下有雨衣库存、尺码和校历三条记录。配图来自 2026-09-08 的文章，未显示消息输入过程。浏览器能在原文中显示这张图，单独打开图片被拦截。保留原文定位链接，未计入图册的 11 张直链图。
+2026-12-30 另在 [Meta 设计文章 · 后台工作配图](https://muse.ai/blog/how-we-designed-muse#work-title)查看了 Veda 的官方界面。顶部头像下方是 Checking price，Today 下有雨衣库存、尺码和校历三条记录。配图来自 2026-09-08 的文章，未显示消息输入过程。浏览器能在原文中显示这张图，单独打开图片被拦截。保留原文定位链接，未计入图册。
 
 [Meta 入门帮助](https://www.meta.com/help/superintelligence/1331373868832401/)（2026-12-30 查阅）明确支持在上一条尚未回复时继续发消息。主聊天与旁聊共享上下文。官方设计文章解释了为什么要用气泡区分连续的发言。 [官方设计过程](https://muse.ai/blog/how-we-designed-muse) · [官方技术说明](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
 
-2026-12-30 在 [Meta 连接器平台的产品图](https://platform.muse.ai/#platform-growth-heading)核对到一个会议场景。用户请 Muse 总结会议笔记，回复建议接入 Granola 并在日终提供摘要，随后出现带 **Connect** 按钮的 Granola 卡片。背景列表里能看到 Gmail。图片的替代文字提到 Gmail，前景卡片实际写着 Granola。浏览器能在原发布页看到画面，直接打开独立图片受限，未计入上方 11 张直链图。没有实际授权连接或验证摘要送达。
+2026-12-30 在 [Meta 连接器平台的产品图](https://platform.muse.ai/#platform-growth-heading)核对到一个会议场景。用户请 Muse 总结会议笔记，回复建议接入 Granola 并在日终提供摘要，随后出现带 **Connect** 按钮的 Granola 卡片。背景列表里能看到 Gmail。图片的替代文字提到 Gmail，前景卡片实际写着 Granola。浏览器能在原发布页看到画面，直接打开独立图片受限，未计入图册。没有实际授权连接或验证摘要送达。
 
 [Meta 数据管理说明](https://www.meta.com/help/superintelligence/2225571704857152/)分别介绍消息和记忆，删除消息后仍可能保留从中学到的信息。结合设计文章对长期聊天与连续输入的说明，本轮检查气泡移出屏幕后能否重新找到原话，以及编辑草稿是否影响对话。页面未披露 Muse 的存储结构、分页策略或性能数据。Proactive 仍保留完整历史，渲染范围变化不影响已保存的原文。
 
@@ -80,19 +87,23 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了连续�
 | 接手项目，重新核对之前的要求 | 0.4.6 能回答特定日期和负责人，但按项目提问时只给出泛泛的建议 | 0.4.7 先纳入交接与日期更正，再按项目词组筛选当前 Bot 的笔记。见[78 条消息的前后对照](audits/proactive-recall-2026-12-30.md) |
 | 想核实一条要求附近的限制条件 | 0.4.7 能展示引用，但限制条件可能写在紧接着的普通聊天里。翻回很早的记录后，下箭头只能带用户去对话末尾 | 0.4.8 可以定位原话，再回到正在查看的回答。见[156 条消息的跨页对照](audits/proactive-context-2026-12-30.md) |
 | 回看讨论时退出应用 | 0.4.8 恢复草稿但滚回末尾。在 144 条记录中，第 11 条的项目要求不再可见 | 0.4.9 在本机恢复各 Bot 的位置，回到底部或成功发送后清除。见[重开前后对照](audits/proactive-resume-2026-12-30.md) |
+| 从一万条消息中继续工作 | 0.4.9 重开到早期位置时原生端要读到末尾，网页重新构建所有气泡 | 0.4.10 原生端直接读取附近一页，网页按需渲染。见[长对话性能实测](audits/proactive-scale-2026-12-30.md) |
+| 当初的限制写在普通消息里 | 0.4.10 的笔记回忆无法找到没有存为笔记的原话 | 0.4.11 查找当前 Bot 的完整消息历史，沿匹配结果查看上下文。见[本次验收记录](audits/proactive-find-2026-12-30.md) |
 | 长任务结束后接着聊 | 当前客户端没有接入独立 Router，也没有跨端同步。外部截图不能证明客户端已经具备这些能力 | 将来接入时按固定 Bot ID 归还结果，改名后仍回原对话。切换到另一 Bot 时，不能把结果插进当前窗口 |
 
-### 每小时如何复查
+### 0.4.11 手动验收
 
-本机 Codex 每小时调度一次，客户端自身不运行评估定时器。先读上轮验证和当前代码，按用户影响和风险排序，每轮争取完成 3–5 项可分别验收的改进。文档、构建和例行回归不单独计数。
+已按用户要求停止每小时定时迭代。以下步骤用于一次性验收。请使用独立的测试会话，具体结果和未验证的平台见[验收记录](audits/proactive-find-2026-12-30.md)。
 
-通常用前 45–50 分钟核验资料、复现问题、实施改进并逐项验证，留约 10–15 分钟串行回归、整理证据和提交。时间充足就继续下一项，遇阻就推进独立任务。遇到矛盾时复核原图、产品版本和官方行为说明。证据不足时先补测量和边界用例，避免为凑数增加交互。每轮记录已验证的结论、限制和能直接接续的任务。
+1. **查找普通消息**　在两个 Bot 中分别写入同名项目。当前 Bot 的早期和近期消息都包含同一个关键词，再留一份未发送的草稿。检查英文查找忽略大小写，标点按原样匹配，默认显示最近一条。往早、往晚查找都应停在对应原文，关闭时保留阅读位置和草稿。切换 Bot 后查找内容应清空。
+2. **连续翻阅历史**　用一万条消息定位到早期记录，向前、向后跨过多个分页边界，再通过引用回到原回答并跳到最新。检查原生端同时保留的消息不超过 180 条，避免出现跳行、重复或缺失。这个上限仅适用于当前显示的记录，完整历史仍在本地。
+3. **网页多标签页写入**　在同一浏览器两个标签页编辑并尝试发送，分别检查同一 Bot 和不同 Bot。确认较旧的页面不能覆盖另一页已保存的消息，失败时草稿仍可恢复。单独记录浏览器能力和存储不足时的限制。
 
 ### 0.4.10 长对话复查结果
 
-[上一轮](audits/proactive-resume-2026-12-30.md)验证了 144 条消息下的定位。[本轮](audits/proactive-scale-2026-12-30.md)用 1,000 条和 10,000 条隔离记录复查，以下为一万条时的测量与交互结果。初始化用时为本机五次测量的中位数。
+[0.4.9](audits/proactive-resume-2026-12-30.md)验证了 144 条消息下的定位。[0.4.10](audits/proactive-scale-2026-12-30.md)用 1,000 条和 10,000 条隔离记录复查，以下为一万条时的测量与交互结果。初始化用时为本机五次测量的中位数。
 
-| 场景 | 0.4.9 或本轮修复前 | 0.4.10 实测 |
+| 场景 | 0.4.9 或该版修复前 | 0.4.10 实测 |
 | --- | --- | --- |
 | 原生端重开第 11 条 | 读取 10,000 条，会话数据初始化 932 毫秒 | 显示 41 条，初始化约 0.24 毫秒。可前后翻页和跳到最新 |
 | 手机网页重开 | 构建 10,000 个消息气泡，刷新到首帧检查约 2,372 毫秒 | 同时渲染 180 个，约 46 毫秒。七次跨过边界仍能接着读 |
@@ -103,7 +114,5 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了连续�
 同一万条消息另设笔记密集样本。4,997 条笔记中穿插两次负责人更正，原生端直接查询负责人的事务耗时从 2,677 毫秒降到 30 毫秒左右，复跑为 36 毫秒。回看时三个阶段的回答各自引用当时的负责人。跨 Bot 同名项目与同一项目的日期独立验证。手机网页在 320 像素宽度能完整显示 Account review，顶部双下箭头不会盖住长消息。
 
 三个 Bot 各有一万条消息。三方都讨论 Atlas，记录的负责人各不相同。六次切换以前要写六遍完整历史，现在只写六条选择记录。刷新、查看引用和发送后，另外两份草稿保持原样。
-
-下一轮转向 Grok Bot。优先检查网页多 Bot 的大记录发送、接近存储配额时的恢复，以及连续翻阅很多页时原生端的内存占用。对照历史问答的来源，区分已覆盖的本地规则和仍未实现的真实服务能力。
 
 参见[当前客户端架构](PROACTIVE_AGENT_DESIGN.md)和[代码模块](PROACTIVE_CODE_ARCHITECTURE.md)。

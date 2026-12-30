@@ -1,5 +1,5 @@
 import Foundation
-import ProactiveDomain
+@testable import ProactiveDomain
 import Testing
 
 private func withBotDirectory(_ test: (URL) throws -> Void) throws {
@@ -100,6 +100,85 @@ private func legacyBotSample() throws -> Inbox {
         try archive.send("Thanks", to: a)
         #expect(try BotArchive(directory: folder).readingPositions() == [b: second])
     }
+}
+
+@Test func searchingTenThousandMessagesReturnsEachMatchingSequenceOnceWithinOneBot() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let id = try archive.create(named: "Launch")
+        // The welcome belongs to the default bot at sequence 1. Alternate
+        // speakers and keep timestamps identical so only sequence defines order.
+        let fixture = try BotDatabase(file: folder.appendingPathComponent(BotArchive.filename))
+        try fixture.run("""
+            WITH RECURSIVE series(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM series WHERE i<10000)
+            INSERT INTO messages (bot,is_user,body,sent,note)
+            SELECT ?, i%2, CASE i
+              WHEN 11 THEN 'Atlas budget, BUDGET 15%_[Q1] for O''Brien'
+              WHEN 12 THEN 'Atlas 15XYZ[Q1]'
+              WHEN 5001 THEN '预算 🌱 Budget for sales'
+              WHEN 10000 THEN 'The budget is ready.'
+              ELSE 'Follow up ' || i END, 1700000000, 0 FROM series
+            """, [.string(id)])
+        try archive.saveReadingPosition(12, for: id)
+        try archive.saveDraft("Budget draft only", for: id)
+        try archive.send("Atlas budget 15%_[Q1]", to: Bot.originalID)
+        try archive.select(Bot.originalID)
+        let before = try archive.bots()
+        let search = archive.messageSearch
+        let hits = try search.matchingMessageIDs(for: id, containing: "  BuDgEt\n")
+        #expect(hits == [12, 5002, 10001])
+        for term in ["%", "_", "15%_[Q1]", "O'Brien"] {
+            #expect(try search.matchingMessageIDs(for: id, containing: term) == [12])
+        }
+        #expect(try search.matchingMessageIDs(for: id, containing: "[") == [12, 13])
+        #expect(try search.matchingMessageIDs(for: id, containing: "预算 🌱") == [5002])
+        for term in ["", "\n \t", "draft only"] {
+            #expect(try search.matchingMessageIDs(for: id, containing: term).isEmpty)
+        }
+        #expect(try search.matchingMessageIDs(for: "missing", containing: "budget").isEmpty)
+        let page = try archive.messagePage(for: id, around: hits.first)
+        #expect(page.lines.contains { $0.id == 12 && $0.text.hasPrefix("Atlas budget") })
+        #expect(try archive.selectedID() == Bot.originalID)
+        #expect(try archive.bots() == before)
+        #expect(try archive.readingPositions() == [id: 12])
+    }
+}
+
+@Test func searchRendersOnlyTheDefaultWelcomeAndReadsCommittedNames() throws {
+    try withBotDirectory { folder in
+        let id = Bot.originalID
+        let archive = try BotArchive(directory: folder)
+        let search = archive.messageSearch
+        #expect(try search.matchingMessageIDs(for: id, containing: "Proactive") == [1])
+        try archive.rename(id, to: "Atlas Support")
+        #expect(try archive.matchingMessageIDs(for: id, containing: "I’m Atlas Support.") == [1])
+        #expect(try search.matchingMessageIDs(for: id, containing: "Proactive").isEmpty)
+        let turn = try archive.send(BotArchive.greeting, to: id)
+        let literal = turn.filter { $0.text.contains("Proactive") }.map(\.id)
+        #expect(try search.matchingMessageIDs(for: id, containing: "Proactive") == literal)
+        let writer = try BotDatabase(file: folder.appendingPathComponent(BotArchive.filename))
+        try writer.transaction {
+            try writer.run("UPDATE messages SET original_stamp='Yesterday' WHERE seq=1")
+            #expect(try search.matchingMessageIDs(for: id, containing: "Atlas Support") == [1])
+        }
+        #expect(try search.matchingMessageIDs(for: id, containing: "Atlas Support").isEmpty)
+        #expect(try search.matchingMessageIDs(for: id, containing: "Proactive") == [1] + literal)
+    }
+}
+
+@Test func aBackgroundSearchDoesNotNeedTheWriterOrRecreateMissingStorage() async throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? files.removeItem(at: folder) }
+    let search = try BotArchive(directory: folder).messageSearch
+    let ids = try await Task.detached(priority: .utility) {
+        try search.matchingMessageIDs(for: Bot.originalID, containing: "working on?")
+    }.value
+    #expect(ids == [1])
+    let file = folder.appendingPathComponent(BotArchive.filename)
+    try files.removeItem(at: file)
+    #expect(throws: BotError.storage) { try search.matchingMessageIDs(for: Bot.originalID, containing: "working") }
+    #expect(!files.fileExists(atPath: file.path))
 }
 
 @Test func historyPagesUseSequenceAcrossEqualTimesAndOtherBots() throws {

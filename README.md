@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `2fb2e65`. The
+Architecture review **2026-12-30**, baseline `22e47f7`. The
+[Proactive client](apple/README.md) can find a message anywhere in the
+current bot's history. Both clients keep up to 180 messages on screen or
+nearby. The web preview coordinates changes from multiple tabs.
+See the [search, paging and recovery checks](docs/audits/proactive-find-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `2fb2e65`. The
 [Proactive client](apple/README.md) opens a page around a saved message.
 The phone preview renders a moving window and saves drafts and bot
 selection separately.
@@ -2117,13 +2123,13 @@ flowchart LR
     subgraph Proactive["Proactive · one continuous conversation per bot"]
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
-        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>seek by bot and message ID"]
+        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot search and message seek"]
         AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>ordered sources"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>drafts · earlier and later pages<br/>view cited message and return"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>180-message window · local positions<br/>drafts · selection · tab copies<br/>view cited message and return"]
-        AppleUI -->|select or rename| AppleDomain
-        AppleDomain -->|load and save| AppleStore
+        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return"]
+        AppleUI -->|select, find or rename| AppleDomain
+        AppleDomain -->|read, search and save| AppleStore
         AppleJSON -->|import once| AppleStore
         AppleUI -->|Mac menu| ApplePreview
         ApplePreview -->|static files| PhoneWeb
@@ -2152,10 +2158,18 @@ the untrimmed length again before appending either message. On Mac,
 Return defers to the editor while it has marked text. The web shortcut
 ignores composition events, including the closing key with code 229.
 
+**Find in chat** searches all saved messages of the current bot, including
+older statements that have since been corrected. It counts matching messages
+and starts with the newest. The Apple client queries a separate read-only
+SQLite connection in the background and returns only sequence numbers.
+The web preview scans that bot's in-memory history. Closing the search
+leaves the reader at the match. The query is temporary.
+
 Each bot keeps a local reading position. SwiftUI opens up to 60 rows
 around the saved message or at the tail. A seek on the existing
 `(bot, seq)` index also locates distant citations. Readers can extend
-the page in either direction. The first position save adds a small
+the page in either direction up to 180 rows. Jumping to the latest
+message or sending returns to at most 60. The first position save adds a small
 `reading_positions` table to the v1 SQLite archive. A join checks the
 message belongs to that bot. Sending clears its position and draft in
 the same transaction. The web preview reads the full transcript into
@@ -2164,7 +2178,13 @@ the index, offset and row count separately. Selecting a bot saves its
 ID with the current transcript revision. Reopening ignores a stale ID.
 Each edit writes one bot's draft. Conflicting edits can use a tab-local
 copy until the tab closes.
-Sending records the consumed draft revision in the conversation before
+
+The web preview serializes history changes from cooperating same-origin
+tabs. It prefers Web Locks. On plain HTTP it can use an empty IndexedDB
+object store to queue writers. The chat stays in localStorage. With neither
+facility available, the final version check can detect a stale write but
+cannot exclude a simultaneous one. Sending records the consumed draft
+revision in the conversation before
 cleaning up that copy. If writes fail during editing, the page keeps
 the input and allows a retry. Both clients coalesce scroll updates
 and clear the position at the end.

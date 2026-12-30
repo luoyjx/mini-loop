@@ -13,7 +13,9 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 5. Select the name or avatar at the top of the chat. Rename the bot to “October launch” and choose **Save**. The conversation and any draft stay in place. Use **New bot** only when you want a separate history.
 6. Switch back to Proactive. The first draft is still there. Ask “What do you remember?” and the reply will only mention Wednesdays. Quit and reopen to resume the most recently selected bot.
 
-On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat opens up to 60 messages around your last reading position, or at the end. Choose **Earlier messages** or **Later messages** for the next page in either direction. Scroll up, switch bots, and return to the earlier message. Use the down arrow above the composer (**Jump to latest**) to return to the end. Sending a message also returns you to the end. [Reopening the app or reloading the web preview](../docs/audits/proactive-resume-2026-12-30.md) restores your draft and the last message you were reading in each bot. Reaching the end or sending clears that bot’s saved position. Reading positions stay on this device or in this browser.
+Choose the magnifying glass or press **⌘F** on Mac to [find a message in this bot](../docs/audits/proactive-find-2026-12-30.md). For example, search for “launch notes” to compare what Maya and Jordan were asked to do. Results include older corrections and ordinary messages. Each matching message counts once. The arrows move between matches, starting with the newest. Close the bar to keep reading there. Your draft stays in place.
+
+On Mac, ⌘N opens the new bot sheet. Return sends and Shift-Return inserts a newline. The chat opens up to 60 messages around your last reading position, or at the end. Choose **Earlier messages** or **Later messages** for the next page in either direction. Scroll up, switch bots, and return to the earlier message. Use the double chevron in the header (**Jump to latest**) to return to the end. The native client keeps at most 180 messages loaded while paging and returns to at most 60 when you jump to the end. Sending a message also returns you to the end. [Reopening the app or reloading the web preview](../docs/audits/proactive-resume-2026-12-30.md) restores your draft and the last message you were reading in each bot. Reaching the end or sending clears that bot’s saved position. Reading positions stay on this device or in this browser.
 
 [Long drafts](../docs/audits/proactive-input-2026-12-30.md) stay with the current bot. If the draft exceeds 4,000 UTF-16 code units, the composer shows the excess and disables sending until you shorten it. Some emoji count as multiple units. On Mac, the insertion point starts at the end of a restored draft when the composer gets automatic focus. On Mac and in the phone web preview, Return leaves candidate selection to the input method.
 
@@ -43,7 +45,7 @@ CONFIGURATION=Debug apple/scripts/build-mac.sh apple/.build/Debug
 node apple/scripts/test-bots.mjs apple/.build/Debug/Proactive.app
 ```
 
-The [long chat check](../docs/audits/proactive-scale-2026-12-30.md) opens 1,000 and 10,000 messages in temporary SQLite archives and nonpersistent WebKit views. It verifies the loaded page size, citation navigation, consecutive sends and draft recovery after a storage failure. It also measures owner and topic recall after two handoffs with 502 and 4,997 saved notes. The last check needs a graphical Mac session. It uses a temporary SQLite archive and loopback preview to verify bot creation, separate drafts, switching, recall, older history, reopening and static file isolation. The Node suite also checks the separate, historical Router sample.
+The [long chat check](../docs/audits/proactive-scale-2026-12-30.md) opens 1,000 and 10,000 messages in temporary SQLite archives and nonpersistent WebKit views. It verifies full-history search, the 180-message paging limit in both directions, browser write coordination, citation navigation, consecutive sends and draft recovery after a storage failure. It also measures owner and topic recall after two handoffs with 502 and 4,997 saved notes. The last check needs a graphical Mac session. It uses a temporary SQLite archive and loopback preview to verify bot creation, separate drafts, switching, recall, older history, reopening and static file isolation. The Node suite also checks the separate, historical Router sample.
 
 [Proactive.xcodeproj](Proactive.xcodeproj/project.pbxproj) contains the shared Proactive-iOS and Proactive-macOS schemes. The iOS 17+ target requires full Xcode for a native build. Signing and a trusted device are required for installation on a physical phone. The current development Mac lacks the iOS SDK, so the iOS code has only been syntax-checked.
 
@@ -58,17 +60,19 @@ xcodebuild -project apple/Proactive.xcodeproj -scheme Proactive-iOS \
 
 The web preview keeps the whole conversation in local storage and displays up to 180 messages at once. Scroll in either direction to see more. The double chevron in the top right jumps to the latest message without covering the text. Switching bots saves only a selection hint. Draft edits save separately for each bot. If another tab edits the same draft or local storage fills up, a warning identifies a copy kept in this tab. Closing the tab discards that copy. If sending fails, keep the tab open and retry.
 
+**Find in chat** also works in the preview. Use the magnifying glass or ⌘F / Ctrl+F. A send, rename or new bot waits for other tabs on the same origin using Web Locks or, on plain HTTP, an empty IndexedDB store. With both unavailable, save checks for a changed copy but simultaneous writes can still collide. Use one tab in that case. A conflicting rename requires another explicit save.
+
 ## Code and storage
 
 | File | Responsibility |
 | --- | --- |
 | [WorkspaceView.swift](Apps/Shared/WorkspaceView.swift) | Mac sidebar, iOS navigation stack and name-only bot creation |
-| [ChatView.swift](Apps/Shared/ChatView.swift) | The current bot’s messages, cursors and composer |
-| [BotStore.swift](Apps/Shared/BotStore.swift) | Selection, independent drafts, page loading and stale input protection |
+| [ChatView.swift](Apps/Shared/ChatView.swift) | The current bot’s messages, find bar, highlighted matches and composer |
+| [BotStore.swift](Apps/Shared/BotStore.swift) | Selection, independent drafts, bounded paging, search cancellation and stale input protection |
 | [BotArchive.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | Schema, ordered messages, per-bot queries, atomic turns and one-time migration |
 | [BotDatabase.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | Prepared statements and transactions over Apple's built-in SQLite |
 | [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, topic recall, dates, owner changes and questions about previous messages |
 
 On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. There is no account sync, remote model, Router connection or background work in the bot client. The [independent Router example](../proactive-router/README.md) remains available for research.
 
-See the [verification record](../docs/audits/proactive-bots-2026-12-29.md).
+See the [0.4.11 verification record](../docs/audits/proactive-find-2026-12-30.md) and [initial bot scenarios](../docs/audits/proactive-bots-2026-12-29.md).

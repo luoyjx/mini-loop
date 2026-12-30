@@ -14,7 +14,7 @@ struct LongChatCheck {
             do {
                 let page = URL(fileURLWithPath: CommandLine.arguments[1])
                 for count in [1_000, 10_000] {
-                    try checkStore(count)
+                    try await checkStore(count)
                     try await checkWeb(page, count: count)
                 }
                 try checkNotes()
@@ -27,7 +27,7 @@ struct LongChatCheck {
         app.run()
     }
 
-    static func checkStore(_ n: Int) throws {
+    static func checkStore(_ n: Int) async throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temp) }
         let db = try BotArchive(directory: temp)
@@ -71,6 +71,31 @@ struct LongChatCheck {
         guard let answer = tail.lines.last, let source = answer.source, source.id == 12,
               answer.text == "Maya owns Atlas." else { throw BotError.storage }
         let store = try BotStore(directory: temp)
+        store.openFind()
+        store.find("follow-up", in: id)
+        store.find("maya owns", in: id)
+        for _ in 0..<100 {
+            if store.findMessage != "Searching…" { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard store.findMessage == "1 of 2", store.findSelection == answer.id,
+              store.draft == draft, store.messages == tail.lines else { throw BotError.storage }
+        store.nextMatch(older: true)
+        guard store.findMessage == "2 of 2", store.findSelection == 12,
+              store.messages.contains(where: { $0.id == 12 }), store.draft == draft else { throw BotError.storage }
+        store.closeFind()
+        guard store.findSelection == nil, store.findText.isEmpty else { throw BotError.storage }
+        print("PASS Swift \(n) messages, find across pages, cancel, draft and close")
+        store.openFind()
+        store.find("Who owns", in: id)
+        store.loadLater()
+        let requestedPage = store.messages
+        try await Task.sleep(for: .milliseconds(230))
+        guard store.findRequest == nil, store.messages == requestedPage, store.hasLater else { throw BotError.storage }
+        // Start the complete traversal again from the same early saved place.
+        store.flushReadingPosition()
+        let traversal = try BotStore(directory: temp)
+        try checkPaging(traversal, through: Int64(n + 1), tail: tail.lines)
         store.jumpToLatest()
         guard store.messages == tail.lines, store.readingPosition(for: id) == nil else { throw BotError.storage }
         store.toggleSource(for: answer)
@@ -86,6 +111,10 @@ struct LongChatCheck {
         }
         store.loadLater()
         guard store.messages.map(\.id) == Array(2...102), store.sourceVisit == visit else { throw BotError.storage }
+        store.loadLater()
+        store.loadLater()
+        guard store.messages.count == 180, store.hasEarlier, store.hasLater, store.sourceVisit == visit,
+              !store.messages.contains(where: { $0.id == source.id }) else { throw BotError.storage }
         store.backToAnswer(visit)
         store.flushReadingPosition()
         let atAnswer = try BotStore(directory: temp)
@@ -108,12 +137,67 @@ struct LongChatCheck {
         let sent = try BotStore(directory: temp)
         let latest = try db.messages(for: id)
         guard let secondRequest = store.latestRequest, secondRequest != firstRequest,
-              store.messages.count == 62, store.messages.dropLast().last?.text == followUp,
-              sent.messages == latest, sent.messages == Array(store.messages.suffix(60)),
+              store.messages.count == 60, store.messages.dropLast().last?.text == followUp,
+              sent.messages == latest, sent.messages == store.messages,
               sent.messages.last?.id == Int64(n + 5), sent.draft.isEmpty,
               sent.readingPosition(for: id) == nil, !sent.hasLater else { throw BotError.storage }
+
+        // A rejected send must not discard the draft, the visible pages or the saved position.
+        store.loadEarlier()
+        let reading = store.messages
+        guard reading.count == 120, !store.hasLater, reading.suffix(60).elementsEqual(latest) else {
+            throw BotError.storage
+        }
+        store.markReading(reading[10].id, for: id)
+        store.flushReadingPosition()
+        let oversized = String(repeating: "x", count: BotArchive.messageLimitUTF16 + 1)
+        store.updateDraft(oversized, for: id)
+        store.send(to: id)
+        guard store.messages == reading, store.draft == oversized, store.latestRequest == nil,
+              store.readingPosition(for: id) == reading[10].id else { throw BotError.storage }
+        store.updateDraft("Who owns Atlas?", for: id)
+        store.send(to: id)
+        let afterSend = try BotStore(directory: temp)
+        guard store.hasEarlier, !store.hasLater, store.messages.count == 60,
+              store.messages.dropLast(2).elementsEqual(latest.suffix(58)),
+              store.messages.last?.source == source, afterSend.messages == store.messages,
+              afterSend.readingPosition(for: id) == nil, afterSend.draft.isEmpty else { throw BotError.storage }
         print("PASS Swift \(n) messages, bounded reopen at #11, paging, citation round trip, immediate reopen and consecutive sends. Median store init \(durations.sorted()[2]) ms")
         try checkShortChat(store, directory: temp)
+    }
+
+    static func checkPaging(_ store: BotStore, through last: Int64, tail: [BotMessage]) throws {
+        let id = store.current.id
+        let draft = store.draft
+        var end: Int64 = 42
+        guard store.messages.map(\.id) == Array(2...end) else { throw BotError.storage }
+        while end < last {
+            guard store.hasLater else { throw BotError.storage }
+            let edge = end
+            end = min(last, end + 60)
+            store.loadLater()
+            let windowStart = max(2, end - 179)
+            guard store.messages.map(\.id) == Array(windowStart...end),
+                  store.hasEarlier == (windowStart > 2), store.hasLater == (end < last),
+                  store.scrollRequest == .later(edge), store.draft == draft else { throw BotError.storage }
+        }
+        guard !store.hasLater, store.messages.count > 60 else { throw BotError.storage }
+        store.jumpToLatest()
+        guard store.hasEarlier, !store.hasLater, store.messages == tail, store.draft == draft,
+              store.readingPosition(for: id) == nil else { throw BotError.storage }
+        var start = last - 59
+        while start > 2 {
+            guard store.hasEarlier else { throw BotError.storage }
+            let edge = start
+            start = max(2, start - 60)
+            store.loadEarlier()
+            let windowEnd = min(last, start + 179)
+            guard store.messages.map(\.id) == Array(start...windowEnd),
+                  store.hasEarlier == (start > 2), store.hasLater == (windowEnd < last),
+                  store.scrollRequest == .earlier(edge), store.draft == draft else { throw BotError.storage }
+        }
+        guard !store.hasEarlier else { throw BotError.storage }
+        print("PASS Swift \(last - 1) rows, both directions within 180 rows, compact jump with draft and citations")
     }
 
     static func checkShortChat(_ store: BotStore, directory: URL) throws {
@@ -221,6 +305,45 @@ struct LongChatCheck {
             throw BotError.storage
         }
         try await open()
+        if count == 1_000 {
+            // Force the same fallback as the HTTP preview. A transaction
+            // queued behind a held writer must not run before its release.
+            let coordination = """
+            const scope = { indexedDB };
+            let count = 0;
+            await historyLock(scope, () => { count++ });
+            const db = await new Promise((resolve, reject) => {
+              const open = indexedDB.open('proactive:phone:bots:v1:coordination', 1);
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error);
+            });
+            try {
+              const tx = db.transaction('writers', 'readwrite');
+              let held = true;
+              const until = performance.now() + 85;
+              function hold() {
+                const step = tx.objectStore('writers').count();
+                step.onsuccess = () => {
+                  if (performance.now() < until) hold();
+                  else held = false;
+                };
+              }
+              hold();
+              await historyLock(scope, () => {
+                if (held) throw Error('Entered a busy writer');
+                count++;
+              });
+              const records = await new Promise((resolve, reject) => {
+                const query = db.transaction('writers').objectStore('writers').count();
+                query.onsuccess = () => resolve(query.result);
+                query.onerror = () => reject(query.error);
+              });
+              if (count !== 2 || records) throw Error('Unexpected write or duplicate callback');
+            } finally { db.close(); }
+            """
+            _ = try await view.callAsyncJavaScript(coordination, arguments: [:], in: nil, contentWorld: .page)
+            print("PASS WebKit queued history writer behind another connection with zero coordination records")
+        }
         let seed = """
         const messages = Array.from({length:n}, (_, i) => ({
           role:i%2 ? 'bot' : 'user', at:1700000000,
@@ -257,6 +380,20 @@ struct LongChatCheck {
           stream.dispatchEvent(new Event('scroll'));
           expect(idx() === earlier && +bubbles[0].dataset.index === 0, 'earlier page');
         } finally { delete document.hidden; }
+        $('#find-chat').click();
+        const query = $('#find-query');
+        query.value = 'MAYA OWNS';
+        query.dispatchEvent(new Event('input', {bubbles:true}));
+        for (let i=0; i<100 && !$('.message mark'); i++) {
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        expect($('#find-count').textContent === '1 of 2' &&
+          $('.message mark').parentElement.dataset.index === String(n-1), 'new match');
+        $('#find-older').click();
+        expect($('#find-count').textContent === '2 of 2' &&
+          $('.message mark').parentElement.dataset.index === '10', 'old match');
+        $('#find-close').click();
+        expect(!$('.message mark') && field.value === 'Check with Maya', 'close find');
         const put = Storage.prototype.setItem;
         let writes = 0;
         Storage.prototype.setItem = function(key, value) {
@@ -287,19 +424,27 @@ struct LongChatCheck {
         let retry = """
         const key = 'proactive:phone:bots:v1';
         const field = document.querySelector('textarea'), send = document.querySelector('#composer button');
+        const submit = async () => {
+          send.click();
+          for (let i = 0; i < 100; i++) {
+            if (!document.querySelector('#composer').hasAttribute('aria-busy')) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          throw Error('Send did not settle');
+        };
         const set = Storage.prototype.setItem;
         try {
           Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') };
           field.value = 'Follow up with Legal';
           field.dispatchEvent(new Event('input', {bubbles:true}));
-          send.click();
+          await submit();
           if (field.value !== 'Follow up with Legal' ||
               JSON.parse(localStorage.getItem(key)).bots[0].messages.length !== n ||
               document.querySelector('#log .message:last-of-type').dataset.index !== String(n-1)) {
             throw Error('A failed send cleared the draft or published a turn');
           }
         } finally { Storage.prototype.setItem = set; }
-        send.click();
+        await submit();
         const messages = JSON.parse(localStorage.getItem(key)).bots[0].messages;
         if (field.value !== '' || messages.length !== n+2 || messages[n].text !== 'Follow up with Legal') {
           throw Error('Retry did not save exactly one turn');
