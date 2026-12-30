@@ -38,6 +38,8 @@ public struct BotMessage: Identifiable, Equatable, Sendable {
     }
     public fileprivate(set) var sources: [Source] = []
     public internal(set) var receipt: RouterReceipt?
+    public internal(set) var modelInfo: RouterModelInfo?
+    public internal(set) var inReplyToText: String?
     public var source: Source? { sources.count == 1 ? sources.first : nil }
 }
 

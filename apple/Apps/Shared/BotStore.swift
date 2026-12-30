@@ -47,6 +47,19 @@ final class BotStore {
     private(set) var transmitting = false
     private(set) var controls: [Int64: [RouterControl]] = [:]
     private(set) var sources: [String] = []
+    private(set) var models: RouterModels?
+    private(set) var provider = "inherit"
+    private(set) var effectiveProvider = "local"
+    private(set) var partialReplies: [String: String] = [:]
+    @ObservationIgnored private var streaming: Task<Void, Never>?
+    @ObservationIgnored private var streamingBot: String?
+    var modelOptionsOpen = false
+    var replyProviderLabel: String {
+        guard let models else { return "Router" }
+        let desired = provider == "inherit" ? models.defaultProvider : provider
+        if desired != "local" && effectiveProvider == "local" { return "Model unavailable" }
+        return models.name(of: effectiveProvider)
+    }
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var edits: [String: UUID] = [:]
@@ -55,6 +68,7 @@ final class BotStore {
     var localSetupFile: URL { directory.appending(path: "Router/connection.json") }
     var routerPreviewURL: URL? { router?.client.phonePreview }
     var projectFiles: RouterProjectFiles? { router?.client.projectFiles }
+    var modelSettings: RouterModelSettings? { router?.client.modelSettings }
     var routerPreviewOpen = false
     #endif
     private(set) var bots: [Bot]
@@ -477,6 +491,10 @@ final class BotStore {
             if let router {
                 controls = router.controls(for: current.id)
                 sources = router.sources
+                models = router.models
+                provider = router.provider(for: current.id)
+                effectiveProvider = router.effectiveProvider(for: current.id)
+                updateStreams()
             } else if let local { arm(try local.nextFollowUpDate()) }
         } catch {
             followUps = [:]
@@ -586,12 +604,60 @@ extension BotStore {
     func setPolling(_ enabled: Bool) {
         polling?.cancel()
         polling = nil
-        guard enabled, isConnected else { return }
+        guard enabled, isConnected else { updateStreams(); return }
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 guard let attempt = await self?.refreshRouter() else { return }
                 do { try await Task.sleep(for: .seconds(attempt ? 2 : 6)) } catch { return }
             }
+        }
+        updateStreams()
+    }
+
+    func chooseProvider(_ id: String) {
+        guard let models, !transmitting, provider != id,
+              id == "local" || id == "inherit" || models.providers.contains(where: { $0.configured && $0.id == id })
+        else { return }
+        submit(.model(botID: current.id, provider: id, previousProvider: provider))
+    }
+
+    // Idle chats use only the existing revision check. While a visible bot
+    // has a live reply, request just its transient text at a faster cadence.
+    private func updateStreams() {
+        let active = Set(controls.values.joined().filter(\.isStreaming).map(\.id))
+        let target = polling == nil || active.isEmpty ? nil : current.id
+        if target == streamingBot {
+            if !partialReplies.keys.allSatisfy(active.contains) {
+                partialReplies = partialReplies.filter { active.contains($0.key) }
+            }
+            return
+        }
+        streaming?.cancel()
+        streaming = nil
+        streamingBot = target
+        partialReplies = [:]
+        guard let target else { return }
+        streaming = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let ready = await self?.readStreams(for: target) else { return }
+                do { try await Task.sleep(for: .milliseconds(ready ? 200 : 1_000)) } catch { return }
+            }
+        }
+    }
+
+    private func readStreams(for botID: String) async -> Bool {
+        guard let router else { return false }
+        do {
+            let frame = try await router.client.streams()
+            guard !Task.isCancelled, current.id == botID, parent?.connected === self else { return false }
+            if frame.revision > router.revision { return await refreshRouter() }
+            guard frame.revision == router.revision else { return true }
+            let visible = try router.partialReplies(frame, for: botID)
+            if visible != partialReplies { partialReplies = visible }
+            return true
+        } catch {
+            // The regular snapshot poll will still recover the final message.
+            return false
         }
     }
 
@@ -655,7 +721,7 @@ extension BotStore {
                 case .rename:
                     try router.finish(request)
                     nameEditor = nil
-                case .act, .control:
+                case .act, .control, .model:
                     try router.finish(request)
                 }
             } catch {

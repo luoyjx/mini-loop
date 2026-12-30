@@ -42,11 +42,11 @@ struct ChatView: View {
                     HStack(spacing: 5) {
                         Image(systemName: store.isConnected ? (store.syncIssue == nil ? "checkmark.circle.fill" : "exclamationmark.circle") : "link")
                             .foregroundStyle(store.isConnected ? (store.syncIssue == nil ? Color.success : .orange) : Color.accentColor)
-                        Text(store.isConnected ? (store.syncIssue == nil ? "Router" : "Reconnecting") : "Connect")
+                        Text(store.isConnected ? (store.syncIssue == nil ? "Router · " + store.replyProviderLabel : "Reconnecting") : "Connect")
                             .font(.callout.weight(.medium))
                     }.padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
                 }.interactive(.link)
-                    .help(store.syncIssue ?? (store.isConnected ? "Router connection" : "Connect to a separate Router workspace"))
+                    .help(store.syncIssue ?? (store.isConnected ? "Router connection and models" : "Connect to a separate Router workspace"))
                 latestButton
                 findButton
             }.padding(.horizontal, inset).frame(height: 74)
@@ -109,7 +109,7 @@ struct ChatView: View {
                 BotAvatar(name: bot.name, botID: bot.id, size: 31)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: bot.name).font(.headline).lineLimit(1)
-                    Text(store.isConnected ? (store.syncIssue == nil ? "Router" : "Reconnecting") : "Local · Tap clock to connect").font(.caption2).lineLimit(1).foregroundStyle(.secondary)
+                    Text(store.isConnected ? (store.syncIssue == nil ? store.replyProviderLabel : "Reconnecting") : "Local · Tap clock to connect").font(.caption2).lineLimit(1).foregroundStyle(.secondary)
                 }
                 #endif
                 Image(systemName: "pencil").font(.callout).foregroundStyle(.secondary)
@@ -312,6 +312,13 @@ private struct Timeline: View {
                         proxy.scrollTo("tail", anchor: .bottom)
                     }
                 }
+                .onChange(of: store.partialReplies) {
+                    // Only follow the live tail when the reader is already there.
+                    guard ready, !reviewing, !store.partialReplies.isEmpty, store.findRequest == nil,
+                          store.sourceVisit == nil, store.expandedSourceID == nil,
+                          store.current.id == bot.id else { return }
+                    proxy.scrollTo("tail", anchor: .bottom)
+                }
                 .onChange(of: store.scrollRequest) { _, request in
                     guard store.current.id == bot.id, let request else { return }
                     // Move only after the new rows have been installed. The previous
@@ -405,6 +412,16 @@ private struct ConversationLine: View {
                 Text(stamp).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 0) {
+                if let prompt = line.inReplyToText {
+                    Label {
+                        Text(verbatim: "In reply to “\(prompt)”").lineLimit(1)
+                    } icon: {
+                        Image(systemName: "arrowshape.turn.up.left")
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding(.leading, 37).padding(.bottom, 5)
+                    .help(prompt)
+                }
                 bubble
                 if !line.sources.isEmpty {
                     sourceDisclosure.padding(.leading, 37)
@@ -414,6 +431,9 @@ private struct ConversationLine: View {
                 }
                 ForEach(store.controls[line.id] ?? []) { item in
                     RouterControlLine(botID: bot.id, item: item).padding(.leading, 37).padding(.top, 4)
+                }
+                if let info = line.modelInfo {
+                    ModelUsageLine(info: info).padding(.leading, 37).padding(.top, 5)
                 }
                 if let receipt = line.receipt {
                     RouterReceiptLine(receipt: receipt).padding(.leading, 37).padding(.top, 4)
@@ -668,6 +688,9 @@ private struct Composer: View {
             }.disabled(!store.draft.isEmpty)
             if store.isConnected {
                 Section("Router") {
+                    if store.effectiveProvider != "local" {
+                        Button("Draft a check-in") { insert("Draft a short launch date check-in for Maya.") }
+                    }
                     Button("What can you do?") { insert("What can you do?") }
                     Button("Delegate a brief") { insert("Prepare a brief on Atlas") }
                     Button("Check delegated work") { insert("What are you working on?") }
@@ -688,6 +711,12 @@ private struct Composer: View {
                 }
             }
             Divider()
+            if store.models != nil {
+                Button("Models & usage…") {
+                    store.modelOptionsOpen = true
+                    store.connectionOpen = true
+                }
+            }
             Button(store.isConnected ? "Router connection…" : "Connect to Router…") { store.connectionOpen = true }
         } label: {
             Image(systemName: store.pendingReminders.isEmpty ? "clock" : "clock.fill")

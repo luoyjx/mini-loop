@@ -4,7 +4,7 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 
 ![Two bots with separate histories and drafts](../docs/audits/proactive-bots-mac-2026-12-29.png)
 
-## Connect to the Router in 0.6.0
+## Connect to the Router
 
 1. From the repository root with Node.js 22.24 or 22.12, run `apple/scripts/router.sh start`. The job lasts for this Mac login. Use `status` to check it and `stop` to shut it down.
 2. Choose **Window → Connect to Router… → This Mac → Connect**. **Window → Connected iPhone Preview** opens the same workspace in WebKit. For a separate device, use the [trusted HTTPS setup](../proactive-router/README.md). The iOS target still needs Xcode and device validation.
@@ -14,6 +14,17 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 **Switch to local** restores the device's archive. The shared workspace starts separately. No existing conversations or drafts move to the Router. A connected client keeps its own draft and reading position. The service needs an awake host for live checks. It catches overdue reminders on restart and uses the time zone shown under **Router connection**. There is no operating-system push.
 
 [Integration checks and screenshots](../docs/audits/proactive-router-2026-12-30.md) cover both the Mac client and mobile WebKit. The following examples describe the default local mode.
+
+## Use a cloud model in 0.7.0
+
+Connect to **This Mac**. Open the clock beside the composer and choose **Models & usage…**. A new workspace uses **Local only**.
+
+1. Under **API keys on this Mac**, choose a provider and click **Add key…**. Enter its key in the secure field and choose **Save key**. For Qwen use a Virginia key with the United States deployment scope. Saving a key does not run a test request.
+2. Under **Replies**, choose a configured provider for this bot. Alternatively change the workspace default for bots set to inherit it. The Mac operator controls the daily USD budget and output token limit. A connected iOS or web client can select a configured provider, but cannot see or enter keys.
+3. Try “Draft a short launch date check-in for Maya.” Type a follow-up while the answer streams or choose **Stop**. Expand the model line for estimated cost, token counts and time to first token. A late reply quotes the original question when another message intervenes.
+4. A cloud turn includes the new request and up to four recent completed ordinary exchanges with that model in the same bot. Avoid entering sensitive text. Local notes and files are excluded from automatic context. Switching to a different provider starts fresh model context and preserves the transcript. Select **Local only** to stop using cloud replies for that bot.
+
+[Models, prices and protocol notes](../proactive-router/providers/README.md) · [Usage and privacy](../proactive-router/README.md) · [Release verification](../docs/audits/proactive-models-2026-12-30.md)
 
 ## Try a follow-up
 
@@ -99,6 +110,6 @@ The web preview keeps the whole conversation in local storage and displays up to
 | [BotDatabase.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | Prepared statements and transactions over Apple's built-in SQLite |
 | [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, topic recall, dates, owner changes and questions about previous messages |
 
-On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. SQLite adds follow-up state and ordered brief references on demand. The connected check uses an isolated [Router](../proactive-router/README.md) and a temporary archive. It never sends the existing local history to the service. Neither mode uses an external account or a remote model.
+On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. SQLite adds follow-up state and ordered brief references on demand. The connected check uses an isolated [Router](../proactive-router/README.md) and a temporary archive. It never sends the existing local history to the service. The optional model path requires explicit configuration. The UI checks use synthetic keys, isolated workspaces and simulated model replies.
 
 See the [0.4.11 verification record](../docs/audits/proactive-find-2026-12-30.md) and [initial bot scenarios](../docs/audits/proactive-bots-2026-12-29.md).

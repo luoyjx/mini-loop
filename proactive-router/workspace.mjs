@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { extname, isAbsolute, join, normalize } from 'node:path'
 import { digest, openStore, readPrivate } from './store.mjs'
 import { readSource, summarizeChange } from './source.mjs'
+import { modelRuntime } from './model-runtime.mjs'
 import { prepareBrief } from './brief-harness.mjs'
 import {
   Reject, active, applyCommand, byID, deliver, expireOffers, initial, inputsKey,
-  jobInputs, nextDeadline, now, post, snapshot, sourceFailure, stopWatch, timeOf
+  jobInputs, nextDeadline, now, post, sourceFailure, stopWatch, timeOf
 } from './conversation.mjs'
 
 function configuredSources(sources) {
@@ -24,7 +25,7 @@ function configuredSources(sources) {
 // One bounded, read-only worker per accepted job. The revision of its inputs,
 // the user's grant and the attempt all have to survive until publication.
 export function openWorkspace({ directory, sources = {}, clock = now, manual = false,
-  managedSources = false, read = readSource, worker = prepareBrief, interval = 3000, onError = () => {} }) {
+  managedSources = false, streamReply, read = readSource, worker = prepareBrief, interval = 3000, onError = () => {} }) {
   const fixed = configuredSources(sources)
   const reserved = new Set(fixed.map(r => r.id.toLowerCase()))
   let grants = fixed, paths = new Map(Object.entries(sources))
@@ -32,6 +33,8 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   const store = openStore(directory, initial)
   let closed = false, alarm, sweep, pump, refresh
   const running = new Map()
+  const models = modelRuntime({ store, directory, clock, streamReply, onError })
+  let closingModels
 
   // Only the local file picker can amend this private allow-list. The network
   // protocol accepts aliases, never paths. Unreadable grants fail closed.
@@ -111,6 +114,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       throw new Reject(400, 'A command needs a unique request ID and simple fields.')
     }
     syncSources()
+    models.sync()
     const id = input.requestID
     const fingerprint = digest(JSON.stringify(input, Object.keys(input).sort()))
     const receipt = store.receipt(id)
@@ -120,12 +124,13 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       selectedID = receipt.selectedID
     } else {
       const at = clock()
-      selectedID = store.change(next => applyCommand(next, input, at), { id, fingerprint })
+      selectedID = store.change(next => applyCommand(next, input, at, models), { id, fingerprint })
       arm()
+      models.wake()
       reconcileWorkers()
       if (!manual && store.state.bots.some(b => b.watches.some(w => w.state === 'connecting'))) scheduleScan(0)
     }
-    const response = snapshot(store.state)
+    const response = models.view()
     if (selectedID) response.selectedID = selectedID
     return response
   }
@@ -304,23 +309,27 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
 
   try {
     syncSources(true)
+    models.start()
     runDue()
     scheduleScan(0)
     reconcileWorkers()
   } catch (error) {
     closed = true
+    models.close()
     store.close()
     throw error
   }
 
   return {
-    get revision() { syncSources(); return store.state.revision },
-    snapshot() { syncSources(); return snapshot(store.state) },
+    get revision() { syncSources(); models.sync(); return store.state.revision },
+    snapshot() { syncSources(); models.sync(); return models.view() },
+    streams: models.streams,
     command, runDue, refreshSources, dispatch,
-    settled: () => Promise.all([...running.values()].map(task => task.promise)),
+    settled: () => Promise.all([closingModels, ...Array.from(running.values(), task => task.promise)]),
     close() {
       if (closed) return
       closed = true
+      closingModels = models.close()
       clearTimeout(alarm)
       clearTimeout(sweep)
       clearImmediate(pump)

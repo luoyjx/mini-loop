@@ -37,6 +37,147 @@ const phoneRouter = (() => {
         hash(source.version) && Number.isFinite(source.updatedAt)));
   }
 
+  const label = value => typeof value === 'string' && value.length > 0 && value.length <= 256;
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const money = value => Number.isFinite(value) && value >= 0;
+  const metered = row => count(row.inputTokens) && count(row.outputTokens) && money(row.costUSD);
+  function validModels(models) {
+    if (!Array.isArray(models.providers) || !models.usage) return false;
+    const ids = new Set(['local']);
+    for (const p of models.providers) {
+      if (!p || !label(p.id) || ids.has(p.id) || p.id === 'inherit' || !label(p.name) ||
+          !label(p.model) || !label(p.region) || typeof p.configured !== 'boolean') return false;
+      ids.add(p.id);
+    }
+    const usage = models.usage;
+    return ids.has(models.defaultProvider) && money(models.dailyBudgetUSD) && count(models.maxOutputTokens) &&
+      label(usage.date) && count(usage.requests) && metered(usage) && money(usage.reservedUSD) &&
+      (usage.estimated == null || count(usage.estimated)) &&
+      (usage.lastFirstTokenMs == null || count(usage.lastFirstTokenMs)) &&
+      (models.issue == null || typeof models.issue === 'string');
+  }
+
+  function effectiveProvider(models, preference) {
+    if (!models) return 'local';
+    const id = preference === 'inherit' ? models.defaultProvider : preference;
+    return models.providers.some(p => p.id === id && p.configured) ? id : 'local';
+  }
+
+  function modelCommand(bot, models, provider) {
+    if (!models || provider === bot.provider || !(['inherit', 'local'].includes(provider) ||
+        models.providers.some(p => p.id === provider && p.configured))) return null;
+    return {type:'model', botID:bot.id, provider, previousProvider:bot.provider};
+  }
+
+  const usd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumFractionDigits:6});
+  const dollars = value => value > 0 && value < 0.000001 ? '<$0.000001' : usd.format(value);
+  const tokens = value => value.toLocaleString('en-US');
+  function modelSheet(current, submit) {
+    const $ = id => document.getElementById(id);
+    const dialog = $('model-sheet'), picker = $('reply-model'), error = $('model-error');
+    const save = $('save-model'), cancel = $('cancel-model');
+    let preferences, busy = false;
+    function describe() {
+      const {bot, models} = current();
+      const id = effectiveProvider(models, picker.value);
+      const provider = models.providers.find(p => p.id === id);
+      const note = id !== effectiveProvider(models, bot.provider) ? ' Switching resets model context. Your messages stay here.' : '';
+      $('model-region').textContent = provider ? provider.model + ' · ' + provider.region : 'Local replies';
+      $('model-policy').textContent = (provider
+        ? 'New questions and recent exchanges with this model go to ' + provider.name +
+          '. Project files stay on your Router.'
+        : 'This bot uses built-in rules. No questions go to a cloud model.') + note;
+      save.disabled = busy || !modelCommand(bot, models, picker.value);
+    }
+
+    function sync(opening = false) {
+      if (!opening && !dialog.open) return;
+      const {bot, models} = current();
+      if (!models) return dialog.close();
+      const signature = JSON.stringify([bot.id, bot.provider, models.defaultProvider, models.providers]);
+      if (opening || signature !== preferences) {
+        preferences = signature;
+        const inherited = models.providers.find(p => p.id === models.defaultProvider);
+        picker.replaceChildren(new Option('Default · ' + (inherited?.name ?? 'Local'), 'inherit'),
+          new Option('Local only', 'local'));
+        for (const p of models.providers) {
+          const option = new Option(p.name + (p.configured ? '' : ' · Needs key'), p.id);
+          option.disabled = !p.configured;
+          picker.append(option);
+        }
+        picker.value = bot.provider;
+        error.hidden = opening || busy;
+        error.textContent = error.hidden ? '' : 'Model settings changed. Review the current choice.';
+      }
+      $('model-label').textContent = 'Replies for ' + bot.name;
+      $('model-issue').hidden = !models.issue;
+      $('model-issue').textContent = models.issue ?? '';
+      const usage = models.usage;
+      $('usage-title').textContent = 'Workspace usage · ' + usage.date + ' UTC';
+      $('model-cost').textContent = 'Est. ' + dollars(usage.costUSD) + ' of ' + dollars(models.dailyBudgetUSD) +
+        ' daily' + (usage.reservedUSD ? ' · ' + dollars(usage.reservedUSD) + ' held' : '');
+      $('model-tokens').textContent = tokens(usage.requests) + (usage.requests === 1 ? ' call' : ' calls') +
+        (usage.estimated ? ' (' + tokens(usage.estimated) + ' estimated)' : '') +
+        ' · ' + tokens(usage.inputTokens) + ' tokens in · ' + tokens(usage.outputTokens) + ' out';
+      $('model-speed').textContent = (usage.lastFirstTokenMs == null ? '' :
+        'Time to first token ' + tokens(usage.lastFirstTokenMs) + ' ms · ') +
+        tokens(models.maxOutputTokens) + ' token cap per reply';
+      describe();
+    }
+
+    picker.addEventListener('change', () => { error.hidden = true; describe(); });
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+    $('model-settings').addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!dialog.open || busy) return;
+      const {bot, models} = current();
+      const command = modelCommand(bot, models, picker.value);
+      if (!command) return;
+      error.hidden = true;
+      picker.disabled = cancel.disabled = save.disabled = busy = true;
+      save.textContent = 'Saving…';
+      try {
+        if (await submit(command)) dialog.close();
+      } finally {
+        picker.disabled = cancel.disabled = busy = false;
+        save.textContent = 'Save';
+        sync();
+      }
+    });
+    return {
+      open() { sync(true); dialog.showModal(); dialog.scrollTop = 0; },
+      sync,
+      failed(message) { error.textContent = message; error.hidden = false; }
+    };
+  }
+
+  const streaming = control => control.actions.length === 1 && control.actions[0].key === 'stopReply';
+  function validControl(bot, item) {
+    if (typeof item.id !== 'string' || typeof item.label !== 'string' || !Array.isArray(item.actions) ||
+        !item.actions.every(a => a && typeof a.key === 'string' && typeof a.label === 'string')) return false;
+    const role = bot.messages[item.messageID]?.role;
+    // Only a pending model response can attach actions to a user's question.
+    return streaming(item) ? role === 'user' :
+      role === 'bot' && !item.actions.some(action => action.key === 'stopReply');
+  }
+
+  // A stream is ephemeral. Match the committed workspace, bot, request and
+  // source position before putting any text on screen. Never cache it on disk.
+  function liveText(frame, state) {
+    const output = new Map();
+    if (frame?.workspaceID !== state.workspaceID || frame.revision !== state.revision ||
+        !Array.isArray(frame.replies)) return output;
+    const bot = state.bots.find(b => b.id === state.selectedID);
+    if (!bot) return output;
+    for (const reply of frame.replies) {
+      if (reply?.botID !== bot.id || typeof reply.text !== 'string' || !reply.text ||
+          !bot.controls.some(c => c.id === reply.id && c.messageID === reply.messageID && streaming(c))) continue;
+      output.set(reply.id, reply.text);
+    }
+    return output;
+  }
+
   function snapshot(data, workspaceID) {
     if (!data || typeof data.workspaceID !== 'string' || !data.workspaceID ||
         !Number.isSafeInteger(data.revision) || !Array.isArray(data.bots) || !data.bots.length ||
@@ -46,17 +187,23 @@ const phoneRouter = (() => {
     if (workspaceID && data.workspaceID !== workspaceID) {
       throw new Error('The Router workspace changed. Disconnect and sign in again.');
     }
+    if (data.models != null && !validModels(data.models)) throw new Error('Router returned invalid model settings.');
     const ids = new Set();
     for (const bot of data.bots) {
       if (!bot || typeof bot.id !== 'string' || !bot.id || ids.has(bot.id) || typeof bot.name !== 'string' ||
           !Array.isArray(bot.messages) || !bot.messages.every(m => m && ['bot','user'].includes(m.role) &&
             typeof m.text === 'string' && Number.isFinite(m.at)) ||
           !Array.isArray(bot.followUps) || !Array.isArray(bot.controls) ||
-          ![...bot.followUps, ...bot.controls].every(item => item && Number.isSafeInteger(item.version) &&
-            Number.isSafeInteger(item.messageID) && bot.messages[item.messageID]?.role === 'bot') ||
-          !bot.followUps.every(item => item.botID === bot.id && Number.isSafeInteger(item.id)) ||
-          !bot.controls.every(item => typeof item.id === 'string' && typeof item.label === 'string' &&
-            Array.isArray(item.actions) && item.actions.every(a => typeof a.key === 'string' && typeof a.label === 'string')) ||
+          ![...bot.followUps, ...bot.controls].every(item => item && count(item.version) && count(item.messageID)) ||
+          !bot.followUps.every(item => item.botID === bot.id && Number.isSafeInteger(item.id) &&
+            bot.messages[item.messageID]?.role === 'bot') ||
+          !bot.controls.every(item => validControl(bot, item)) ||
+          (data.models && !['inherit','local'].includes(bot.provider) &&
+            !data.models.providers.some(p => p.id === bot.provider)) ||
+          !bot.messages.every(({modelInfo:info, role}) => info == null || (role === 'bot' &&
+            label(info.provider) && label(info.model) && metered(info) &&
+            (info.firstTokenMs == null || count(info.firstTokenMs)) &&
+            (info.estimated == null || typeof info.estimated === 'boolean'))) ||
           !bot.messages.every((message, index) => validReceipt(bot, message, index))) {
         throw new Error('Router returned an invalid chat.');
       }
@@ -149,7 +296,34 @@ const phoneRouter = (() => {
       timer = setTimeout(refresh, 2000);
       return refresh;
     }
-    return {initial, storage, post, listen, disconnect, uuid};
+    // Only the visible chat needs the faster, text-only feed. No overlapping
+    // polls, and no more work once a durable completion replaces Stop.
+    function watchReplies(activeState, paint, refresh) {
+      let next, running = false;
+      async function watch() {
+        clearTimeout(next);
+        if (running || document.hidden || !activeState()) return;
+        running = true;
+        let delay = 200;
+        try {
+          const frame = await request(token, '/v1/streams');
+          if (document.hidden || !activeState() || frame?.workspaceID !== workspaceID) return;
+          if (frame.revision > activeState().revision) await refresh();
+          const state = activeState();
+          if (!document.hidden && state) paint(liveText(frame, state));
+        } catch (error) {
+          if (error.status === 401) return disconnect();
+          delay = 2000; // The normal snapshot poll handles connection status.
+        } finally {
+          running = false;
+          if (!document.hidden && activeState()) next = setTimeout(watch, delay);
+        }
+      }
+      document.addEventListener('visibilitychange', watch);
+      window.addEventListener('pageshow', watch);
+      return watch;
+    }
+    return {initial, storage, post, listen, watchReplies, disconnect, uuid};
   }
 
   function authenticate(ready) {
@@ -195,7 +369,8 @@ const phoneRouter = (() => {
     fragment = undefined;
   }
 
-  return {authenticate, commands, snapshot, tabStorage};
+  return {authenticate, commands, snapshot, tabStorage, streaming, liveText, effectiveProvider, modelCommand,
+    modelSheet, dollars};
 })();
 
 if (typeof module === 'object' && module.exports) module.exports = phoneRouter;

@@ -75,6 +75,12 @@ svg { display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; 
 .message+.date { margin-top:23px; }
 .message { max-width:85%; width:fit-content; white-space:pre-wrap; padding:10px 15px; font-size:1.0625rem; line-height:1.38; }
 .message+.message { margin-top:13px; }
+.reply-context {
+  margin:13px 0 5px 7px; padding-inline-start:9px; border-inline-start:2px solid var(--line);
+  max-width:85%; color:var(--muted); font-size:.83rem; line-height:1.35;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+.date+.reply-context { margin-top:0; }
 .message.context-target { outline:2px solid var(--accent); outline-offset:3px; }
 .bot { background:var(--bubble); border-radius:20px 20px 20px 5px; }
 .user { align-self:flex-end; background:var(--send); color:white; border-radius:20px 20px 5px 20px; }
@@ -169,7 +175,15 @@ textarea {
 #connect button:disabled { opacity:.6; }
 .router-control { margin-left:6px; }
 .router-control small { flex-basis:100%; }
+.router-control.streaming { display:grid; grid-template-columns:minmax(0,1fr) auto; margin:12px 0; }
+.router-control.streaming small { min-width:0; }
+.partial {
+  grid-column:1 / -1; width:fit-content; max-width:85%; padding:10px 15px; white-space:pre-wrap;
+  overflow-wrap:anywhere; font-size:1.0625rem; line-height:1.38;
+}
 .receipt { margin:-8px 0 8px 10px; font-size:.86rem; max-width:85%; }
+.model-cost { margin-block:0 4px; }
+.model-cost summary { color:var(--muted); font-size:.82rem; }
 .receipt summary { width:fit-content; padding-block:12px; min-height:44px; color:var(--accent); cursor:pointer; font-weight:550; }
 .receipt div { border-left:2px solid var(--line); padding-inline-start:10px; }
 .receipt p { display:grid; grid-template-columns:minmax(74px,26%) minmax(0,1fr); gap:8px; margin-block:4px; }
@@ -177,21 +191,37 @@ textarea {
 .receipt code { font-size:.82rem; }
 #identity small,#bots-heading small { overflow:hidden; text-overflow:ellipsis; }
 
-/* Bot name sheet, pinned above the software keyboard */
-#sheet {
+/* Bottom sheets stay above the software keyboard. */
+#sheet,#model-sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);
   max-width:none; width:min(100% - var(--left) - var(--right),560px); margin:0 auto;
   max-height:calc(var(--height) - var(--top) - 8px); border:none; border-radius:24px 24px 0 0;
   background:var(--paper); color:var(--ink); padding:9px var(--gutter) max(15px,var(--bottom));
 }
-#sheet::backdrop { background:#0c0d1e65; }
-#sheet[open] { animation:rise .18s ease-out; }
+#sheet::backdrop,#model-sheet::backdrop { background:#0c0d1e65; }
+#sheet[open],#model-sheet[open] { animation:rise .18s ease-out; }
 .bar { padding-bottom:6px; border-bottom:1px solid var(--line); }
-#create { font-weight:620; }
+#create,#save-model { font-weight:620; }
 label { display:block; margin:16px 0 7px; font-size:.9rem; font-weight:550; }
 input { width:100%; min-height:48px; border-radius:13px; padding:8px 12px; background:var(--bubble); }
 #error { color:var(--error); font-size:.86rem; margin-top:7px; min-height:22px; }
 #rename-note { margin-top:9px; font-size:.86rem; color:var(--muted); }
+#model-sheet { overflow-wrap:anywhere; overscroll-behavior:contain; }
+#model-sheet .bar { position:sticky; top:-9px; background:var(--paper); }
+#model-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#reply-model {
+  width:100%; min-height:46px; padding:0 12px; font:inherit; font-weight:550;
+  border:1px solid var(--line); border-radius:13px; background:var(--bubble); color:var(--ink);
+  cursor:pointer; text-overflow:ellipsis;
+}
+#reply-model:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#model-sheet p { font-size:.88rem; color:var(--muted); line-height:1.38; margin-top:8px; }
+#model-sheet #model-region { color:var(--ink); font-weight:550; }
+#model-sheet #model-error,#model-sheet #model-issue { color:var(--error); }
+.usage { margin-block:16px 12px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+.usage h3 { font-size:.93rem; font-weight:600; margin:14px 0 0; }
+#model-sheet .usage p { margin-top:4px; }
+#model-sheet #model-cost { color:var(--ink); }
 @keyframes rise { from { transform:translateY(28px); opacity:.65; } }
 @media (hover:hover) {
   button:enabled:hover { opacity:.78; }

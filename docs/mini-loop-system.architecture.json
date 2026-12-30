@@ -1717,7 +1717,7 @@
       "id": "RouterArchive",
       "type": "database",
       "label": "Router SQLite",
-      "sublabel": "History, receipts, deadlines",
+      "sublabel": "History, usage, deadlines",
       "pos": [
         585,
         7660
@@ -1733,7 +1733,7 @@
       "label": "Project file connector",
       "sublabel": "Granted text or Markdown",
       "pos": [
-        1285,
+        1985,
         7870
       ],
       "size": [
@@ -1749,6 +1749,48 @@
       "pos": [
         1985,
         7660
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "ModelGate",
+      "type": "backend",
+      "label": "Intent and budget",
+      "sublabel": "Per-bot context · optional",
+      "pos": [
+        1285,
+        7870
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "ChatAdapters",
+      "type": "backend",
+      "label": "Provider adapters",
+      "sublabel": "Chat Completions · Messages",
+      "pos": [
+        640,
+        7870
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "CloudModels",
+      "type": "external",
+      "label": "Six model providers",
+      "sublabel": "One selected endpoint",
+      "pos": [
+        100,
+        7870
       ],
       "size": [
         285,
@@ -1973,7 +2015,9 @@
         "WorkspaceRouter",
         "RouterArchive",
         "ProjectSource",
-        "BriefWorker"
+        "BriefWorker",
+        "ModelGate",
+        "ChatAdapters"
       ],
       "pad": 45
     },
@@ -3645,8 +3689,20 @@
       "to": "ProjectSource",
       "label": "Read one grant",
       "labelAt": [
-        1490,
-        7801
+        1845,
+        7798
+      ],
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          1427.5,
+          7808
+        ],
+        [
+          2127.5,
+          7808
+        ]
       ]
     },
     {
@@ -3654,6 +3710,28 @@
       "from": "WorkspaceRouter",
       "to": "BriefWorker",
       "label": "Job and receipt"
+    },
+    {
+      "id": "new-conversation-turn",
+      "from": "WorkspaceRouter",
+      "to": "ModelGate",
+      "label": "New chat only",
+      "labelAt": [
+        1362,
+        7808
+      ]
+    },
+    {
+      "id": "provider-request",
+      "from": "ModelGate",
+      "to": "ChatAdapters",
+      "label": "Bounded context"
+    },
+    {
+      "id": "provider-stream",
+      "from": "ChatAdapters",
+      "to": "CloudModels",
+      "label": "Text stream"
     },
     {
       "id": "proactive-delegate",
@@ -3685,6 +3763,8 @@
         "The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.",
         "The independent Router serves a separate opt-in workspace on Mac loopback or configured HTTPS. Connected clients display shared messages, search the snapshot and keep drafts locally. One SQLite owner commits deadlines, changes and command receipts.",
         "Only a local operator can grant files. Each watch starts on request. A material edit can prompt a question. A read-only child prepares a brief while chat continues. Publication checks the bot, attempt, grant and inputs again.",
+        "Cloud replies are optional. A Mac can save private keys and spending limits on its local Router. Workspace clients may choose a configured provider for each bot. Explicit commands stay local.",
+        "The service reserves the estimated cost, streams text and saves the final answer with usage. A new provider or key resets cloud context. Only recent same-bot ordinary exchanges are eligible. Model suggestions require consent. Interrupted paid calls need manual retry.",
         "The earlier Node.js research example still has its own simulated MCP server and specialist. Neither service invokes a mini-loop runtime."
       ]
     },

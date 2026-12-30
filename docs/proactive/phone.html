@@ -100,6 +100,28 @@
       <p id="error" role="alert"></p>
     </form>
   </dialog>
+  <dialog id="model-sheet" aria-labelledby="model-title">
+    <form id="model-settings">
+      <div class="bar">
+        <button id="cancel-model" type="button">Cancel</button>
+        <h2 id="model-title">Reply model</h2>
+        <button id="save-model" type="submit" disabled>Save</button>
+      </div>
+      <label id="model-label" for="reply-model">This bot</label>
+      <select id="reply-model" aria-describedby="model-region model-policy"></select>
+      <p id="model-region"></p>
+      <p id="model-policy"></p>
+      <p id="model-issue" hidden></p>
+      <p id="model-error" role="alert" hidden></p>
+      <section class="usage" aria-labelledby="usage-title">
+        <h3 id="usage-title">Workspace usage</h3>
+        <p id="model-cost"></p>
+        <p id="model-tokens"></p>
+        <p id="model-speed"></p>
+      </section>
+      <p id="model-setup">Manage API keys and spending limits on the Mac running this Router.</p>
+    </form>
+  </dialog>
   <main id="router-login" hidden>
     <form id="connect" autocomplete="off">
       <img class="brand" src="apple-touch-icon.png" width="52" height="52" alt="">

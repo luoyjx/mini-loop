@@ -14,7 +14,23 @@ struct RouterControlLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: item.label).font(.callout).foregroundStyle(.secondary)
+            if item.isStreaming, let partial = store.partialReplies[item.id], !partial.isEmpty {
+                Text(verbatim: partial)
+                    #if os(macOS)
+                    .font(.system(size: 15.5))
+                    #else
+                    .font(.body)
+                    #endif
+                    .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 15).padding(.vertical, 11)
+                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
+                    .frame(maxWidth: 545, alignment: .leading)
+                    .padding(.top, 10)
+            }
+            HStack(spacing: 6) {
+                if item.isStreaming { ProgressView().controlSize(.small) }
+                Text(verbatim: item.label).font(.callout).foregroundStyle(.secondary)
+            }
             if !item.actions.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) { buttons }.fixedSize()
@@ -93,6 +109,16 @@ struct RouterForm: View {
     #endif
 
     var body: some View {
+        Group {
+            if let models = store.models, store.modelOptionsOpen {
+                RouterModelOptions(models: models)
+            } else {
+                connection
+            }
+        }
+    }
+
+    private var connection: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(store.isConnected ? "Router connection" : "Connect to Router", systemImage: "link")
                 .font(.title2.bold())
@@ -102,6 +128,20 @@ struct RouterForm: View {
                     Label("Reminders use \(zone)", systemImage: "clock").foregroundStyle(.secondary)
                 }
                 if let problem = store.syncIssue { warning(problem) }
+                if store.models != nil {
+                    Button { store.modelOptionsOpen = true } label: {
+                        HStack(spacing: 10) {
+                            Label("Models & usage", systemImage: "sparkles").font(.headline)
+                            Spacer()
+                            Text(verbatim: store.replyProviderLabel).lineLimit(1).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+                        .contentShape(Rectangle())
+                    }
+                    .interactive(.link)
+                }
                 #if os(macOS)
                 if let grants = store.projectFiles {
                     Divider()

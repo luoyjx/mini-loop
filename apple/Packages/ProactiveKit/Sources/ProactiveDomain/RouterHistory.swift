@@ -19,6 +19,36 @@ public final class RouterHistory {
     public var timeZone: String? { snapshot.timeZone }
     public var revision: Int { snapshot.revision }
     public var sources: [String] { snapshot.sources }
+    public var models: RouterModels? { snapshot.models }
+
+    public func provider(for botID: String) -> String {
+        (try? conversation(botID).provider) ?? "inherit"
+    }
+
+    public func effectiveProvider(for botID: String) -> String {
+        guard let models else { return "local" }
+        let choice = provider(for: botID)
+        let id = choice == "inherit" ? models.defaultProvider : choice
+        guard models.providers.contains(where: { $0.id == id && $0.configured }) else { return "local" }
+        return id
+    }
+
+    /// Match live text against the authoritative command and its exact row.
+    /// Frames are disposable. They never enter the transcript or draft file.
+    public func partialReplies(_ frame: RouterStreams, for botID: String) throws -> [String: String] {
+        guard frame.workspaceID == snapshot.workspaceID else { throw WorkspaceError.workspaceChanged }
+        guard frame.revision == snapshot.revision else { throw WorkspaceError.stale }
+        let controls = try conversation(botID).controls ?? []
+        var result = [String: String]()
+        for reply in frame.replies where reply.botID == botID {
+            guard reply.text.utf16.count <= 16_000,
+                  controls.contains(where: {
+                      $0.id == reply.id && $0.messageID == reply.messageID && $0.isStreaming
+                  }) else { continue }
+            result[reply.id] = reply.text
+        }
+        return result
+    }
 
     private static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -43,9 +73,14 @@ public final class RouterHistory {
     }
 
     public func prepare(_ operation: RouterOperation) throws -> RouterRequest {
-        let key = Self.digest(try operation.payload(workspaceID: snapshot.workspaceID, requestID: ""))
+        let expected: String
+        if case .send(let botID, _) = operation { expected = effectiveProvider(for: botID) }
+        else { expected = "local" }
+        let key = Self.digest(try operation.payload(workspaceID: snapshot.workspaceID, requestID: "",
+                                                    expectedProvider: expected))
         let id = profile.requests[key] ?? UUID().uuidString
-        let payload = try operation.payload(workspaceID: snapshot.workspaceID, requestID: id)
+        let payload = try operation.payload(workspaceID: snapshot.workspaceID, requestID: id,
+                                            expectedProvider: expected)
         if profile.requests[key] == nil {
             var new = profile
             new.requests[key] = id
@@ -147,6 +182,14 @@ public final class RouterHistory {
         }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
     }
 
+    // The Router projects this excerpt only for nonadjacent replies. Never
+    // infer the prompt from the latest turn or an index in the visible page.
+    private func replyPreview(_ message: RouterSnapshot.Message, at index: Int) -> String? {
+        guard index >= 2, message.role == "bot", let raw = message.inReplyToText else { return nil }
+        let text = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : String(text.prefix(96))
+    }
+
     private func lines(_ bot: RouterSnapshot.Conversation, in range: Range<Int>) -> [BotMessage] {
         range.map { i in
             let item = bot.messages[i]
@@ -157,7 +200,8 @@ public final class RouterHistory {
             }
             return BotMessage(id: Int64(i + 1), botID: bot.id, isUser: item.role == "user", text: item.text,
                               time: Date(timeIntervalSince1970: item.at), originalStamp: nil, sources: sources,
-                              receipt: item.receipt)
+                              receipt: item.receipt, modelInfo: item.modelInfo,
+                              inReplyToText: replyPreview(item, at: i))
         }
     }
 

@@ -60,7 +60,9 @@ struct WorkspaceView: View {
         }
         .background(Color.paper)
         .notice(store.toast)
-        .sheet(isPresented: $store.connectionOpen) { RouterForm().environment(store).tint(tint) }
+        .sheet(isPresented: $store.connectionOpen, onDismiss: { store.modelOptionsOpen = false }) {
+            RouterForm().environment(store).tint(tint)
+        }
         .sheet(item: $store.nameEditor) { editor in
             BotNameForm(bot: editor.bot).environment(store).tint(tint).accentColor(tint)
         }

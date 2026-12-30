@@ -275,7 +275,14 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `70660b4`. The
+Architecture review **2026-12-30**, baseline `5874179`. The
+[Proactive Router](proactive-router/README.md) can use six
+[optional model providers](proactive-router/providers/README.md) for
+ordinary conversation. It reserves a daily budget before dispatch,
+streams a reply and asks before acting on a suggestion. Local rules
+still handle explicit commands. See the [verification record](docs/audits/proactive-models-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `70660b4`. The
 [Proactive clients](apple/README.md) can join an independent
 [Router](proactive-router/README.md) for shared bot histories. One owner
 delivers reminders, checks granted project notes and dispatches read-only
@@ -2152,13 +2159,19 @@ flowchart LR
 
     subgraph ConnectedRouter["Proactive Router · optional shared workspace"]
         WorkspaceRouter["Independent Router Agent<br/>Node.js · one scheduler"]
-        RouterArchive[("Router SQLite<br/>history, receipts, deadlines")]
+        RouterArchive[("Router SQLite<br/>history, usage, deadlines")]
         ProjectSource["Project file connector<br/>granted text or Markdown"]
         BriefWorker["Brief specialist<br/>read-only child process"]
+        ModelGate["Intent and budget<br/>per-bot context · optional"]
+        ChatAdapters["Provider adapters<br/>Chat Completions · Messages"]
+        WorkspaceRouter -->|new chat only| ModelGate
+        ModelGate -->|bounded context| ChatAdapters
         WorkspaceRouter -->|atomic commit| RouterArchive
         WorkspaceRouter -->|read one grant| ProjectSource
         WorkspaceRouter -->|job and receipt| BriefWorker
     end
+    CloudModels["Six model providers<br/>one selected endpoint"]
+    ChatAdapters -->|text stream| CloudModels
     AppleUI -->|opt in| WorkspaceRouter
     PhoneWeb -->|connected page| WorkspaceRouter
 
@@ -2291,8 +2304,25 @@ The user can delegate a brief and keep talking. A separate read-only
 worker extracts a structured brief. Completion requires matching bot, job,
 attempt and current inputs, including the grant. A workspace token covers
 all bots and granted files in that workspace. Bot boundaries organize
-topics within one user's authority. This feature provides no external
-send, OS push or model service. It has no mini-loop runtime dependency.
+topics within one user's authority. The Router has no dependency on a
+mini-loop runtime, OS push or third-party messaging account.
+
+**Model boundary.** Cloud replies are off by default. Only a Mac connected
+to its local Router can edit private provider keys and limits in the app.
+A workspace token permits selecting a configured model for a bot and
+spending the shared budget. Every cloud send must name the expected
+provider. Changing the provider or its key starts a new context. Only
+the current ordinary request and up to four recent completed chat pairs
+from that bot and context go to the selected endpoint. Local notes,
+project files, reminders and specialist outputs stay out of that context.
+A user can still type sensitive content into a cloud-enabled chat.
+
+The Router commits the user turn before starting a generation. A separate
+SQLite transaction reserves estimated spend. Partial text is transient.
+The final reply and usage settle together. Interruptions after dispatch
+retain an estimate and require explicit retry. A model can offer a
+reminder or brief. A user choice is required to schedule it or launch
+a job. The model has no tools or authority to grant access or send mail.
 
 **Router research boundary.** The earlier Node.js MCP fixture and sample
 specialist still run separately from this connected service.
@@ -4735,7 +4765,7 @@ separate acceptance.
 | Path | Responsibility |
 |---|---|
 | [`apple/`](apple/README.md) | SwiftUI bot conversations, local SQLite, optional Router connection and iPhone previews |
-| [`proactive-router/`](proactive-router/README.md) | Independent Node.js workspace service, read-only project connector, brief specialist and separate MCP research sample |
+| [`proactive-router/`](proactive-router/README.md) | Independent Node.js workspace service, optional model adapters, budget ledger, read-only project connector, brief specialist and separate MCP research sample |
 | [`rust/`](rust/README.md) | Independent CLI, HTTP/SSE server, session runtime and standalone Linux shell helper |
 | `python/mini_loop/agent.py` | Python async model/tool loop and execution pipeline |
 | `python/mini_loop/session.py` | Python per-session history, lock, events, lease, and persistence bridge |
@@ -4884,6 +4914,7 @@ Check the Python contract snapshot before extending the Go port:
 | What is the verified-loop adoption status? | [Verified loop design](docs/VERIFIED_LOOP_DESIGN.md) |
 | What remains before a broader agent platform? | [Agent Platform Roadmap](docs/AGENT_PLATFORM_ROADMAP.md) |
 | How do I keep topics separate and resume a conversation? | [Proactive bots](apple/README.md) · [Implementation checks](docs/audits/proactive-bots-2026-12-29.md) |
+| How can I use a model with one bot and limit spending? | [Mac setup](apple/README.md#use-a-cloud-model-in-070) · [Six providers](proactive-router/providers/README.md) · [Verification](docs/audits/proactive-models-2026-12-30.md) |
 | How can I connect two clients and delegate a brief? | [Run the Router](proactive-router/README.md) · [Recovery and delivery checks](docs/audits/proactive-router-2026-12-30.md) |
 | How did the earlier prototype delegate work? | [Standalone Router Agent](proactive-router/README.md) · [Earlier chat checks](docs/audits/proactive-chat-2026-12-29.md) |
 | What did the earlier Go assistant proposal cover? | [Architecture and module design](docs/PROACTIVE_AGENT_DESIGN.md) · [Interactive proposal](docs/proactive/agent.html) |

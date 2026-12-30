@@ -1450,3 +1450,112 @@ test('a connected receipt belongs to the exact bot, job and result and only name
     assert.throws(() => remote.snapshot(data, 'work'));
   }
 });
+
+function workspaceWithModels() {
+  const data = remoteData();
+  data.models = {
+    providers:[
+      {id:'openai', name:'OpenAI', model:'gpt-6-luna', region:'US', configured:true},
+      {id:'qwen', name:'Qwen', model:'qwen3.7-flash', region:'Virginia', configured:false}
+    ],
+    defaultProvider:'openai', dailyBudgetUSD:1, maxOutputTokens:512,
+    usage:{date:'2026-12-30', requests:1, inputTokens:800, outputTokens:125,
+      costUSD:0.0001425, reservedUSD:0.004, lastFirstTokenMs:135, estimated:0}
+  };
+  data.selectedID = 'atlas';
+  const bot = data.bots[0];
+  bot.provider = 'inherit';
+  bot.messages.push({role:'user', text:'Write a short update for the team.', at:123});
+  bot.controls.push({id:'reply1', messageID:1, version:1, label:'Writing', actions:[{key:'stopReply', label:'Stop'}]});
+  return data;
+}
+
+test('model settings keep each bot’s preference separate from the effective, authorized provider', () => {
+  const data = remote.snapshot(workspaceWithModels(), 'work');
+  const bot = data.bots[0];
+  assert.equal(remote.effectiveProvider(data.models, bot.provider), 'openai');
+  assert.equal(remote.effectiveProvider(undefined, bot.provider), 'local');
+  assert.equal(remote.effectiveProvider(data.models, 'local'), 'local');
+  assert.equal(remote.effectiveProvider(data.models, 'qwen'), 'local');
+  for (const invalid of ['inherit', 'qwen', 'unknown']) assert.equal(remote.modelCommand(bot, data.models, invalid), null);
+  assert.deepEqual(remote.modelCommand(bot, data.models, 'local'), {
+    type:'model', botID:'atlas', provider:'local', previousProvider:'inherit'
+  });
+  data.models.providers[0].configured = false;
+  assert.equal(remote.effectiveProvider(data.models, bot.provider), 'local');
+  assert.equal(remote.dollars(0), '$0.00');
+  assert.equal(remote.dollars(0.00000001), '<$0.000001');
+  assert.equal(remote.dollars(0.000056), '$0.000056');
+});
+
+test('only Stop can appear under a pending user message, other actions stay with a bot reply', () => {
+  const valid = workspaceWithModels();
+  valid.bots[0].controls[0].actions = [{key:'approveBrief', label:'Prepare'}, {key:'dismissBrief', label:'Dismiss'}];
+  remote.snapshot(valid);
+  for (const patch of [
+    c => { c.messageID = 0; },
+    c => { c.actions = []; },
+    c => { c.actions[0].key = 'retryReply'; },
+    c => { c.actions.push({key:'prepare', label:'Prepare'}); }
+  ]) {
+    const data = workspaceWithModels();
+    patch(data.bots[0].controls[1]);
+    assert.throws(() => remote.snapshot(data), /invalid chat/);
+  }
+});
+
+test('stream text stays out of history and rejects late pieces, other bots, old versions and completed jobs', () => {
+  const data = remote.snapshot(workspaceWithModels());
+  const bot = data.bots[0], before = JSON.stringify(data);
+  const frame = {workspaceID:'work', revision:3, replies:[
+    {botID:'atlas', id:'reply1', messageID:1, text:'First chunk'},
+    {botID:'atlas', id:'reply2', messageID:1, text:'Different reply'},
+    {botID:'legal', id:'reply1', messageID:1, text:'Wrong bot'},
+    {botID:'atlas', id:'reply1', messageID:5, text:'Wrong message'},
+    {botID:'atlas', id:'watch', messageID:0, text:'Wrong type'}
+  ]};
+  assert.deepEqual([...remote.liveText(frame, data)], [['reply1', 'First chunk']]);
+  assert.equal(JSON.stringify(data), before);
+  for (const patch of [{workspaceID:'other'}, {revision:2}, {revision:4}, {replies:null}]) {
+    assert.equal(remote.liveText({...frame,...patch}, data).size, 0);
+  }
+  bot.controls.pop();
+  assert.equal(remote.liveText(frame, data).size, 0);
+});
+
+test('a model receipt is scoped to a bot reply and validates usage without requiring a provider token count', () => {
+  const data = workspaceWithModels();
+  data.bots[0].controls.pop();
+  const info = {provider:'openai', model:'gpt-6-luna', inputTokens:0, outputTokens:0,
+    costUSD:0.0002, estimated:true, firstTokenMs:133};
+  data.bots[0].messages.push({role:'bot', text:'Your update', at:126, modelInfo:info});
+  remote.snapshot(data);
+  for (const change of [
+    d => d.models.providers.push(d.models.providers[0]),
+    d => d.models.usage.requests = -1,
+    d => d.models.usage.costUSD = NaN,
+    d => d.models.maxOutputTokens = '512',
+    d => d.bots[0].provider = 'unknown',
+    d => d.bots[0].messages[2].role = 'user',
+    d => d.bots[0].messages[2].modelInfo.estimated = 'yes',
+    d => d.bots[0].messages[2].modelInfo.firstTokenMs = -10
+  ]) {
+    const changed = structuredClone(data);
+    change(changed);
+    assert.throws(() => remote.snapshot(changed), /invalid/);
+  }
+});
+
+test('an interrupted reply keeps its original question without duplicating that question in Find', () => {
+  const {findMessages} = require('./phone.js');
+  const data = workspaceWithModels(), bot = data.bots[0];
+  bot.messages.push({role:'user', at:124, text:'Thanks!'},
+    {role:'bot', at:125, text:'You’re welcome!'},
+    {role:'bot', at:126, text:'The reply was interrupted.', inReplyToText:bot.messages[1].text});
+  bot.controls[1] = {id:'reply1', messageID:4, version:2, label:'Retry with OpenAI',
+    actions:[{key:'retryReply', label:'Try again'}]};
+  const chat = remote.snapshot(data).bots[0];
+  assert.equal(chat.messages[4].inReplyToText, chat.messages[1].text);
+  assert.deepEqual(findMessages(chat, 'Write a short'), [{index:1, start:0, end:13}]);
+  assert.deepEqual(findMessages(chat, 'The reply'), [{index:4, start:0, end:9}]);
+});

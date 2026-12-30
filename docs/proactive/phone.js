@@ -401,7 +401,7 @@ function validateFollowUps(bot) {
   });
 }
 
-function reply(message, name, previous) {
+function reply(message, name, previous, onFallback) {
   const text = message.text;
   const words = normalized(text);
   const last = previous.at(-1)?.text;
@@ -429,6 +429,7 @@ function reply(message, name, previous) {
     case 'thanks': case 'thank you':
       return 'You’re welcome!';
     case 'what do you think': case 'how should i start': case 'what should i do next': case 'tell me more':
+      onFallback?.();
       return last ? 'For “' + excerpt(note(last) || last) + '”, I’d start with one concrete outcome. What would count as a good result?' :
         'What would you like to think through?';
     case '': return 'What’s on your mind?';
@@ -450,6 +451,7 @@ function reply(message, name, previous) {
       }
       const detail = note(text);
       if (detail) return text.startsWith('记住') ? '我会在这段对话里记住「' + detail + '」。' : 'I’ll remember “' + detail + '” in this chat.';
+      onFallback?.();
       if (text.endsWith('?')) return 'Let’s take your question one step at a time. What have you tried so far?';
       return 'You mentioned “' + excerpt(text) + '”. Which part would you like to explore first?';
     }
@@ -660,13 +662,13 @@ function isSendKey(event) {
     !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
 }
 
-function send(state, at = now()) {
+function send(state, at = now(), {onFallback, followUpText} = {}) {
   const bot = selected(state);
   const text = bot.draft.trim();
   if (!text || draftOverflow(bot.draft)) return false;
   const message = {role:'user', text, at};
-  const response = followUpReply(bot, text, at) ??
-    {role:'bot', text:reply(message, bot.name, bot.messages.filter(m => m.role === 'user')), at};
+  const response = followUpReply(bot, followUpText ?? text, at) ??
+    {role:'bot', text:reply(message, bot.name, bot.messages.filter(m => m.role === 'user'), onFallback), at};
   bot.messages.push(message, response);
   bot.draft = '';
   state.bots.splice(state.bots.indexOf(bot), 1);
@@ -976,7 +978,9 @@ function mountPhone(router) {
     : draftStore(() => localStorage, () => sessionStorage);
   const selection = selectionStore(() => router ? router.storage : localStorage);
   const mode = router ? 'Router' : 'Local demo';
-  let refreshRouter;
+  let refreshRouter, watchReplies, modelSheet, online = true;
+  const partials = new Map();
+  const modelDialog = $('#model-sheet');
   function notice(message) {
     const warning = $('#warning');
     warning.hidden = !message;
@@ -1042,9 +1046,16 @@ function mountPhone(router) {
     selection.bind(state, true);
     state.bots.forEach(drafts.restore);
     draftNotice();
+    $('#identity small').id = 'reply-status';
+    field.setAttribute('aria-describedby', 'reply-status draft-limit');
     setConnection(true);
-    starter.setAttribute('aria-label', 'Reminders, briefs and connections');
     starter.title = 'Reminders, briefs and connections';
+    if (state.models) {
+      modelSheet = phoneRouter.modelSheet(() => ({bot:selected(state), models:state.models}), sendToRouter);
+      starter.title = 'Models, reminders, briefs and connections';
+      starter.insertBefore(new Option('Model & usage…', 'models'), examples);
+    }
+    starter.setAttribute('aria-label', starter.title);
     const account = element('optgroup', '');
     account.label = 'Connection';
     account.append(new Option('Disconnect from Router', 'disconnect'));
@@ -1063,11 +1074,15 @@ function mountPhone(router) {
     warn('Unable to open local history. New changes stay in this tab.');
   }
 
-  function setConnection(online) {
+  function setConnection(isOnline) {
+    online = isOnline;
     const status = online ? 'Connected' : 'Reconnecting…';
-    for (const el of document.querySelectorAll('#identity small, #bots-heading small')) {
-      if (el.textContent !== status) el.textContent = status;
-    }
+    const name = $('#identity small'), bots = $('#bots-heading small');
+    const id = phoneRouter.effectiveProvider(state.models, selected(state).provider);
+    const provider = state.models?.providers.find(p => p.id === id);
+    const detail = online && provider ? 'Cloud · ' + provider.name : status;
+    if (name.textContent !== detail) name.textContent = detail;
+    if (bots.textContent !== status) bots.textContent = status;
   }
 
   // Connected snapshots contain one append-only history per bot. The
@@ -1099,6 +1114,9 @@ function mountPhone(router) {
     Object.assign(bot, updated, {messages});
     next.bots[next.bots.indexOf(updated)] = bot;
     state = next;
+    for (const id of partials.keys()) {
+      if (!bot.controls.some(c => c.id === id && phoneRouter.streaming(c))) partials.delete(id);
+    }
     if (listing || (oldCount === 0 && messages.length)) render();
     else {
       if (field.value !== bot.draft) {
@@ -1109,6 +1127,8 @@ function mountPhone(router) {
       if (messages.length > oldCount || controlsChanged) syncControls(messages.length > oldCount);
     }
     if (sheet.open) validateName();
+    modelSheet?.sync();
+    watchReplies?.();
     draftNotice();
   }
 
@@ -1127,6 +1147,7 @@ function mountPhone(router) {
       if (error.status === 409) await refreshRouter();
       const message = error.status ? error.message : 'Couldn’t confirm the update. Check your connection and try again.';
       if (sheet.open && ['create','rename'].includes(command.type)) $('#error').textContent = message;
+      else if (command.type === 'model' && modelDialog.open) modelSheet.failed(message);
       else notice(message);
       return null;
     }
@@ -1349,6 +1370,14 @@ function mountPhone(router) {
     const box = element('div', 'follow-up router-control');
     box.dataset.index = item.messageID;
     box.dataset.control = item.id;
+    if (phoneRouter.streaming(item)) {
+      box.classList.add('streaming');
+      const partial = element('p', 'partial bot', partials.get(item.id));
+      partial.dir = 'auto';
+      partial.hidden = !partial.textContent;
+      partial.setAttribute('aria-live', 'off');
+      box.append(partial);
+    }
     if (item.label) box.append(element('small', '', item.label));
     for (const {key, label} of item.actions) {
       const button = element('button', '', label);
@@ -1360,10 +1389,38 @@ function mountPhone(router) {
     return box;
   }
 
-  function receiptLine(receipt, index) {
+  function updatePartials(frame) {
+    if (!frame.size || listing) return;
+    // Keep the same committed bubble stationary during updates above a
+    // reader. Draft, find results and citation nodes stay mounted.
+    let changed = false;
+    const follow = latest.hidden && back.hidden && findBar.hidden &&
+      !$('#log [data-go="source"][aria-expanded="true"], #log .receipt[open]');
+    let anchor, y;
+    for (const box of stream.querySelectorAll('.streaming')) {
+      const id = box.dataset.control;
+      const text = frame.get(id);
+      if (!text || text === partials.get(id)) continue;
+      if (!changed && !follow) {
+        const top = stream.getBoundingClientRect().top;
+        anchor = Array.from(stream.querySelectorAll('.message')).find(line => line.getBoundingClientRect().bottom > top);
+        y = anchor?.getBoundingClientRect().top;
+      }
+      const partial = box.querySelector('.partial');
+      partial.textContent = text;
+      partial.hidden = false;
+      partials.set(id, text);
+      changed = true;
+    }
+    if (!changed) return;
+    if (follow) stream.scrollTop = stream.scrollHeight;
+    else if (anchor) stream.scrollTop += anchor.getBoundingClientRect().top - y;
+  }
+
+  function receiptLine(receipt, index, info) {
     const box = element('details', 'receipt');
     box.dataset.index = index;
-    box.append(element('summary', '', 'Receipt'));
+    box.append(element('summary', '', info ? info.model + ' · Usage' : 'Receipt'));
     const fields = element('div', '');
     function field(label, value, limit) {
       const row = element('p', '');
@@ -1373,16 +1430,24 @@ function mountPhone(router) {
       row.append(detail);
       fields.append(row);
     }
-    field('Completed', timestamp({at:receipt.completedAt}));
-    field('Job', receipt.jobID);
-    field('Attempt', String(receipt.attempt));
-    if (receipt.source) {
-      field('Source', receipt.source.id);
-      field('Updated', timestamp({at:receipt.source.updatedAt}));
-      field('Version', receipt.source.version, 12);
+    if (info) {
+      box.classList.add('model-cost');
+      field('Tokens', info.estimated ? 'Not reported' : info.inputTokens.toLocaleString('en-US') +
+        ' in · ' + info.outputTokens.toLocaleString('en-US') + ' out');
+      if (info.firstTokenMs != null) field('First token', info.firstTokenMs.toLocaleString('en-US') + ' ms');
+      field('Est. cost', phoneRouter.dollars(info.costUSD));
+    } else {
+      field('Completed', timestamp({at:receipt.completedAt}));
+      field('Job', receipt.jobID);
+      field('Attempt', String(receipt.attempt));
+      if (receipt.source) {
+        field('Source', receipt.source.id);
+        field('Updated', timestamp({at:receipt.source.updatedAt}));
+        field('Version', receipt.source.version, 12);
+      }
+      field('Inputs', receipt.inputs, 12);
+      field('Result', receipt.result, 12);
     }
-    field('Inputs', receipt.inputs, 12);
-    field('Result', receipt.result, 12);
     box.append(fields);
     box.addEventListener('toggle', () => {
       if (!stream.contains(box)) return;
@@ -1434,6 +1499,7 @@ function mountPhone(router) {
     const command = starter.value;
     starter.value = '';
     if (listing || sheet.open) return;
+    if (command === 'models' && modelSheet && state.models) return modelSheet.open();
     if (router && command === 'disconnect') return router.disconnect();
     if (command.startsWith('jump:')) {
       const item = scheduledFollowUps(selected(state)).find(entry => command === 'jump:' + entry.id);
@@ -1536,6 +1602,14 @@ function mountPhone(router) {
           fragment.append(date);
         }
       }
+      // Keep the prompt preview separate so search offsets and message
+      // indices still refer to the committed answer alone, including errors.
+      if (router && message.role === 'bot' && typeof message.inReplyToText === 'string' && message.inReplyToText.trim()) {
+        const context = element('p', 'reply-context', 'In reply to “');
+        context.dataset.index = i;
+        context.append(element('bdi', '', message.inReplyToText), '”');
+        fragment.append(context);
+      }
       const text = displayText(bot, i);
       const line = element('p', 'message ' + message.role, text);
       line.dataset.index = i;
@@ -1550,7 +1624,7 @@ function mountPhone(router) {
       }
       if (items.has(i)) fragment.append(followUpLine(items.get(i)));
       for (const item of controls.get(i) ?? []) fragment.append(routerControl(item, bot.id));
-      if (router && message.receipt) fragment.append(receiptLine(message.receipt, i));
+      if (router && (message.receipt || message.modelInfo)) fragment.append(receiptLine(message.receipt, i, message.modelInfo));
     }
     return fragment;
   }
@@ -1681,6 +1755,11 @@ function mountPhone(router) {
   function render() {
     closeFind();
     reading.clearVisit();
+    if (router) {
+      partials.clear();
+      setConnection(online);
+      watchReplies?.();
+    }
     const bot = selected(state);
     $('#phone').classList.toggle('listing', listing);
     $('#identity').hidden = listing;
@@ -1811,7 +1890,7 @@ function mountPhone(router) {
     }
   });
   document.addEventListener('keydown', event => {
-    if (listing || sheet.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (listing || sheet.open || modelDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       openFind();
@@ -1917,7 +1996,9 @@ function mountPhone(router) {
     sendButton.disabled = true;
     try {
       if (router) {
-        const sent = await sendToRouter({type:'send', botID:id, text:text.trim()}, version);
+        const command = {type:'send', botID:id, text:text.trim()};
+        if (state.models) command.expectedProvider = phoneRouter.effectiveProvider(state.models, selected(state).provider);
+        const sent = await sendToRouter(command, version);
         if (!sent || listing || state.selectedID !== id) return;
         closeFind();
         closeSource();
@@ -2005,6 +2086,9 @@ function mountPhone(router) {
   }
   if (router) {
     refreshRouter = router.listen(() => state.revision, receiveWorkspace, setConnection);
+    watchReplies = router.watchReplies(() =>
+      !listing && selected(state).controls.some(phoneRouter.streaming) ? state : null, updatePartials, refreshRouter);
+    watchReplies();
     return;
   }
   window.addEventListener('storage', event => {

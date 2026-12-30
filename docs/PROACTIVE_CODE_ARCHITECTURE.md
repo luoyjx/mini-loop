@@ -2,7 +2,26 @@
 
 ## 摘要
 
-Proactive 0.6.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。默认使用本地模式。可选连接模式由独立 Router 持有共享历史、定时检查和异步简报任务。
+Proactive 0.7.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。默认使用本地模式。可选连接模式由独立 Router 持有共享历史、定时检查和异步简报任务。模型回复默认关闭，按 Bot 启用。
+
+## 0.7.0 模型调用与 0.8.0 的意图判断
+
+| 模块 | 输入、结果与权限 |
+| --- | --- |
+| [RouterModelOptions](../apple/Apps/Shared/RouterModelOptions.swift)、[RouterKeyEditor](../apple/Apps/Shared/RouterKeyEditor.swift) 和 [RouterModelSettings](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterModelSettings.swift) | 本机 Mac 连接自己的服务后可编辑单个密钥、默认模型、每日预算和输出限制。[RouterPrivateFile](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterPrivateFile.swift) 负责检查文件、检测外部修改和私有写入。 |
+| [RouterModels](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/RouterModels.swift) 和[连接页](proactive/phone-remote.js) | 客户端读取已配置状态、当前选择、费用与进度。可切换当前 Bot。HTTP 不提供读写密钥的接口。 |
+| [intelligence](../proactive-router/intelligence.mjs) 和 [conversation](../proactive-router/conversation.mjs) | 先识别明确的办公指令，保留原文。普通问题才进入模型分支。只接受对应用户原话中完整片段的简报或跟进建议，用户点选后由既有规则处理。 |
+| [model-settings](../proactive-router/model-settings.mjs) 和 [model-runtime](../proactive-router/model-runtime.mjs) | 检查本机配置，核对实际服务商，在发起请求前持久化预算预留。每个 Bot 最多五个未完成请求，串行执行。工作区允许三个 Bot 同时生成。 |
+| [providers/index](../proactive-router/providers/index.mjs) 和 [stream](../proactive-router/providers/stream.mjs) | 服务商、模型、HTTPS 端点与请求参数固定。共用五家的 Chat Completions 格式，Claude 使用 Messages。只输出正文、用量和完成状态。 |
+
+### 从发送到落盘
+
+1. 客户端随消息发送 `expectedProvider`。选择过期或旧客户端缺少云端意图时，不把消息静默交给其他模型。普通提问先和请求回执一起落库。模型不阻塞本地指令或独立的简报进程。
+2. 只携带新问题及同一 Bot、同一模型配置生效期间至多四组已完成的普通问答。加入旧问答前按 UTF-8 计算系统指令与问题的累计长度，上限 12,000 字节。新问题始终保留。更换实际服务商或密钥即停止旧任务，重设可用上下文。原历史可继续阅读。
+3. 服务端只向选定端点请求一次。客户端有生成任务时，通过已认证的 `GET /v1/streams` 读取累计正文。片段只留在内存。完成时将正式回复与费用结算一起写入 SQLite。插入其他消息后，迟到的回复附上原问题摘要。
+4. 掉线重连可重新读取片段或最终消息。提交失败只重试本地写入。重启后无法判明是否已计费时保留预估费用，由用户决定是否再次发起。只读简报的恢复策略见下节。
+
+[费用与协议](../proactive-router/providers/README.md) · [六家适配与故障注入记录](audits/proactive-models-2026-12-30.md)
 
 ## 0.6.0 连接模式的实际模块
 

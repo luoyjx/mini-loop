@@ -77,6 +77,7 @@ function listener(workspace, token, assets, origin) {
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
         throw new Reject(401, 'Check your Router access token.')
       }
+      if (request.method === 'GET' && request.url === '/v1/streams') return send(200, workspace.streams())
       const query = /^\/v1\/workspace(?:\?since=([0-9]+))?$/.exec(request.url)
       if (request.method === 'GET' && query) {
         if (query[1] === String(workspace.revision)) return send(204)
@@ -134,7 +135,7 @@ export async function startService({ directory = defaultDirectory, port = 48762,
         listener(workspace, token, assets, parsed.origin))
       await bind(server, Number(parsed.port || 443), tls.bind)
     }
-    publish(join(directory, 'connection.json'), JSON.stringify({ url, token, managedSources: true }) + '\n')
+    publish(join(directory, 'connection.json'), JSON.stringify({ url, token, managedSources: true, managedModels: true }) + '\n')
     return { url, close }
   } catch (error) {
     await close()

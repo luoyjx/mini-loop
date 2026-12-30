@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { digest } from './store.mjs'
+import { intent } from './intelligence.mjs'
 
 // The offline client's pure turn and memory rules have no storage or timer
 // side effects. Only this process executes them for a connected workspace.
@@ -79,12 +80,20 @@ function controls(bot) {
   return rows
 }
 
+function messageView(message, index, messages) {
+  const target = message.inReplyTo
+  if (!Number.isInteger(target) || target < 0 || target >= index - 1 || messages[target]?.role !== 'user') return message
+  const chars = Array.from(messages[target].text.trim().replace(/\s+/gu, ' '))
+  const quote = chars.length > 96 ? chars.slice(0, 95).join('') + '…' : chars.join('')
+  return { ...message, inReplyToText: quote }
+}
+
 export function snapshot(state) {
   return {
     workspaceID: state.workspaceID, revision: state.revision, timeZone,
     sources: state.sources.map(source => source.id),
     bots: state.bots.map(bot => ({
-      id: bot.id, name: bot.name, messages: bot.messages,
+      id: bot.id, name: bot.name, messages: bot.messages.map(messageView),
       followUps: bot.followUps.map(({ baseline, ...item }) => ({ ...item, onlyIfChanged: baseline != null })),
       controls: controls(bot)
     }))
@@ -173,7 +182,7 @@ function enqueue(state, bot, job, at) {
     ' and bring it back here. You can keep chatting.', at)
 }
 
-function requestBrief(state, bot, topic, at, requestedWatch) {
+export function requestBrief(state, bot, topic, at, requestedWatch) {
   const existing = bot.jobs.find(job => job.topic.toLowerCase() === topic.toLowerCase() &&
     !['completed', 'canceled'].includes(job.state))
   if (existing && active(existing)) {
@@ -241,17 +250,18 @@ function watchCommand(state, bot, sourceID, stop, at) {
   }
 }
 
-function turn(state, bot, cmd, at) {
+function turn(state, bot, cmd, at, models) {
   if (typeof cmd.text !== 'string' || cmd.text.length > 4000 || !cmd.text.trim()) invalid()
   const text = cmd.text.trim()
+  const route = intent(text)
   const watch = text.match(/^(watch|stop watching) ([a-z0-9][a-z0-9_-]{0,63})[.]?$/i)
   const brief = text.match(/^prepare (?:a )?brief on ([\p{L}\p{N}][\p{L}\p{N} &’'_-]{0,127})[.]?$/iu)
   const question = text.toLowerCase().replace(/[?.]$/, '')
   const user = { role: 'user', text, at, requestID: cmd.requestID }
-  if (watch || brief || ['what are you watching', 'what are you working on', 'what can you do'].includes(question)) {
+  if (watch || brief || route.brief || ['what are you watching', 'what are you working on', 'what can you do'].includes(question)) {
     bot.messages.push(user)
     if (watch) return watchCommand(state, bot, watch[2], watch[1].toLowerCase() !== 'watch', at)
-    if (brief) return requestBrief(state, bot, brief[1].trim(), at)
+    if (brief || route.brief) return requestBrief(state, bot, brief ? brief[1].trim() : route.brief, at)
     if (question === 'what are you watching') {
       const list = bot.watches.filter(w => w.state !== 'stopped').map(w =>
         '• ' + w.sourceID + ' · ' + w.state + (w.cursor ? ' · last read version from ' + timeOf(w.cursor.updatedAt) : ''))
@@ -270,10 +280,15 @@ function turn(state, bot, cmd, at) {
   }
   const previous = bot.followUps.length
   bot.draft = text
-  if (!chat.send(state, at)) invalid()
+  let fallback = false
+  if (!chat.send(state, at, { followUpText: route.followUpText, onFallback: () => { fallback = true } })) invalid()
   const messages = bot.messages
   messages.at(-2).requestID = cmd.requestID
   const response = messages.at(-1)
+  if (fallback && models?.queue(state, bot, cmd, at)) return
+  if (/^(?:who are you|what['’]s your name|what is your name)[?.!]?$/i.test(text)) {
+    response.text = 'I’m ' + bot.name + '. I can help with notes, reminders, and project briefs in this chat.'
+  }
   if (bot.followUps.length !== previous) {
     const item = bot.followUps.at(-1)
     item.version = 1
@@ -293,7 +308,7 @@ function turn(state, bot, cmd, at) {
   }
 }
 
-export function applyCommand(state, cmd, at) {
+export function applyCommand(state, cmd, at, models) {
   if (cmd.workspaceID !== state.workspaceID) stale()
   if (cmd.type === 'create') {
     if (typeof cmd.name !== 'string' || !chat.createBot(state, cmd.name)) {
@@ -311,9 +326,12 @@ export function applyCommand(state, cmd, at) {
         throw new Reject(400, 'Choose a new, unique bot name up to 48 characters.')
       }
       break
-    case 'send': turn(state, bot, cmd, at); break
+    case 'send': turn(state, bot, cmd, at, models); break
+    case 'model': models.select(state, bot, cmd, at); break
     case 'act': act(state, bot, cmd, at); break
-    case 'control': controlAction(state, bot, cmd, at); break
+    case 'control':
+      if (!models?.act(state, bot, cmd, at)) controlAction(state, bot, cmd, at)
+      break
     default: invalid()
   }
 }

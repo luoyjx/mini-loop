@@ -179,6 +179,62 @@ func runRouterCheck(_ local: BotStore) {
             try png.write(to: destination.appendingPathComponent("phone.png"))
             print("PASS authenticated embedded WKWebView, token fragment cleared, same bot, history and separate draft")
             reopened.routerPreviewOpen = false
+            try await waitFor("close preview") { window.attachedSheet == nil }
+            guard let settings = reopened.modelSettings, reopened.models?.providers.count == 6,
+                  reopened.effectiveProvider == "local" else { throw BotError.storage }
+            let withKey = try settings.apply(.setKey(provider: "openai", key: "fake-test-native"), to: settings.read())
+            let updated = try settings.apply(.defaults(provider: "local", dailyBudgetUSD: 0.5,
+                                                       maxOutputTokens: 320), to: withKey)
+            try await waitFor("load private settings") {
+                reopened.models?.providers.contains(where: { $0.configured && $0.id == "openai" }) == true
+            }
+            reopened.chooseProvider("openai")
+            try await waitFor("select provider") { !reopened.transmitting && reopened.effectiveProvider == "openai" }
+            let originalQuestion = "Draft a short launch date check-in for Maya."
+            reopened.updateDraft(originalQuestion, for: atlas)
+            reopened.send(to: atlas)
+            try await waitFor("model stream") {
+                !reopened.transmitting && reopened.partialReplies.values.contains(where: { $0.hasPrefix("Hi Maya") })
+            }
+            reopened.updateDraft("Follow up on Monday", for: atlas)
+            try await capture("model-stream")
+            reopened.updateDraft("Who owns Atlas?", for: atlas)
+            reopened.send(to: atlas)
+            try await waitFor("local question during stream") {
+                !reopened.transmitting && reopened.messages.last?.text == "Maya owns Atlas."
+            }
+            reopened.updateDraft("Follow up on Monday", for: atlas)
+            try await waitFor("final model answer") {
+                reopened.partialReplies.isEmpty && reopened.messages.last?.modelInfo?.provider == "openai"
+            }
+            guard reopened.messages.last?.text.hasSuffix("Friday’s review?") == true,
+                  reopened.messages.last?.inReplyToText == originalQuestion,
+                  reopened.draft == "Follow up on Monday", reopened.models?.usage.requests == 1,
+                  reopened.models?.usage.outputTokens == 18 else { throw BotError.storage }
+            try await capture("model-answer")
+            reopened.modelOptionsOpen = true
+            reopened.connectionOpen = true
+            try await capture("models")
+            reopened.connectionOpen = false
+            try await waitFor("close settings") { window.attachedSheet == nil }
+            reopened.updateDraft("Draft another check-in for Maya.", for: atlas)
+            reopened.send(to: atlas)
+            try await waitFor("second model stream") { !reopened.transmitting && !reopened.partialReplies.isEmpty }
+            guard let active = reopened.controls.values.joined().first(where: \.isStreaming)
+            else { throw BotError.storage }
+            reopened.act("stopReply", on: active, in: atlas)
+            try await waitFor("cancel stream") {
+                !reopened.transmitting && reopened.partialReplies.isEmpty &&
+                    !reopened.controls.values.joined().contains(where: \.isStreaming)
+            }
+            reopened.chooseProvider("inherit")
+            try await waitFor("return to workspace default") {
+                !reopened.transmitting && reopened.provider == "inherit" && reopened.effectiveProvider == "local"
+            }
+            let removed = try settings.apply(.removeKey(provider: "openai"), to: updated)
+            guard removed.configured.isEmpty, reopened.messages.filter({ $0.modelInfo != nil }).count == 1
+            else { throw BotError.storage }
+            print("PASS native model settings, private key removal, provider selection, streamed reply, interleaved local question, usage, draft and stop")
             exit(EXIT_SUCCESS)
         } catch {
             print("Router interface check failed: \(error.localizedDescription)")
