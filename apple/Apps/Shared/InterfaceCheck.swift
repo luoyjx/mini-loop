@@ -256,6 +256,45 @@ func runInterfaceCheck(_ space: BotStore) {
             precondition(reopened.current.name == "Personal notes")
             precondition(reopened.current.id == local.current.id && reopened.draft == "Keep for later")
             print("PASS: selection and draft recovery")
+            // Keep this independent of the visible window and the user's real archive.
+            let project = reopened.current.id
+            for i in 1...72 {
+                reopened.updateDraft("Launch review \(i)", for: project)
+                reopened.send(to: project)
+            }
+            let note = reopened.messages[10].id
+            reopened.updateDraft("Check the estimate with Maya before Friday", for: project)
+            reopened.markReading(note, for: project)
+            try reopened.create("Hiring")
+            let hiringID = reopened.current.id
+            reopened.markReading(nil, for: project) // Late callback after switching.
+            guard let launchBot = reopened.bots.first(where: { $0.id == project }) else { throw BotError.missing }
+            reopened.open(launchBot)
+            let restored = try BotStore(directory: folder)
+            guard restored.messages.count == 144, restored.messages[10].id == note,
+                  restored.readingPosition(for: project) == note,
+                  restored.readingPosition(for: hiringID) == nil,
+                  restored.draft == reopened.draft,
+                  restored.sourceVisit == nil, restored.expandedSourceID == nil else { throw BotError.storage }
+            restored.markReading(restored.messages[40].id, for: project)
+            restored.markReading(restored.messages[41].id, for: project)
+            try await Task.sleep(for: .milliseconds(350))
+            let settled = try BotStore(directory: folder)
+            guard settled.messages.count == 120,
+                  settled.readingPosition(for: project) == restored.messages[41].id else { throw BotError.storage }
+            settled.markReading(nil, for: project)
+            let latest = try BotStore(directory: folder)
+            guard latest.messages.count == 60, latest.readingPosition(for: project) == nil,
+                  latest.draft == restored.draft else { throw BotError.storage }
+            latest.markReading(latest.messages[2].id, for: project)
+            latest.flushReadingPosition()
+            latest.markReading(latest.messages[3].id, for: project)
+            latest.send(to: project)
+            try await Task.sleep(for: .milliseconds(300))
+            let sent = try BotStore(directory: folder)
+            guard sent.readingPosition(for: project) == nil, sent.draft.isEmpty,
+                  sent.messages.last?.id == latest.messages.last?.id else { throw BotError.storage }
+            print("PASS: per-bot reading position after reopen, two older pages, switch, debounce, jump and send")
             main.setContentSize(NSSize(width: 1160, height: 820))
             try space.create("Client strategy")
             let client = space.current.id

@@ -2,7 +2,7 @@
 
 ## 摘要
 
-一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。点聊天顶部的名称或头像可以改名，原 Bot 的历史与草稿继续保留。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。向上回看时，输入框上方会出现向下箭头。切换 Bot 后返回会接着读，点箭头或发送消息可回到最新。阅读位置只保留到本次应用退出或网页刷新。
+一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。点聊天顶部的名称或头像可以改名，原 Bot 的历史与草稿继续保留。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。向上回看时，输入框上方会出现向下箭头。切换 Bot 后返回会接着读，点箭头或发送消息可回到最新。本机重开应用或刷新网页时，已保存的阅读位置与草稿会一起恢复。回到底部后，下次打开显示最新消息。见[重开对照](../audits/proactive-resume-2026-12-30.md)。
 
 在[手机网页](phone.html)依次发送 “Remember that Atlas wants a one-page brief.” 和 “Remember that Maya owns Atlas.”，再问 “What do you remember about Atlas?”。点 **Show 2 sources** 核对两条原话。查询只在这个 Bot 明确保存的笔记中匹配连续词组，最多显示最近三条。详见[跨页查询与交接验证](../audits/proactive-recall-2026-12-30.md)。
 

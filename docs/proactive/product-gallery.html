@@ -79,7 +79,7 @@ footer{gap:6px}
 <main>
 <header><div class="brand">PROACTIVE<span class="extra"> / PRODUCT RESEARCH</span></div><time>2026.12.30</time></header>
 <h1>一段工作对话，怎样延续下去？</h1>
-<nav aria-label="选择产品"><span class="count">04 PRODUCTS　/　09 IMAGES</span></nav>
+<nav aria-label="选择产品"><span class="count">04 PRODUCTS　/　11 IMAGES</span></nav>
 <section>
 <figure>
 <a class="frame" id="original" target="_blank" rel="noreferrer" title="在新标签页打开原图"><img id="screen" alt=""><span>图片加载失败，点击打开发布方原图 ↗</span></a>
@@ -136,6 +136,10 @@ const list=[
         "https://grok.com/guides/bot/grok-bot-101",
         "xAI · Grok Bot 101"
       ]
+    ],
+    "anchorIDs": [
+      1,
+      2
     ]
   },
   {
@@ -180,6 +184,10 @@ const list=[
         "https://www.inc.com/jason-aten/metas-new-muse-ai-agent-read-my-private-messages-i-never-asked-it-to/91408202",
         "Inc. · Jason Aten"
       ]
+    ],
+    "anchorIDs": [
+      3,
+      4
     ]
   },
   {
@@ -187,8 +195,8 @@ const list=[
     "company": "OpenAI",
     "kicker": "在对话里确认谁负责下一步",
     "insight": "同一个助手可以改名，也能在工作发生变化时带着新信息回来。",
-    "fact": "官方教程区分执行人与审批人。Ginger 在初稿审批人未知时请客户指定一位。",
-    "choice": "日期和负责人分别记在当前 Bot 里。交接后再次问谁负责，仍可查看新旧回答各自的依据。",
+    "fact": "官方演示里，Alfred 在手机上接着回答电脑端的问题。画面没有展示重启后恢复草稿或滚动位置。",
+    "choice": "重开后回到同一个 Bot，保留本机阅读位置和未发送的草稿。不同 Bot 各自保存，设备间不共享。",
     "guides": [
       [
         "项目启动演示",
@@ -204,7 +212,7 @@ const list=[
       ],
       [
         "跨设备演示",
-        "https://developers.openai.com/training/walkthroughs/dots/get-started"
+        "https://developers.openai.com/training/walkthroughs/dots/get-started#continue-on-another-device"
       ]
     ],
     "shots": [
@@ -223,7 +231,29 @@ const list=[
         "https://cdn.openai.com/devhub/tracks/chatgpt-101/images/examples/dot-ginger.webp",
         "https://developers.openai.com/training/walkthroughs/personalize-your-dot",
         "OpenAI · Personalize your dot"
+      ],
+      [
+        "桌面端 · Todd 跟进分析图表",
+        "官方场景展示图",
+        "用户请 Todd 比较两批样本并更新图 2。回复指出差异集中在低光照样本，右侧列出进行中和过去的工作。页面替代文字写的是 API 迁移，与原图不符。",
+        "https://images.ctfassets.net/8su2tbn87fck/2HokIgyhpqwi4hRGh15CFw/f2e1f3b15fd4ea8d62245e9d6e67bfd9/4079-19587.png?q=80&fm=webp&w=1920",
+        "https://chatgpt.com/dots/",
+        "OpenAI · Dots"
+      ],
+      [
+        "桌面端 · Jojo 跟进编辑器测试",
+        "官方场景展示图",
+        "左侧是 UX 测试会议笔记。右侧 Jojo 说明已测试导出流程，询问是否发送预览，得到同意后回报结果并附上三张预览图。",
+        "https://images.ctfassets.net/8su2tbn87fck/2hwJCxoqhgGSVNtU7SCh37/f77711b585825d8a8538d30db5a80b96/4079-22526.png?fm=webp&q=80&w=1920",
+        "https://chatgpt.com/dots/",
+        "OpenAI · Dots"
       ]
+    ],
+    "anchorIDs": [
+      5,
+      6,
+      10,
+      11
     ]
   },
   {
@@ -276,11 +306,17 @@ const list=[
         "https://claude.com/product/claude-duet",
         "Anthropic · Claude Duet"
       ]
+    ],
+    "anchorIDs": [
+      7,
+      8,
+      9
     ]
   }
 ];
 const el=id=>document.getElementById(id);
-const slides=list.flatMap((entry,i)=>entry.shots.map(shot=>({i,entry,shot})));
+// Published audit links keep their original number when a product gains more images.
+const slides=list.flatMap((entry,i)=>entry.shots.map((shot,j)=>({i,entry,shot,anchor:entry.anchorIDs[j]})));
 const count=n=>String(n).padStart(2,'0');
 document.querySelector('.count').textContent=count(list.length)+' PRODUCTS　/　'+count(slides.length)+' IMAGES';
 const buttons=list.map((item,i)=>{
@@ -306,13 +342,13 @@ const show=n=>{
   document.querySelector('.refs').replaceChildren(...entry.guides.map(([label,href])=>{
     const a=document.createElement('a');a.href=href;a.textContent=label+' ↗';a.target='_blank';a.rel='noreferrer';return a;
   }));
-  if(location.protocol!=='file:')history.replaceState(null,'','#'+(current+1));
+  if(location.protocol!=='file:')history.replaceState(null,'','#'+slides[current].anchor);
 };
 el('screen').onload=()=>el('original').classList.remove('loading');
 el('screen').onerror=()=>el('original').classList.replace('loading','failed');
 el('next').onclick=()=>show(current+1);el('previous').onclick=()=>show(current-1);
 document.addEventListener('keydown',e=>{if(e.metaKey||e.altKey||e.ctrlKey)return;if(e.key==='ArrowRight')show(current+1);if(e.key==='ArrowLeft')show(current-1)});
-const initial=Number(location.hash.slice(1))-1;
-show(Number.isInteger(initial)&&initial>=0&&initial<slides.length?initial:0);
+const initial=slides.findIndex(slide=>slide.anchor===Number(location.hash.slice(1)));
+show(initial<0?0:initial);
 </script>
 </body></html>

@@ -49,6 +49,59 @@ private func legacyBotSample() throws -> Inbox {
     }
 }
 
+@Test func readingPositionsSurviveRenameAndReopenWithoutChangingConversations() throws {
+    try withBotDirectory { folder in
+        let a = Bot.originalID
+        let b: String
+        let anchor: Int64
+        let other: Int64
+        do {
+            let archive = try BotArchive(directory: folder)
+            try archive.saveReadingPosition(nil, for: a)
+            #expect(try archive.readingPositions().isEmpty)
+            let turn = try archive.send("Review the budget", to: a)
+            anchor = turn[1].id
+            for _ in 0..<32 { try archive.send("Thanks", to: a) }
+            try archive.saveDraft("Ask about the estimates", for: a)
+            b = try archive.create(named: "Hiring")
+            other = try archive.send("Review the budget", to: b)[0].id
+            let before = try archive.bots()
+            let transcript = try archive.messages(for: a, limit: 100)
+            try archive.saveReadingPosition(turn[0].id, for: a)
+            try archive.saveReadingPosition(other, for: b)
+            try archive.saveReadingPosition(anchor, for: a)
+            #expect(try archive.bots() == before)
+            #expect(try archive.messages(for: a, limit: 100) == transcript)
+            #expect(try archive.selectedID() == b)
+            try archive.rename(a, to: "Planning")
+        }
+        let reopened = try BotArchive(directory: folder)
+        #expect(try reopened.readingPositions() == [a: anchor, b: other])
+        try reopened.saveReadingPosition(nil, for: b)
+        #expect(try reopened.readingPositions() == [a: anchor])
+        #expect(try reopened.bots().first { $0.id == a }?.draft == "Ask about the estimates")
+    }
+}
+
+@Test func onlyAValidPositionOrSuccessfulSendCanReplaceABotsReadingPosition() throws {
+    try withBotDirectory { folder in
+        let archive = try BotArchive(directory: folder)
+        let a = Bot.originalID
+        let b = try archive.create(named: "Contracts")
+        let first = try archive.send("Thanks", to: a)[0].id
+        let second = try archive.send("Thanks", to: b)[0].id
+        try archive.saveReadingPosition(first, for: a)
+        try archive.saveReadingPosition(second, for: b)
+        for invalid in [second, Int64.max] {
+            #expect(throws: BotError.missing) { try archive.saveReadingPosition(invalid, for: a) }
+        }
+        #expect(throws: BotError.input) { try archive.send(" ", to: a) }
+        #expect(try archive.readingPositions() == [a: first, b: second])
+        try archive.send("Thanks", to: a)
+        #expect(try BotArchive(directory: folder).readingPositions() == [b: second])
+    }
+}
+
 @Test func historyPagesUseSequenceAcrossEqualTimesAndOtherBots() throws {
     try withBotDirectory { folder in
         let id: String

@@ -275,7 +275,12 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `09ed1a3`. The
+Architecture review **2026-12-30**, baseline `f12eacf`. The
+[Proactive client](apple/README.md) and the phone preview restore the
+last reading position and draft in each bot after reopening locally.
+See the [relaunch checks](docs/audits/proactive-resume-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `09ed1a3`. The
 [Proactive client](apple/README.md) can jump from a cited note to its
 surrounding conversation and back to that particular answer. See the
 [156-message test](docs/audits/proactive-context-2026-12-30.md).
@@ -2106,11 +2111,11 @@ flowchart LR
     subgraph Proactive["Proactive · one continuous conversation per bot"]
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
-        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history"]
+        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot reading positions"]
         AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>ordered sources"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · in-memory reading positions<br/>view cited message and return"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>full drafts · resume by message ID<br/>view cited message and return"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · in-page reading positions<br/>view cited message and return"]
+        PhoneWeb["Phone web demo<br/>separate browser storage<br/>full drafts · local reading positions<br/>view cited message and return"]
         AppleUI -->|select or rename| AppleDomain
         AppleDomain -->|load and save| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2141,10 +2146,16 @@ the untrimmed length again before appending either message. On Mac,
 Return defers to the editor while it has marked text. The web shortcut
 ignores composition events, including the closing key with code 229.
 
-During a run, the SwiftUI store remembers the top visible message ID per
-bot and reopens earlier pages as needed. The web preview tracks an index
-and offset per bot in the current page. Neither writes the reading position
-to disk. On relaunch or refresh the conversation opens at the latest message.
+Each bot keeps a local reading position. SwiftUI reloads earlier pages
+through the saved top message on launch. The first save adds a small
+`reading_positions` table to the v1 SQLite archive. A join checks the
+message belongs to that bot. Sending clears its position and draft in
+the same transaction. The web preview stores a message index, offset
+and row count separately from the transcript in browser storage. Both
+clients coalesce scroll updates and clear the position at the end.
+Missing or unusable positions fall back to the latest messages. Neither
+a temporary return link nor a reading position crosses devices.
+
 Replies use local rules and draw only on the selected bot’s history.
 A named date or owner must first be saved explicitly. Accepted corrections enter
 the same bot’s note index. Recall reads those messages in order and
@@ -2171,8 +2182,8 @@ A handoff updates the local note. It does not notify anyone or assign work in
 an external system.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.
-On each device, `bots-v1.sqlite` stores the bot list, selected bot, drafts
-and ordered messages. The history can grow past the previous 80-message
+On each device, `bots-v1.sqlite` stores the bot list, selected bot, drafts,
+reading positions and ordered messages. The history can grow past the previous 80-message
 limit. On first setup, the client imports the main chat from
 `office-v1.json` if it contains prior user interactions. If the chat
 contains only the scripted launch example and its automatic QA update,

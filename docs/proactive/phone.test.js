@@ -369,6 +369,87 @@ test('reading resumes on the same bubble after switching bots, reflow and an app
   assert.equal(y, end());
 });
 
+function readingPage(getStorage) {
+  const lines = Array.from({length:100}, (_, i) => ({
+    getBoundingClientRect() {
+      const top = 30 + i * 50 - stream.scrollTop;
+      return {top, bottom:top + 50, height:50};
+    }
+  }));
+  let y = 0;
+  const stream = {
+    clientHeight:400, scrollHeight:5030,
+    get scrollTop() { return y; },
+    set scrollTop(value) { y = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); },
+    getBoundingClientRect:() => ({top:0}),
+    getElementsByClassName:() => lines
+  };
+  const latest = {};
+  return {stream, latest, ...readingPositions(stream, latest, {}, getStorage)};
+}
+
+test('reload restores per-bot reading offsets, including the first bubble, and latest clears only its own', () => {
+  const entries = new Map();
+  const storage = () => ({
+    getItem:key => entries.get(key),
+    setItem:(key, value) => entries.set(key, value),
+    removeItem:key => entries.delete(key)
+  });
+  const first = readingPage(storage);
+  first.resume('a');
+  first.stream.scrollTop = 1200;
+  first.remember('a');
+  first.stream.scrollTop = 444.5;
+  first.remember('a');
+  assert.equal(entries.size, 0);
+  first.flush();
+  assert.deepEqual([...entries], [['proactive:phone:reading:v1:a', JSON.stringify({index:8, offset:-14.5, count:100})]]);
+  first.resume('b');
+  first.stream.scrollTop = 0;
+  first.remember('b');
+  first.flush();
+  const reopened = readingPage(storage);
+  reopened.resume('a');
+  assert.equal(reopened.stream.scrollTop, 444.5);
+  assert.equal(reopened.latest.hidden, false);
+  reopened.stream.scrollTop = 630;
+  reopened.remember('a');
+  reopened.jump('a');
+  reopened.flush();
+  assert.equal(entries.size, 1);
+  const again = readingPage(storage);
+  again.resume('a');
+  assert.equal(again.stream.scrollTop, 4630);
+  again.resume('b');
+  assert.equal(again.stream.scrollTop, 0);
+  again.stream.scrollTop = 4620;
+  again.remember('b');
+  assert.equal(entries.size, 0);
+});
+
+test('stale, malformed or blocked reading storage falls back to latest without disabling in-page return', () => {
+  const bad = ['{', 'null', {count:99, index:0, offset:0}, {count:100, index:-1, offset:0},
+    {count:100, index:100, offset:0}, {count:100, index:1.5, offset:0},
+    {count:100, index:0, offset:'10'}, {count:100, index:0, offset:400}];
+  for (const value of bad) {
+    const page = readingPage(() => ({getItem:() => typeof value === 'string' ? value : JSON.stringify(value)}));
+    page.resume('a');
+    assert.equal(page.stream.scrollTop, 4630);
+    assert.equal(page.latest.hidden, true);
+  }
+  const blocked = readingPage(() => { throw new Error('Storage unavailable'); });
+  blocked.resume('a');
+  blocked.stream.scrollTop = 92;
+  blocked.remember('a');
+  blocked.flush();
+  blocked.resume('b');
+  assert.equal(blocked.latest.hidden, true);
+  blocked.resume('a');
+  assert.equal(blocked.stream.scrollTop, 92);
+  blocked.jump('a');
+  assert.equal(blocked.latest.hidden, true);
+});
+
 test('View in chat and Back to answer use the cited turn, even with duplicate notes and newer replies', () => {
   const state = fresh(), bot = selected(state);
   const note = 'Remember that Maya owns Atlas.';

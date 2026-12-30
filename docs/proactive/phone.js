@@ -256,21 +256,54 @@ function send(state, at = now()) {
   return true;
 }
 
-// Positions belong to this page only. Message indices are stable in the
-// append-only transcript, even when two messages have identical timestamps.
-function readingPositions(stream, latest, back) {
+// Indices are stable within an append-only conversation, even for identical
+// timestamps. Persist only a viewport hint, independently of the transcript.
+function readingPositions(stream, latest, back, getStorage) {
   const anchors = new Map();
   const lines = stream.getElementsByClassName('message');
+  const key = id => 'proactive:phone:reading:v1:' + id;
   let visit = null;
+  let pending, timer;
 
-  function remember(id) {
+  function restore(id) {
+    try {
+      const saved = JSON.parse(getStorage?.()?.getItem(key(id)) ?? 'null');
+      if (saved?.count === lines.length && Number.isInteger(saved.index) &&
+          saved.index >= 0 && saved.index < lines.length && Number.isFinite(saved.offset) &&
+          saved.offset < stream.clientHeight) return saved;
+    } catch { /* A damaged or unavailable hint cannot block the chat. */ }
+    return null;
+  }
+
+  function flush() {
+    if (!pending) return;
+    clearTimeout(timer);
+    const {id, anchor} = pending;
+    pending = null;
+    try {
+      const storage = getStorage();
+      if (anchor) storage?.setItem(key(id), JSON.stringify(anchor));
+      else storage?.removeItem(key(id));
+    } catch { /* Keep the in-memory position if storage is unavailable. */ }
+  }
+
+  function update(id, anchor, save) {
+    const previous = anchors.get(id);
+    anchors.set(id, anchor);
+    if (!save || !getStorage) return;
+    if (previous?.index === anchor?.index && previous?.offset === anchor?.offset) return;
+    if (pending && pending.id !== id) flush();
+    pending = {id, anchor};
+    clearTimeout(timer);
+    if (anchor) timer = setTimeout(flush, 180);
+    else flush();
+  }
+
+  function remember(id, save = true) {
     const remaining = stream.scrollHeight - stream.clientHeight - Math.max(0, stream.scrollTop);
     const atEnd = remaining <= 48 || !lines.length;
     latest.hidden = atEnd || !!visit;
-    if (atEnd) {
-      anchors.delete(id);
-      return;
-    }
+    if (atEnd) return update(id, null, save);
     // Find the first visible bubble without walking the entire conversation.
     const top = stream.getBoundingClientRect().top;
     let low = 0, high = lines.length - 1;
@@ -279,24 +312,25 @@ function readingPositions(stream, latest, back) {
       if (lines[mid].getBoundingClientRect().bottom <= top) low = mid + 1;
       else high = mid;
     }
-    anchors.set(id, {index:low, offset:lines[low].getBoundingClientRect().top - top});
+    update(id, {index:low, offset:lines[low].getBoundingClientRect().top - top, count:lines.length}, save);
   }
 
-  function jump(id) {
-    anchors.delete(id);
+  function jump(id, save = true) {
+    update(id, null, save);
     stream.scrollTop = stream.scrollHeight;
     latest.hidden = true;
   }
 
   function resume(id) {
+    if (!anchors.has(id)) anchors.set(id, restore(id));
     const anchor = anchors.get(id);
     const line = anchor && lines[anchor.index];
-    if (!line) return jump(id);
+    if (!line) return jump(id, false);
     const rect = line.getBoundingClientRect();
     // Keep some of the anchored bubble visible if a wider layout shortened it.
     const offset = Math.max(anchor.offset, 1 - rect.height);
     stream.scrollTop += rect.top - stream.getBoundingClientRect().top - offset;
-    remember(id);
+    remember(id, false);
   }
 
   function clearVisit() {
@@ -333,7 +367,7 @@ function readingPositions(stream, latest, back) {
     if (bot === origin && stream.contains(answer)) reveal(answer, bot.id);
   }
 
-  return {remember, resume, jump, viewSource, backToAnswer, clearVisit};
+  return {remember, resume, jump, flush, viewSource, backToAnswer, clearVisit};
 }
 
 if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, isSendKey, draftOverflow};
@@ -346,7 +380,9 @@ function startPhone() {
   const limitNote = $('#draft-limit');
   const latest = $('#latest');
   const back = $('#back-answer');
-  const reading = readingPositions(stream, latest, back);
+  // Do not write a stale position over another tab's newer conversation.
+  const reading = readingPositions(stream, latest, back, () =>
+    persistent && localStorage.getItem(storageKey) === stored ? localStorage : null);
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
     node.className = className;
@@ -593,6 +629,7 @@ function startPhone() {
         break;
       case 'bots':
         reading.remember(state.selectedID);
+        reading.flush();
         listing = true;
         render();
         break;
@@ -681,8 +718,12 @@ function startPhone() {
   render();
   fit();
   stream.addEventListener('scroll', () => {
-    if (!listing) reading.remember(state.selectedID);
+    if (!listing && !document.hidden) reading.remember(state.selectedID);
   }, {passive:true});
+  window.addEventListener('pagehide', reading.flush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) reading.flush();
+  });
   // Covers rotation, keyboard changes, and a growing multiline composer.
   new ResizeObserver(() => {
     if (!listing) reading.resume(state.selectedID);
@@ -694,7 +735,8 @@ function startPhone() {
     if (!persistent || event.key !== storageKey || event.newValue === stored) return;
     try {
       const next = load(event.newValue);
-      if (!listing) reading.remember(state.selectedID);
+      reading.flush();
+      if (!listing) reading.remember(state.selectedID, false);
       selectBot(next, state.selectedID);
       state = next;
       stored = event.newValue;

@@ -2,11 +2,11 @@
 
 ## 结论先行
 
-Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 解决改名时的连续性，0.4.2 让用户切换 Bot 后能回到刚才读的消息，0.4.3 支持在同一段对话中更正已记下的日期。0.4.4 允许用户直接查看当时的原文。0.4.5 可查询已保存的负责人，交接后仍保留每次回答的依据。0.4.6 让超长草稿保留全文，处理了输入法确认时误发的情况。0.4.7 可以按项目问起早先保存的笔记，逐条查看当时的原话。0.4.8 让用户从每条引用跳到当时的对话，读完再回到原回答。只有需要隔离新主题时才创建新 Bot。
+Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何在对话内确定助手身份，ChatGPT 的 dot 提供直接改名的入口，Claude Duet 展示怎样把需要决策的事带回主对话。Proactive 0.4.1 解决改名时的连续性，0.4.2 让用户切换 Bot 后能回到刚才读的消息，0.4.3 支持在同一段对话中更正已记下的日期。0.4.4 允许用户直接查看当时的原文。0.4.5 可查询已保存的负责人，交接后仍保留每次回答的依据。0.4.6 让超长草稿保留全文，处理了输入法确认时误发的情况。0.4.7 可以按项目问起早先保存的笔记，逐条查看当时的原话。0.4.8 让用户从每条引用跳到当时的对话，读完再回到原回答。0.4.9 让用户重开后接着原来的消息读，保留草稿。只有需要隔离新主题时才创建新 Bot。
 
 [打开原图对照图册](proactive/product-gallery.html)，通过左右方向键切换场景，点图可查看原尺寸。图册从发布方网站加载原图，需联网。
 
-2026-12-30 核对了以下 9 张公开原图和对应说明。每张图均在浏览器里打开查看，包含媒体实测、厂商演示和商店宣传三类。未登录这些产品做端到端测试。原图链接指向发布方，图片可能随版本调整。下文把画面可见的行为、公开文档和本项目的选择分开记录。截图无法证明私有存储格式或内部调度方案。
+2026-12-30 核对了以下 11 张公开原图和对应说明。每张图均在浏览器里打开查看，包含媒体实测、厂商演示和商店宣传三类。未登录这些产品做端到端测试。原图链接指向发布方，图片可能随版本调整。下文把画面可见的行为、公开文档和本项目的选择分开记录。截图无法证明私有存储格式或内部调度方案。
 
 ## xAI Grok Bot · 让人一眼知道在和谁说话
 
@@ -26,7 +26,7 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 - [桌面端 · 给助手取名](https://images.ctfassets.net/lzny33ho1g45/weoolgKKqCEKth1WbotL6/eef3aea9952d59779447e43837d150a7/image2.png)（Zapier 实测截图，[Zapier 原文](https://zapier.com/blog/muse-ai/)）。助手在消息里提供名称选项。选中的 Rumi 同时出现在回复和顶部头像下方，输入框上方还有新消息提示。
 - [iPhone · 深色对话](https://img-cdn.inc.com/image/upload/f_webp%2Cq_auto%2Cc_fit%2Cw_1024/vip/2026/09/CleanShot-2026-09-19-at-16.12.13%402x.png)（Inc. 实测截图，[Inc. · Jason Aten 原文](https://www.inc.com/jason-aten/metas-new-muse-ai-agent-read-my-private-messages-i-never-asked-it-to/91408202)）。三张手机画面中，顶部保留助手身份。屏幕下方有蓝色下箭头和常驻输入框。
 
-2026-12-30 另在 [Meta 设计文章 · 后台工作配图](https://muse.ai/blog/how-we-designed-muse#work-title)查看了 Veda 的官方界面。顶部头像下方是 Checking price，Today 下有雨衣库存、尺码和校历三条记录。配图来自 2026-09-08 的文章，未显示消息输入过程。浏览器能在原文中显示这张图，单独打开图片被拦截。保留原文定位链接，未计入图册的 9 张直链图。
+2026-12-30 另在 [Meta 设计文章 · 后台工作配图](https://muse.ai/blog/how-we-designed-muse#work-title)查看了 Veda 的官方界面。顶部头像下方是 Checking price，Today 下有雨衣库存、尺码和校历三条记录。配图来自 2026-09-08 的文章，未显示消息输入过程。浏览器能在原文中显示这张图，单独打开图片被拦截。保留原文定位链接，未计入图册的 11 张直链图。
 
 [Meta 入门帮助](https://www.meta.com/help/superintelligence/1331373868832401/)（2026-12-30 查阅）明确支持在上一条尚未回复时继续发消息。主聊天与旁聊共享上下文。官方设计文章解释了为什么要用气泡区分连续的发言。 [官方设计过程](https://muse.ai/blog/how-we-designed-muse) · [官方技术说明](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
 
@@ -36,12 +36,16 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 
 - [桌面端 · 企业提案](https://images.ctfassets.net/kftzwdyauwt9/6FLrjxbFjTxYrhc6wKch43/85e34bf667a7837764568873e39a21b7/introducing-dots-carousel-proposal.png?w=3840&q=90&fm=webp)（官方场景展示图，[OpenAI · Introducing dots 原文](https://openai.com/index/introducing-dots/)）。左侧 Alfred 逐项确认单点登录、安全问卷和商务审批由哪个团队负责。右侧提案分列三项工作，席位从 500 增至 750，年费为 36 万美元。
 - [桌面端 · 身份编辑](https://cdn.openai.com/devhub/tracks/chatgpt-101/images/examples/dot-ginger.webp)（官方教程视频封面，[OpenAI · Personalize your dot 原文](https://developers.openai.com/training/walkthroughs/personalize-your-dot)）。左侧是外观选项，右侧显示 ginger、头像预览和 Save。铅笔入口的操作来自教程文字。
+- [桌面端 · Todd 跟进分析图表](https://images.ctfassets.net/8su2tbn87fck/2HokIgyhpqwi4hRGh15CFw/f2e1f3b15fd4ea8d62245e9d6e67bfd9/4079-19587.png?q=80&fm=webp&w=1920)（官方场景展示图，[OpenAI · Dots](https://chatgpt.com/dots/)，2026-12-30 查看）。用户请 Todd 比较两批样本并更新图 2。回复指出差异集中在低光照样本，右侧列出进行中和过去的工作。页面替代文字写的是 API 迁移，与原图不符。
+- [桌面端 · Jojo 跟进编辑器测试](https://images.ctfassets.net/8su2tbn87fck/2hwJCxoqhgGSVNtU7SCh37/f77711b585825d8a8538d30db5a80b96/4079-22526.png?fm=webp&q=80&w=1920)（官方场景展示图，[OpenAI · Dots](https://chatgpt.com/dots/)，2026-12-30 查看）。左侧是 UX 测试会议笔记。右侧 Jojo 说明已测试导出流程，询问是否发送预览，得到同意后回报结果并附上三张预览图。
 
 官方教程在桌面端演示了悬停后用铅笔编辑身份。帮助中心说明可以在名称或头像入口改名。 [身份编辑教程](https://developers.openai.com/training/walkthroughs/personalize-your-dot) · [使用说明](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) · [跨设备演示](https://developers.openai.com/training/walkthroughs/dots/get-started)
 
 2026-12-30 复核[官方教程](https://developers.openai.com/training/walkthroughs/personalize-your-dot)。教程建议明确指出错误细节，再通过后续结果验证。其中的改稿示例把变更限制在日期和负责人，另有示例要求区分下一步的执行人和审批人。[Juniper Studio 入门演示](https://developers.openai.com/training/walkthroughs/get-started-with-your-dot)里，Ginger 对照客户邮件和 Slack 清单，向客户询问谁来批准初稿。演示没有替客户指定人选。提案原图和教程都无法证明产品如何持久保存交接记录。
 
-**本项目的选择**　Mac 顶栏支持悬停和按下反馈，手机端直接点名称或头像。只编辑名称，省去装扮和资料页。只有用户明确保存负责人后才接受更正。日期与负责人独立记忆，审批和审阅不自动认作负责。用户可以再次提问，在原对话中核对每条答案的来源。
+[跨设备教学示例](https://developers.openai.com/training/walkthroughs/dots/get-started#continue-on-another-device)在电脑和手机两侧显示同一个 Alfred，手机一侧接着电脑端的问题确认分工。[渠道说明](https://learn.chatgpt.com/docs/dots/channels?site_locale=en)区分了共享的记忆和各渠道可见的消息。两份资料均在 2026-12-30 核对。它们没有说明是否恢复某条消息的滚动位置或未发出的草稿。
+
+**本项目的选择**　0.4.9 在同一设备或浏览器中按 Bot 保存阅读位置。恢复已读到的消息与草稿，不增加任务面板或跨端同步。Mac 顶栏支持悬停和按下反馈，手机端直接点名称或头像。只编辑名称，省去装扮和资料页。只有用户明确保存负责人后才接受更正。日期与负责人独立记忆，审批和审阅不自动认作负责。用户可以再次提问，在原对话中核对每条答案的来源。
 
 ## Anthropic Claude Duet · 把需要判断的事带回对话
 
@@ -71,6 +75,7 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了如何�
 | 连续输入项目简报 | 0.4.5 的手机网页把 4,052 个字符截成 4,000 个，遗漏最后的内部使用限制。模拟选词结束时的回车也会发出草稿 | 0.4.6 保留超长草稿并提示超出量。修正回车判断。见[输入前后对照](audits/proactive-input-2026-12-30.md) |
 | 接手项目，重新核对之前的要求 | 0.4.6 能回答特定日期和负责人，但按项目提问时只给出泛泛的建议 | 0.4.7 先纳入交接与日期更正，再按项目词组筛选当前 Bot 的笔记。见[78 条消息的前后对照](audits/proactive-recall-2026-12-30.md) |
 | 想核实一条要求附近的限制条件 | 0.4.7 能展示引用，但限制条件可能写在紧接着的普通聊天里。翻回很早的记录后，下箭头只能带用户去对话末尾 | 0.4.8 可以定位原话，再回到正在查看的回答。见[156 条消息的跨页对照](audits/proactive-context-2026-12-30.md) |
+| 回看讨论时退出应用 | 0.4.8 恢复草稿但滚回末尾。在 144 条记录中，第 11 条的项目要求不再可见 | 0.4.9 在本机恢复各 Bot 的位置，回到底部或成功发送后清除。见[重开前后对照](audits/proactive-resume-2026-12-30.md) |
 | 长任务结束后接着聊 | 当前客户端没有接入独立 Router，也没有跨端同步。外部截图不能证明客户端已经具备这些能力 | 将来接入时按固定 Bot ID 归还结果，改名后仍回原对话。切换到另一 Bot 时，不能把结果插进当前窗口 |
 
 ### 每小时如何复查

@@ -2,7 +2,7 @@
 
 ## 结论先行
 
-Proactive 0.4.8 的交互单位是 Bot。一个 Bot 对应一条连续历史，打开它就能接着上次的话题说。用户只在需要隔离上下文时新建另一个 Bot。点击顶部名称或头像可以直接改名。消息、草稿、记录和列表顺序保留在原 Bot 上。回复在本机生成。
+Proactive 0.4.9 的交互单位是 Bot。一个 Bot 对应一条连续历史，打开它就能接着上次的话题说。用户只在需要隔离上下文时新建另一个 Bot。点击顶部名称或头像可以直接改名。消息、草稿、记录和列表顺序保留在原 Bot 上。回复在本机生成。
 
 ## 当前实现与职责
 
@@ -17,7 +17,7 @@ flowchart LR
 
 - **接着聊一个项目**。问 “What do you remember about Atlas?” 时，从该 Bot 明确保存的笔记中按词组找回最近三条。先应用已确认的日期与负责人更正。更多匹配时会提示。点 **Show 3 sources** 按回答顺序核对原话与时间。见[项目查询与交接实测](audits/proactive-recall-2026-12-30.md)。
 - **输入完整性**。长简报超过发送上限后，当前 Bot 保留草稿全文，输入框就地提示超出量。缩短到上限以内才可发送。Mac 和网页把选词用的回车留给输入法。见[草稿与选词验证](audits/proactive-input-2026-12-30.md)。
-- **连续性**。同一次使用时，切换 Bot 后能继续读之前正在看的消息。点向下箭头或发送消息可回到最新。重新启动后直接打开上次选中的 Bot，阅读位置回到最新。翻阅早期消息只改变显示范围，用户无需定期另起会话。第一条消息始终可以通过历史查询找到。
+- **连续性**。切换 Bot、退出再打开应用或刷新手机网页后，回到当前 Bot 上次读到的消息，保留草稿。点向下箭头或发送消息回到最新。各设备独立保存。查看来源时的临时返回按钮不跨重启保留。见[144 条消息的重开验证](audits/proactive-resume-2026-12-30.md)。
 - **更正**。在对话中明确记下发布日期，改期后直接告诉同一个 Bot。它确认新日期，之后只按新值回答。用户仍能翻到最初的讨论，也能问第一条消息的原文。日期仅支持有限的英文表达，见[原型实测](audits/proactive-corrections-2026-12-30.md)。
 - **交接**。明确告诉 Bot 谁负责一项工作，交接后再用同一事项名称更正。下一次提问只回答现任负责人。审核或签核信息不会自动改变负责人。这里只更新对话里的记录，不给同事发消息或实际分配任务。见[交接验证](audits/proactive-owners-2026-12-30.md)。
 - **核对上下文**。报价限制可能写在项目要求的下一条消息。展开引用后选择 **View in chat**，直接定位到当时那条消息。输入框上方出现 **Back to answer**，读完可回到此前的回答，继续写草稿。切换 Bot 或发送消息后结束这次跳转。见[跨页原文验证](audits/proactive-context-2026-12-30.md)。
@@ -26,7 +26,7 @@ flowchart LR
 - **克制的界面**。Mac 列表显示头像、名称及最近一条消息或草稿。iPhone 从对话退回列表后再选择 Bot。创建时只需名称。现阶段不在客户端提供收件箱、工作流、连接器、审批或任务面板。
 - **实现边界**。SwiftUI 客户端使用系统 SQLite 和本机规则回复，网页使用浏览器本地存储。当前没有云端模型、账户同步或后台任务。原 [Router Agent 实验](../proactive-router/README.md) 保留为独立样例，未连接到当前 Bot 客户端。
 
-设计参考见[四款产品的 9 张公开界面图与资料](PROACTIVE_PRODUCT_REFERENCES.md)、[阅读位置验证](audits/proactive-reading-2026-12-30.md)和[改名验证](audits/proactive-rename-2026-12-30.md)。参见[代码模块](PROACTIVE_CODE_ARCHITECTURE.md)、[手机网页](proactive/phone.html)、[测试及截图](audits/proactive-bots-2026-12-29.md)。此前办公室消息版的交互记录见 [0.3.0 验证](audits/proactive-chat-2026-12-29.md)。
+设计参考见[四款产品的 11 张公开界面图与资料](PROACTIVE_PRODUCT_REFERENCES.md)、[阅读位置验证](audits/proactive-reading-2026-12-30.md)和[改名验证](audits/proactive-rename-2026-12-30.md)。参见[代码模块](PROACTIVE_CODE_ARCHITECTURE.md)、[手机网页](proactive/phone.html)、[测试及截图](audits/proactive-bots-2026-12-29.md)。此前办公室消息版的交互记录见 [0.3.0 验证](audits/proactive-chat-2026-12-29.md)。
 
 ## 历史提案 · 2026-12-28 个人助理
 

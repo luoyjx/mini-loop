@@ -185,6 +185,44 @@ public final class BotArchive {
         guard db.updated else { throw BotError.missing }
     }
 
+    // Keep the original v1 schema untouched until someone reads earlier messages.
+    private func hasReadingPositions() throws -> Bool {
+        let sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_positions'"
+        return try db.read(sql) { _ in true }.first == true
+    }
+
+    public func readingPositions() throws -> [String: Int64] {
+        guard try hasReadingPositions() else { return [:] }
+        let rows = try db.read("""
+            SELECT p.bot, p.seq FROM reading_positions p
+            JOIN messages m ON m.seq=p.seq AND m.bot=p.bot
+            """) { ($0.text(0), $0.integer(1)) }
+        return Dictionary(uniqueKeysWithValues: rows)
+    }
+
+    /// A missing position means open at the latest message. Reading never bumps activity.
+    public func saveReadingPosition(_ position: Int64?, for id: String) throws {
+        guard let position else {
+            if try hasReadingPositions() {
+                try db.run("DELETE FROM reading_positions WHERE bot=?", [.string(id)])
+            }
+            return
+        }
+        try db.transaction {
+            try db.run("""
+                CREATE TABLE IF NOT EXISTS reading_positions (
+                  bot TEXT PRIMARY KEY NOT NULL REFERENCES bots(id),
+                  seq INTEGER NOT NULL REFERENCES messages(seq)
+                )
+                """)
+            try db.run("""
+                INSERT INTO reading_positions(bot,seq) SELECT bot,seq FROM messages WHERE bot=? AND seq=?
+                ON CONFLICT(bot) DO UPDATE SET seq=excluded.seq
+                """, [.string(id), .number(position)])
+            guard db.updated else { throw BotError.missing }
+        }
+    }
+
     public func messages(for id: String, before cursor: Int64 = .max, limit: Int = 60) throws -> [BotMessage] {
         guard (1...500).contains(limit) else { throw BotError.input }
         // One look-behind row covers a page starting with the bot's answer.
@@ -229,7 +267,7 @@ public final class BotArchive {
         }
     }
 
-    /// Commit both lines and clear only this bot's draft as one unit.
+    /// Commit both lines and clear only this bot's draft and reading position as one unit.
     @discardableResult public func send(_ raw: String, to id: String) throws -> [BotMessage] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, raw.utf16.count <= Self.messageLimitUTF16 else { throw BotError.input }
@@ -253,6 +291,7 @@ public final class BotArchive {
             try append(text, to: id, user: true, at: now, corrected: response.corrected)
             try append(response.text, to: id, user: false, at: now)
             try db.run("UPDATE bots SET draft='', updated=? WHERE id=?", [.date(now), .string(id)])
+            try saveReadingPosition(nil, for: id)
             return try messages(for: id, limit: 2)
         }
     }
