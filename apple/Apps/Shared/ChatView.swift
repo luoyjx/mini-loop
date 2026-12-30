@@ -401,6 +401,9 @@ private struct ConversationLine: View {
                 if !line.sources.isEmpty {
                     sourceDisclosure.padding(.leading, 37)
                 }
+                if !line.isUser, let item = store.followUps[line.id] {
+                    FollowUpLine(item: item).padding(.leading, 37).padding(.top, 5)
+                }
             }
         }
     }
@@ -527,6 +530,96 @@ private struct ConversationLine: View {
     }
 }
 
+private struct FollowUpLine: View {
+    @Environment(BotStore.self) private var store
+    let item: BotFollowUp
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            switch item.state {
+            case .offered:
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) { choices }.fixedSize()
+                    VStack(alignment: .leading) { choices }
+                }
+            case .scheduled:
+                if let due = item.due {
+                    Label("Next · " + due.formatted(date: .abbreviated, time: .standard), systemImage: "clock")
+                        .foregroundStyle(.secondary).font(.callout)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) { scheduling }.fixedSize()
+                    VStack(alignment: .leading) { scheduling }
+                }
+            case .unchanged: status("Checked · No changes")
+            case .delivered:
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) { completion }.fixedSize()
+                    VStack(alignment: .leading) { completion }
+                }
+            case .dismissed: status("No reminder set")
+            case .canceled: status("Canceled")
+            case .done: status("Done")
+            }
+        }
+    }
+
+    private func status(_ text: String) -> some View {
+        Label(text, systemImage: item.state == .done || item.state == .unchanged ? "checkmark.circle" : "xmark.circle")
+            .font(.callout).foregroundStyle(.secondary)
+    }
+    @ViewBuilder private var scheduling: some View {
+        Menu {
+            Button("In 1 hour") { store.act(.hour, on: item) }
+            Button("Tomorrow, 9 AM") { store.act(.tomorrow, on: item) }
+        } label: {
+            HStack(spacing: 5) {
+                Text("Change time")
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+            .font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 10)
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #else
+            .frame(minHeight: 30)
+            #endif
+            .background(Color.accentColor.opacity(0.085), in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain)
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        #endif
+        action("Cancel reminder", .cancel)
+    }
+
+    @ViewBuilder private var choices: some View {
+        action("In 1 hour", .hour)
+        action("Tomorrow, 9 AM", .tomorrow)
+        action("Dismiss", .dismiss)
+    }
+    @ViewBuilder private var completion: some View {
+        action("Done", .done)
+        action("Snooze 15 min", .snooze)
+    }
+    private func action(_ text: String, _ action: BotFollowUp.Action) -> some View {
+        Button { store.act(action, on: item) } label: {
+            Text(text).font(.callout.weight(.medium)).foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 10)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #else
+                .frame(minHeight: 30)
+                #endif
+                .background(Color.accentColor.opacity(0.085), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .interactive(.pill)
+        .accessibilityHint(Text(verbatim: item.title))
+    }
+}
+
 private struct Composer: View {
     @Environment(BotStore.self) private var store
     @FocusState private var writing: Bool
@@ -538,6 +631,52 @@ private struct Composer: View {
         Binding(get: { store.current.id == bot.id ? store.draft : "" },
                 set: { store.updateDraft($0, for: bot.id) })
     }
+    private func insert(_ example: String) {
+        guard store.current.id == bot.id, store.draft.isEmpty else { return }
+        store.closeFind()
+        draft.wrappedValue = example
+        writing = true
+    }
+
+    private var shortcuts: some View {
+        Menu {
+            Section("Try a message") {
+                Button("Set a reminder") { insert("Remind me in 10 seconds to review the launch brief.") }
+                Button("Suggest a follow-up") { insert("I’m waiting for Legal to approve the Atlas brief.") }
+                Button("Get a project brief") { insert("Brief me on Atlas") }
+                Button("Check for changes") { insert("Brief me on Atlas in 10 seconds if anything changes") }
+                Button("List reminders") { insert("What are my reminders?") }
+            }.disabled(!store.draft.isEmpty)
+            if !store.pendingReminders.isEmpty {
+                Section("Jump to reminder") {
+                    ForEach(store.pendingReminders) { item in
+                        Button { store.showReminder(item) } label: {
+                            Text(verbatim: (item.isBrief ? "Brief · " : "") + item.title)
+                            if let due = item.due { Text(due.formatted(date: .abbreviated, time: .shortened)) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: store.pendingReminders.isEmpty ? "clock" : "clock.fill")
+                .font(.system(size: 18))
+                #if os(iOS)
+                .frame(width: 44, height: 44)
+                #else
+                .frame(width: 28, height: 36)
+                #endif
+                .contentShape(Rectangle())
+        }
+        .disabled(!store.draft.isEmpty && store.pendingReminders.isEmpty)
+        .menuStyle(.button).buttonStyle(.plain)
+        #if os(macOS)
+        .menuIndicator(.hidden)
+        #endif
+        .foregroundStyle(store.pendingReminders.isEmpty ? Color.secondary : Color.accentColor)
+        .accessibilityLabel("Reminders and briefs")
+        .help("Reminders and briefs")
+    }
+
     private func send() {
         store.send(to: bot.id)
         writing = true
@@ -546,6 +685,7 @@ private struct Composer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 10) {
+                shortcuts
                 TextField("Message \(bot.name)…", text: draft, axis: .vertical)
                     .font(.title3).textFieldStyle(.plain).lineLimit(1...6)
                     .focused($writing).padding(.vertical, 9)

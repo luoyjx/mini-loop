@@ -4,6 +4,8 @@
 
 一个 Bot 持续维护一段对话。打开应用直接回到上次的 Bot，之前的消息和未发出的草稿都在原处。点聊天顶部的名称或头像可以改名，原 Bot 的历史与草稿继续保留。要隔离新主题，选择 **New bot** 并输入名称。Mac 左侧列出 Bot，右侧显示对话。iPhone 点 **Bots** 返回列表。向上回看时，原生端和手机网页在对话顶部显示双下箭头，避免挡住正文。切换 Bot 后返回会接着读，点箭头或发送消息可回到最新。本机重开应用或刷新网页时，已保存的阅读位置与草稿会一起恢复。回到底部后，下次打开显示最新消息。见[重开对照](../audits/proactive-resume-2026-12-30.md)。
 
+点输入框左侧的时钟可填入一条可编辑的示例或跳到本 Bot 的提醒。发送 `Remind me in 10 seconds to review the launch brief.`，到期后可点 **Snooze 15 min** 或 **Done**。发送 `I’m waiting for Legal to approve the Atlas brief.` 只会询问是否需要跟进。先记下 `Remember that Maya owns Atlas.`，再试 `Brief me on Atlas in 30 seconds if anything changes`。这段时间内将负责人更正为 Jordan 后，简报会引用更正消息。内容不变时只在原气泡下显示检查结果。网页运行期间可以到期送达，重开可补查，无系统通知。见[七款产品的能力取舍](../PROACTIVE_CAPABILITIES.md)和[双标签页实测](../audits/proactive-followup-2026-12-30.md)。
+
 点放大镜打开 **Find in chat**，Mac 也可按 ⌘F，网页支持 ⌘F 或 Ctrl+F。试着查 “budget”，用上下箭头查看更早或更新的消息。匹配范围仅限当前 Bot 的全部消息，包括未记成笔记的原话。关闭后留在原处，输入框里的草稿仍在。见[旧消息查找和跨页恢复实测](../audits/proactive-find-2026-12-30.md)。
 
 同一浏览器里的两个标签页同时发送时，网页会排队写入并重新核对草稿。需要 Web Locks 或 IndexedDB，均不可用时建议只用一个标签页。另一个标签页改了同一个 Bot 的名字时，先查看新的名字，再决定是否再次保存。

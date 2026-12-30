@@ -122,6 +122,29 @@ textarea {
 #composer button { width:44px; border-radius:50%; color:white; background:var(--send); }
 #composer button:disabled { opacity:1; background:var(--bubble); color:var(--muted); }
 
+/* System picker for editable examples and links into the current chat. */
+.shortcuts { margin-left:-12px; width:44px; height:44px; position:relative; display:grid; place-items:center; color:var(--muted); }
+.shortcuts:has(optgroup.pending) { color:var(--accent); background:var(--bubble); border-radius:50%; }
+.shortcuts:has(:focus-visible) { outline:2px solid var(--accent); border-radius:50%; }
+.shortcuts:has(select:disabled) { opacity:.44; }
+#starter { opacity:0; cursor:pointer; position:absolute; inset:0; width:100%; height:100%; font-size:16px; }
+.follow-up { display:flex; flex-wrap:wrap; gap:5px; margin:6px 0 9px; align-items:center; }
+.follow-up small { white-space:normal; margin:2px 6px; font-size:.87rem; }
+.follow-up .due { flex-basis:100%; }
+.follow-up select {
+  appearance:none; cursor:pointer; text-align:center; border:none; color:var(--accent);
+  font-family:inherit; min-height:44px; font-size:16px; width:100%; opacity:0; position:absolute; inset:0;
+}
+.follow-up .move { position:relative; display:flex; align-items:center; min-height:44px; color:var(--accent); }
+.follow-up .move:focus-within { outline:2px solid var(--accent); }
+.follow-up button,.follow-up .move {
+  font-size:.89rem; font-weight:550; padding-inline:11px; border-radius:24px;
+  background:color-mix(in srgb,var(--accent) 9%,transparent);
+}
+.follow-up:focus { outline:2px solid var(--accent); outline-offset:2px; border-radius:12px; }
+.line .arrival { height:8px; width:8px; border-radius:50%; background:var(--accent); flex:none; }
+.line .arrival+b { margin-right:auto; }
+
 /* Bot list */
 .listing #top { display:flex; justify-content:space-between; padding-block:19px 13px; }
 .listing h1 { font-size:2rem; line-height:1.16; letter-spacing:-.045em; font-weight:720; }

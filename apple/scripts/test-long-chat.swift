@@ -474,6 +474,54 @@ struct LongChatCheck {
         guard try await view.evaluateJavaScript("document.querySelector('textarea').value === 'Check with Jordan' && !document.querySelector('.message')") as? Bool == true else {
             throw BotError.storage
         }
+        if count == 1000 {
+            let followUps = """
+            const $ = s => document.querySelector(s);
+            const current = () => JSON.parse(localStorage.getItem('proactive:phone:bots:v1')).bots.find(b => b.id === 'bot-2');
+            const waitFor = async (test, name) => {
+              for (let i = 0; i < 120; i++) {
+                if (test()) return;
+                await new Promise(resolve => setTimeout(resolve, 40));
+              }
+              throw Error(name);
+            };
+            function input(text) {
+              $('textarea').value = text;
+              $('textarea').dispatchEvent(new Event('input', {bubbles:true}));
+            }
+            async function say(text) {
+              input(text);
+              $('#composer button').click();
+              await waitFor(() => !$('textarea').value, 'Send did not settle');
+            }
+            await say('I’m waiting for Legal to approve the Atlas brief.');
+            if (current().followUps[0].due !== null) throw Error('Suggestion scheduled without consent');
+            $('[data-follow-up="hour"]').click();
+            await waitFor(() => $('[data-follow-up="cancel"]'), 'Confirm');
+            $('[data-follow-up="cancel"]').click();
+            await waitFor(() => current().followUps[0].state === 'canceled', 'Cancel');
+            await say('Remember that Maya owns Atlas.');
+            await say('Brief me on Atlas in 1 second if anything changes');
+            await say('Brief me on Apollo in 1 second if anything changes');
+            await say('Actually, Casey owns Atlas.');
+            input('Check the revised launch date');
+            await waitFor(() => current().followUps[2].state === 'unchanged', 'Silent check');
+            const messages = current().messages, due = messages.at(-1);
+            if (messages.filter(m => m.followUpDelivery).length !== 1 ||
+                !due.text.includes('Casey owns Atlas') || !messages[due.briefSources[0]].text.startsWith('Actually,') ||
+                $('textarea').value !== 'Check the revised launch date') throw Error('Incorrect delivery');
+            $('[data-follow-up="done"]').click();
+            await waitFor(() => current().followUps[1].state === 'done', 'Complete');
+            """
+            _ = try await view.callAsyncJavaScript(followUps, arguments: [:], in: nil, contentWorld: .page)
+            try await open()
+            guard try await view.evaluateJavaScript("""
+                document.querySelector('textarea').value === 'Check the revised launch date' &&
+                !document.querySelector('[data-follow-up]') &&
+                document.querySelector('.source') && document.querySelector('#log').textContent.includes('No changes')
+                """) as? Bool == true else { throw BotError.storage }
+            print("PASS WebKit opt-in, cancel, change-only brief, quiet check, source, completion and draft on reopen")
+        }
         print("PASS WebKit \(count) messages, bounded DOM, edits and switch without transcript writes, citations, reload and quota retry")
     }
 }

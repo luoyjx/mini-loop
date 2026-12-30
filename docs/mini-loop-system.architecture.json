@@ -1633,7 +1633,7 @@
       "id": "AppleStore",
       "type": "database",
       "label": "Device-local SQLite",
-      "sublabel": "Per-bot search and message seek",
+      "sublabel": "History, deadlines and source IDs",
       "pos": [
         485,
         7440
@@ -1647,7 +1647,7 @@
       "id": "AppleDomain",
       "type": "backend",
       "label": "Offline replies",
-      "sublabel": "Dates, owners, topics and sources",
+      "sublabel": "Notes, follow-ups and cited briefs",
       "pos": [
         890,
         7440
@@ -1689,7 +1689,7 @@
       "id": "PhoneWeb",
       "type": "frontend",
       "label": "Phone web demo",
-      "sublabel": "Find in chat · coordinated writes",
+      "sublabel": "Local reminders · shared writes",
       "pos": [
         2105,
         7440
@@ -3508,13 +3508,13 @@
       "id": "proactive-actions",
       "from": "AppleUI",
       "to": "AppleDomain",
-      "label": "Select, find or rename"
+      "label": "Chat, edit or wake"
     },
     {
       "id": "proactive-state",
       "from": "AppleDomain",
       "to": "AppleStore",
-      "label": "Read, search and save"
+      "label": "Search and commit"
     },
     {
       "id": "proactive-enable",
@@ -3558,6 +3558,8 @@
         "Find in chat starts with the latest match in this bot. The Apple app uses a cancellable read-only SQLite query for message IDs. The web preview searches its in-memory history. The query stays local and temporary.",
         "The web preview keeps the full conversation in browser storage and renders up to 180 messages around the reader. Reading positions use absolute indices. Bot selection and drafts are saved separately. Reopening ignores a selection from an outdated transcript. A conflicting copy in session storage lasts until the tab closes. Each sent turn records its draft revision. A failed save keeps the current input for retry. Same-origin writers use Web Locks or an empty IndexedDB store for coordination. With neither available, a version check alone cannot exclude simultaneous writes.",
         "The macOS 14+ app and unverified iOS 17+ target share local reply rules. Each bot remembers dates and owners separately. A topic question finds up to three current notes in that bot. New native replies use the sources found during recall. Earlier answers reconstruct sources as of that turn, even after a correction. View in chat locates a source within this bot. Back to answer returns to the cited reply with the draft intact. This return point is temporary.",
+        "An explicit reminder or an accepted suggestion arms one local deadline. Users can change the time, cancel or snooze from the conversation. A brief reads the latest notes for one bot. A change-only check can finish without a new message. The app checks while running and on return, without OS notifications.",
+        "SQLite adds bot_follow_ups and bot_brief_sources on demand. A delivery commits the state, message, source IDs and bot activity together. The phone preview saves followUps and briefSources under the existing writer lock where available. Timers preserve drafts, selection and older pages.",
         "The Apple archive bots-v1.sqlite stores bots, selection, drafts and ordered messages. The first saved position adds reading_positions. Sending clears the draft and position in one transaction. The first import reads the chat in office-v1.json if present and leaves the original file intact.",
         "The Mac menu opens the bundled iPhone preview in WebKit. The optional LAN preview shares static assets only. Each browser keeps its own local data, separate from SQLite.",
         "The standalone Node.js Router Agent remains a research example with a simulated MCP server and a read-only specialist process. The current bot client has no connection to these services."

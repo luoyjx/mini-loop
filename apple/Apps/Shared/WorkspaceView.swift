@@ -127,6 +127,10 @@ private struct BotRow: View {
                 BotAvatar(name: bot.name, botID: bot.id, size: 42)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
+                        if store.arrived.contains(bot.id) {
+                            Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                                .accessibilityLabel("New reminder")
+                        }
                         Text(verbatim: bot.name).font(.headline).lineLimit(1)
                         Spacer(minLength: 0)
                         if bot.lastMessage != nil {

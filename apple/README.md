@@ -4,6 +4,16 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 
 ![Two bots with separate histories and drafts](../docs/audits/proactive-bots-mac-2026-12-29.png)
 
+## Try a follow-up
+
+Open the clock beside the message field. Examples fill an empty draft for editing. Choose a scheduled item to jump to its message.
+
+- Send “Remind me in 10 seconds to review the launch brief.” You can change the time, cancel it, or ask “What are my reminders?” Choose **Done** or **Snooze 15 min** when it arrives.
+- Say “I’m waiting for Legal to approve the Atlas brief.” Pick a time to follow up or dismiss the offer. Nothing is sent to Legal.
+- Save “Remember that Maya owns Atlas.” Ask “Brief me on Atlas” for an immediate reply with sources. Try “Brief me on Atlas in 30 seconds if anything changes” and change the owner with “Actually, Jordan Lee owns Atlas.” Only a change to the visible brief triggers a post. An unchanged check leaves a status under the original reply.
+
+These are one-time local checks using specific English phrases. Keep the app or page open for live delivery. Overdue checks run on return. There are no OS notifications. [See the implementation and test evidence](../docs/audits/proactive-followup-2026-12-30.md).
+
 ## Try the prototype
 
 1. Tell Proactive “Remember that the team meets on Wednesdays.” Leave a draft in the composer.
@@ -69,10 +79,11 @@ The web preview keeps the whole conversation in local storage and displays up to
 | [WorkspaceView.swift](Apps/Shared/WorkspaceView.swift) | Mac sidebar, iOS navigation stack and name-only bot creation |
 | [ChatView.swift](Apps/Shared/ChatView.swift) | The current bot’s messages, find bar, highlighted matches and composer |
 | [BotStore.swift](Apps/Shared/BotStore.swift) | Selection, independent drafts, bounded paging, search cancellation and stale input protection |
+| [BotFollowUp.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotFollowUp.swift) | Local time parsing, opt-in offers, change-only briefs and permitted reminder actions |
 | [BotArchive.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | Schema, ordered messages, per-bot queries, atomic turns and one-time migration |
 | [BotDatabase.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | Prepared statements and transactions over Apple's built-in SQLite |
 | [BotReply.swift](Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | Local rules for identity, explicit notes, topic recall, dates, owner changes and questions about previous messages |
 
-On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. There is no account sync, remote model, Router connection or background work in the bot client. The [independent Router example](../proactive-router/README.md) remains available for research.
+On Mac the archive lives in `~/Library/Application Support/dev.miniloop.proactive/bots-v1.sqlite`. The first run reads the previously saved main conversation from `office-v1.json` if there were interactions beyond the scripted walkthrough. It preserves the original files. There is no historical recovery for messages already discarded by older clients. The web preview has its own storage per browser origin. SQLite adds follow-up state and ordered brief references on demand. The bot client has no account sync, remote model, Router connection or always-on scheduler. The [independent Router example](../proactive-router/README.md) remains available for research.
 
 See the [0.4.11 verification record](../docs/audits/proactive-find-2026-12-30.md) and [initial bot scenarios](../docs/audits/proactive-bots-2026-12-29.md).

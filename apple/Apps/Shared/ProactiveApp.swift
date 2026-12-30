@@ -40,7 +40,8 @@ struct ProactiveApp: App {
         if let store {
             WorkspaceView().environment(store)
                 .onChange(of: scenePhase) {
-                    if scenePhase != .active { store.flushReadingPosition() }
+                    if scenePhase == .active { store.catchUp() }
+                    else { store.flushReadingPosition() }
                 }
                 .onDisappear { store.flushReadingPosition() }
                 #if os(macOS)

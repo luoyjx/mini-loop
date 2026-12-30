@@ -45,6 +45,12 @@ final class BotStore {
     @ObservationIgnored private var matchIndex = 0
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
+    private(set) var followUps: [Int64: BotFollowUp] = [:]
+    private(set) var pendingReminders: [BotFollowUp] = []
+    private(set) var arrived: Set<String> = []
+    @ObservationIgnored private var wake: Task<Void, Never>?
+    @ObservationIgnored private var nextWake: Date?
+
     private static let pageSize = 60
     private static let windowSize = 3 * pageSize
     // Only the active bot can have an unsaved reading position.
@@ -72,6 +78,8 @@ final class BotStore {
 
     init(directory: URL) throws {
         let db = try BotArchive(directory: directory)
+        // An older archive must remain readable if a due write fails.
+        let caughtUp = (try? db.deliverDue()) ?? []
         let all = try db.bots()
         let id = try db.selectedID()
         guard let selected = all.first(where: { $0.id == id }) else { throw BotError.storage }
@@ -87,6 +95,8 @@ final class BotStore {
         hasEarlier = page.hasEarlier
         hasLater = page.hasLater
         path = [id]
+        arrived = Set(caughtUp.map(\.botID)).subtracting([id])
+        reloadFollowUps()
         if db.importWarning { notify("The previous sample couldn’t be imported. Its file is unchanged.", warning: true) }
     }
 
@@ -253,6 +263,7 @@ final class BotStore {
     func open(_ bot: Bot) {
         guard let bot = bots.first(where: { $0.id == bot.id }) else { return }
         if bot.id == current.id {
+            arrived.remove(bot.id)
             if path.isEmpty { path = [bot.id] }
             return
         }
@@ -272,6 +283,8 @@ final class BotStore {
         expandedSourceID = nil
         draft = bot.draft
         display(page)
+        arrived.remove(bot.id)
+        reloadFollowUps()
         path = [bot.id]
         toast = nil
     }
@@ -370,7 +383,90 @@ final class BotStore {
             scrollRequest = .latest(UUID())
             bots = try archive.bots()
             if let updated = bots.first(where: { $0.id == id }) { current = updated }
+            reloadFollowUps()
         } catch { notify(error.localizedDescription, warning: true) }
+    }
+
+    // The deadline is absolute. A bounded sleep also recovers from wall clock
+    // changes while the app stays open. No polling with an empty schedule.
+    private func arm(_ date: Date?) {
+        guard date != nextWake else { return }
+        wake?.cancel()
+        wake = nil
+        nextWake = date
+        guard let date else { return }
+        let delay = min(60, max(0.05, date.timeIntervalSinceNow))
+        wake = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            nextWake = nil
+            catchUp()
+        }
+    }
+
+    private func reloadFollowUps() {
+        do {
+            let items = try archive.followUps(for: current.id)
+            followUps = Dictionary(uniqueKeysWithValues: items.map { ($0.messageID, $0) })
+            pendingReminders = items.filter { $0.state == .scheduled }
+            arm(try archive.nextFollowUpDate())
+        } catch {
+            followUps = [:]
+            pendingReminders = []
+            retryFollowUps()
+        }
+    }
+
+    private func retryFollowUps() {
+        notify("Couldn’t check reminders. I’ll retry in a minute.", warning: true)
+        arm(Date.now.addingTimeInterval(60))
+    }
+
+    func catchUp() {
+        do {
+            let incoming = try archive.deliverDue()
+            guard !incoming.isEmpty else {
+                // A conditional brief can finish quietly. Its original
+                // message still needs to show the result of the check.
+                if let due = pendingReminders.first?.due, due <= .now { reloadFollowUps() }
+                else { arm(try archive.nextFollowUpDate()) }
+                return
+            }
+            let id = current.id
+            let here = incoming.filter { $0.botID == id }
+            arrived.formUnion(incoming.map(\.botID).filter { $0 != id || path.isEmpty })
+            if !here.isEmpty {
+                if hasLater || reading[id] != nil || findRequest != nil || sourceVisit != nil || expandedSourceID != nil {
+                    // Never tear down an active search or the reader's historical page.
+                    hasLater = true
+                } else {
+                    messages.append(contentsOf: here)
+                    trimWindow(to: messages.suffix(Self.windowSize))
+                    scrollRequest = .latest(UUID())
+                }
+            }
+            reloadFollowUps()
+            bots = try archive.bots()
+            if let bot = bots.first(where: { $0.id == id }) { current = bot }
+        } catch { retryFollowUps() }
+    }
+
+    func act(_ action: BotFollowUp.Action, on item: BotFollowUp) {
+        guard current.id == item.botID, followUps[item.messageID] == item else { return }
+        do { _ = try archive.act(on: item, action: action) }
+        catch { notify(error.localizedDescription, warning: true) }
+        reloadFollowUps()
+    }
+
+    func showReminder(_ item: BotFollowUp) {
+        guard current.id == item.botID, followUps[item.messageID] == item else { return }
+        do {
+            try reveal(item.messageID)
+            closeFind()
+            sourceVisit = nil
+            expandedSourceID = nil
+            scrollRequest = .later(item.messageID)
+        } catch { notify("Couldn’t open this reminder.", warning: true) }
     }
 
     func notify(_ text: String, warning: Bool = false) {

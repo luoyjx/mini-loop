@@ -66,6 +66,19 @@
         Back to answer
       </button>
       <form id="composer">
+        <div class="shortcuts">
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          <select id="starter" aria-label="Reminders and briefs" title="Reminders and briefs">
+            <option value="" disabled selected>Reminders and briefs</option>
+            <optgroup label="Try a message">
+              <option value="remind">Set a reminder</option>
+              <option value="offer">Suggest a follow-up</option>
+              <option value="brief">Get a project brief</option>
+              <option value="changes">Check for changes</option>
+              <option value="list">List reminders</option>
+            </optgroup>
+          </select>
+        </div>
         <textarea rows="1" enterkeyhint="send" aria-describedby="draft-limit"></textarea>
         <button type="submit" aria-label="Send message" disabled>
           <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>

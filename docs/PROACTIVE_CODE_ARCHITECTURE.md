@@ -2,7 +2,7 @@
 
 ## 摘要
 
-Proactive 0.4.11 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
+Proactive 0.5.0 用独立的 Bot 标识贯穿选择、草稿、消息顺序和历史查询。每个 Bot 只有一条可持续追加的对话。Apple 使用系统 SQLite，网页仅在当前浏览器保存。当前两端都使用本地演示回复。
 
 ## 当前代码入口
 
@@ -11,6 +11,7 @@ Proactive 0.4.11 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 | [WorkspaceView](../apple/Apps/Shared/WorkspaceView.swift) | 两栏或单栏导航，复用名称表单创建或重命名 Bot |
 | [ChatView](../apple/Apps/Shared/ChatView.swift) | 当前 Bot 的消息、分页与行内查找，高亮命中原文，发送时绑定 Bot 标识 |
 | [BotStore](../apple/Apps/Shared/BotStore.swift) | 恢复上次选择和草稿，限制分页窗口，切换时取消查找，拒绝旧输入框的迟到事件 |
+| [BotFollowUp](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotFollowUp.swift) | 仅解析新发送的指令，限定美式时间表达，验证跟进状态与用户操作 |
 | [BotArchive](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotArchive.swift) | 持久化 Bot、消息、草稿和当前选择，首次导入旧版主对话 |
 | [BotDatabase](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotDatabase.swift) | 系统 SQLite 连接、参数绑定、写事务和可取消的只读查找 |
 | [BotReply](../apple/Packages/ProactiveKit/Sources/ProactiveDomain/BotReply.swift) | 按需读取首条、末条或当前 Bot 的显式记录，按事项和记录类型应用已接受的日期或负责人更正 |
@@ -21,6 +22,16 @@ Proactive 0.4.11 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 1. 从输入框捕获 Bot 标识，核对它仍然被选中。名称经过规范化并检查重复。数据库查询只用标识选择对应历史。
 2. 在同一写事务内获取需要的上下文，生成规则回复，顺序写入两条消息并清空当前 Bot 草稿。写入失败则回滚，其他 Bot 不变。
 3. 当前窗口已包含末尾时直接追加。若仍有更晚的消息，Apple 端先备好最后 58 条，写入成功后与新一轮合并显示。发送和跳至最新使用单独的滚动请求，向后翻页不会强制回到底部。
+
+### 本地约定如何回到原 Bot
+
+1. **识别与保存**　`FollowUpCommand.parse` 和 `followUpReply` 只运行在新发送路径。使用原回执消息序号作为约定 ID。等待语句生成 `offered`，没有截止时间。明确指令或用户选定时间后进入 `scheduled`。改期、取消、完成和延后均需核对 Bot、当前按钮所在消息与原快照。
+2. **按需唤醒**　`BotStore` 只持有一个最近截止时间的可取消任务。网页 `armFollowUps` 只保留一个计时器。待排期为空时不轮询。最长一次休眠 60 秒，以便调整设备时间后恢复。打开和重新活跃时重新判定。导入和回放消息均不执行时间指令。
+3. **事务投递**　`bot_follow_ups` 按需创建，以部分索引查找可执行项。`deliverDue` 在写事务里再次查询，按到期时间与 ID 顺序处理。同一批次里每个 Bot 只折叠一次笔记。普通提醒写一条消息。简报写消息和 `bot_brief_sources` 的有序原文序号。两者都将控制点转到新消息，保留原始时间线、草稿、选择和读点。失败回滚后可重试。
+4. **检查与通知分开**　只有指定 `if anything changes` 的简报才在创建时存可见文本基线。比较一致标记 `unchanged`，无新消息，无 Bot 活动更新时间。改期保留基线，取消或执行清除基线。`delivered` 可以 `done` 或明确延后 15 分钟。已送达简报再次延后按最新信息重发。原引用不随新更正改变。
+5. **网页多标签页**　`changeHistory` 先协调写者，重新加载最新快照。`deliverFollowUps` 仅改候选副本，`save` 成功后才呈现。静默完成也需要写状态。`followUps` 引用消息的绝对下标，`briefSources` 保存当时引用的位置。定时写入继承上次主动选择的 Bot。只追加 `followUpDelivery` 消息时，保留旧页面引用对象、草稿和阅读位置。浏览器没有写入协调能力时仍可能发生竞争。
+
+[交互和边界](PROACTIVE_CAPABILITIES.md) · [实测与限制](audits/proactive-followup-2026-12-30.md)
 
 ### 按项目找回早期笔记
 
@@ -97,7 +108,7 @@ Proactive 0.4.11 用独立的 Bot 标识贯穿选择、草稿、消息顺序和�
 - **网页切换**　同源存储里的 `proactive:phone:selection:v1` 只保存 Bot 标识及当时的 `historyRevision`。切换时仍核对主记录，避免覆盖其他标签页的更新。重开时检查版本和 Bot 是否存在。旧记录的版本按空值处理。创建、改名或发送一旦写入成功，主记录换用新版本与当时的选择，旧选择自动失效。上一版网页仍能读到主记录中的历史。
 - **原生分页**　SQLite 使用现有 `(bot, seq)` 索引找出锚点后的局部上界，再逆序读取一页和少量边界行。查询不从对话末尾一路回溯。每次最多取 60 行，正反向翻页都只保留最近加载的 180 行。丢弃远端行时更新边界标志。跳至最新或成功发送后至多保留末尾 60 行。引用或回答离开窗口后也能凭序号重新定位。
 - **网页渲染**　`historyRange` 计算至多 180 条的区间。接近边缘时补入缺少的消息并移除远端节点。保留重叠节点、当前气泡的屏幕位置和原始下标。只有到达整段对话末尾才清掉阅读位置。
-- **限制**　Apple 恢复到同一条消息，网页还会尝试还原偏移。强制终止可能丢失尚未写入的滚动。网页启动仍解析完整 JSON，发送、创建或改名时仍保存主记录。包含记忆问题的页可能需要重放早期笔记。见[一万条消息的实测](audits/proactive-scale-2026-12-30.md)。
+- **限制**　Apple 恢复到同一条消息，网页还会尝试还原偏移。强制终止可能丢失尚未写入的滚动。网页启动仍解析完整 JSON，发送、创建、改名、变更约定或处理到期事项时仍保存主记录。包含记忆问题的页可能需要重放早期笔记。见[一万条消息的实测](audits/proactive-scale-2026-12-30.md)。
 
 ### 只变更显示名
 

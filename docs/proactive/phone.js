@@ -19,7 +19,7 @@ function load(raw, legacy, sample, at = now()) {
       if (typeof bot.id !== 'string' || !bot.id || ids.has(bot.id) || typeof bot.name !== 'string' ||
           !validName(bot.name) || bot.name.trim() !== bot.name || names.has(folded(bot.name)) ||
           typeof bot.draft !== 'string' || !Array.isArray(bot.messages) ||
-          !bot.messages.every(m => ['bot','user'].includes(m.role) && typeof m.text === 'string')) {
+          !bot.messages.every(m => ['bot','user'].includes(m.role) && typeof m.text === 'string') || !validateFollowUps(bot)) {
         throw new Error('Invalid conversation');
       }
       ids.add(bot.id);
@@ -67,19 +67,23 @@ function selectBot(state, id) {
 // creation supersedes that hint, even after a crash before any cleanup.
 function selectionStore(storage) {
   const key = 'proactive:phone:selection:v1';
-  let revision = null;
+  let revision = null, persistedID;
   function bind(snapshot, reopen = false) {
     revision = snapshot.historyRevision ?? null;
-    if (!reopen) return;
+    persistedID = snapshot.selectedID;
+    if (reopen) selectBot(snapshot, preferred());
+  }
+  function preferred() {
     try {
       const saved = JSON.parse(storage().getItem(key));
-      if (saved?.revision === revision) selectBot(snapshot, saved.id);
+      if (saved?.revision === revision) return saved.id;
     } catch { /* A damaged selection can never hide a valid transcript. */ }
+    return persistedID;
   }
   function remember(id) {
     storage().setItem(key, JSON.stringify({id, revision}));
   }
-  return {bind, remember};
+  return {bind, remember, preferred};
 }
 
 // Keep the local reply rules aligned with ProactiveDomain/BotReply.swift.
@@ -192,7 +196,13 @@ function memorySources(messages, start = 0, end = messages.length) {
   const questions = new Map();
   for (let i = Math.max(start, 1); i < end; i++) {
     const message = messages[i], previous = messages[i - 1];
-    if (message.role !== 'bot' || message.stamp || previous.role !== 'user') continue;
+    if (message.role !== 'bot' || message.stamp) continue;
+    if (Array.isArray(message.briefSources)) {
+      const notes = message.briefSources.filter(n => n < i && messages[n]?.role === 'user').map(n => messages[n]);
+      if (notes.length) sources.set(i, notes);
+      continue;
+    }
+    if (previous.role !== 'user') continue;
     const key = memoryQuestion(normalized(previous.text));
     if (key) questions.set(i, key);
   }
@@ -208,6 +218,171 @@ function memorySources(messages, start = 0, end = messages.length) {
     }
   }
   return sources;
+}
+
+function followUpTime(at) {
+  const date = new Date(at * 1000);
+  return date.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) +
+    ' at ' + date.toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', second:'2-digit'});
+}
+
+function afterDelay(at, count, unit) {
+  const seconds = Number(count) * {s:1, m:60, h:3600, d:86400}[unit[0].toLowerCase()];
+  return seconds > 0 && seconds <= 365 * 86400 ? at + seconds : null;
+}
+
+function localDue(at, tomorrow, hour, minute) {
+  const day = new Date(at * 1000);
+  const due = new Date(day.getFullYear(), day.getMonth(), day.getDate() + Number(tomorrow), hour, minute);
+  // Reject nonexistent wall times during a spring-forward transition.
+  if (due.getHours() !== hour || due.getMinutes() !== minute || due.getTime() <= at * 1000) return null;
+  return due.getTime() / 1000;
+}
+
+// Rebuild the current notes once per batch, just before posting. Keep absolute
+// source positions so later corrections never change a delivered brief.
+function briefWriter(bot, at) {
+  const history = memory();
+  bot.messages.forEach((message, index) => {
+    if (message.role === 'user') history.add({...message, index});
+  });
+  return topic => {
+    const answer = history.answer('topic:' + topicWords(topic));
+    const summary = answer?.text ?? 'I don’t have any saved notes about that in this chat.';
+    return {role:'bot', text:topic + ' brief\n' + summary, at, briefSources:answer?.sources.map(m => m.index) ?? []};
+  };
+}
+
+// Called only on a new submission, before appending either message of the pair.
+// Loading old chat, seeing a note or posting a reminder never executes commands.
+function followUpReply(bot, text, at) {
+  const respond = text => ({role:'bot', text, at});
+  function save(title, due, isBrief, onlyIfChanged = false) {
+    const id = bot.messages.length + 1;
+    const state = due === null ? 'offered' : 'scheduled';
+    const item = {id, botID:bot.id, messageID:id, state, title, due, isBrief};
+    if (onlyIfChanged) item.baseline = briefWriter(bot, at)(title).text;
+    bot.followUps = [...(bot.followUps ?? []), item];
+    if (due === null) return respond('Want me to remind you to follow up?');
+    if (onlyIfChanged) return respond('I’ll check the latest ' + title + ' notes in this chat on ' +
+      followUpTime(due) + ' or when you reopen the page. I’ll only post a brief if the summary changes.');
+    const label = isBrief ? title + ' brief scheduled' : 'Reminder set';
+    return respond(label + ' for ' + followUpTime(due) + '. I’ll post it in this chat, or when you reopen the page if it’s closed.');
+  }
+  if (/^(?:what are my reminders\??|list reminders\.?)$/i.test(text)) {
+    const pending = scheduledFollowUps(bot);
+    return respond(pending.length ? pending.map(item =>
+      '• ' + followUpTime(item.due) + ' — ' + item.title + (item.isBrief ? ' brief' : '') +
+      (item.baseline ? ' (only if changed)' : '')
+    ).join('\n') : 'No reminders scheduled in this chat.');
+  }
+  if (/^remind me(?: |$)/i.test(text)) {
+    const delay = text.match(/^remind me in ([0-9]+) (seconds?|minutes?|hours?|days?) to (.+)$/i);
+    const clock = text.match(/^remind me (today|tomorrow) at (0?[1-9]|1[0-2])(?::([0-5][0-9]))? (am|pm) to (.+)$/i);
+    const title = (delay?.[3] ?? clock?.[5] ?? '').trim();
+    const due = delay ? afterDelay(at, delay[1], delay[2]) : clock && localDue(at,
+      clock[1].toLowerCase() === 'tomorrow', Number(clock[2]) % 12 + (/pm/i.test(clock[4]) ? 12 : 0), Number(clock[3] ?? 0));
+    if (due !== null && /[\p{L}\p{N}]/u.test(title) && !/\p{Cc}/u.test(title)) return save(title, due, false);
+    return respond('No reminder set. Try “Remind me in 15 minutes to check the draft” or “Remind me tomorrow at 9:30 AM to call Legal.” Use a future time within 365 days.');
+  }
+  if (/^brief me on(?: |$)/i.test(text)) {
+    const brief = text.match(/^brief me on ([\p{L}\p{N}][\p{L}\p{N} '&’\-]*?)(?: in ([0-9]+) (seconds?|minutes?|hours?|days?)( if anything changes)?)?\.?$/iu);
+    const topic = brief?.[1].trim();
+    if (topic && !/\b(in|at|today|tomorrow|if)\b/i.test(topic)) {
+      if (!brief[2]) return briefWriter(bot, at)(topic);
+      const due = afterDelay(at, brief[2], brief[3]);
+      if (due !== null) return save(topic, due, true, !!brief[4]);
+    }
+    return respond('No brief scheduled. Try “Brief me on Atlas” or “Brief me on Atlas in 5 minutes.”');
+  }
+  const waiting = text.match(/^i['’]m waiting for ([\p{L}\p{N}][\p{L}\p{N} '&’\-]*)\.?$/iu);
+  if (waiting && !/\b(no|not|never|nothing|nobody|without|but|unless|except)\b|n['’]t\b/i.test(waiting[1])) {
+    return save('Follow up with ' + waiting[1].trim(), null, false);
+  }
+  return null;
+}
+
+function scheduledFollowUps(bot, through = Infinity) {
+  return (bot.followUps ?? []).filter(item => item.botID === bot.id && item.state === 'scheduled' && item.due <= through)
+    .sort((a, b) => a.due - b.due || a.id - b.id);
+}
+
+function changeFollowUp(bot, item, action, at) {
+  const current = bot.followUps?.find(row => row.id === item?.id);
+  if (!current || current.botID !== bot.id || current.botID !== item.botID ||
+      current.messageID !== item.messageID || current.state !== item.state || current.due !== item.due ||
+      current.title !== item.title || current.isBrief !== item.isBrief || current.baseline !== item.baseline) return false;
+  let state, due = item.due, baseline = item.baseline;
+  switch (item.state + '/' + action) {
+    case 'offered/hour': case 'scheduled/hour': state = 'scheduled'; due = at + 3600; break;
+    case 'offered/tomorrow': case 'scheduled/tomorrow':
+      state = 'scheduled';
+      due = localDue(at, true, 9, 0);
+      if (due === null) return false;
+      break;
+    case 'offered/dismiss': state = 'dismissed'; break;
+    case 'scheduled/cancel': state = 'canceled'; baseline = null; break;
+    case 'delivered/snooze': state = 'scheduled'; due = at + 900; break;
+    case 'delivered/done': state = 'done'; break;
+    default: return false;
+  }
+  bot.followUps = bot.followUps.map(row => row === current ? {...current, state, due, baseline} : row);
+  return true;
+}
+
+function deliverFollowUps(bot, at) {
+  const pending = scheduledFollowUps(bot, at);
+  if (!pending.length) return 0;
+  const completed = new Map(), messages = [];
+  let brief;
+  for (const item of pending) {
+    if (item.isBrief) brief ??= briefWriter(bot, at);
+    const message = item.isBrief ? brief(item.title) : {role:'bot', text:'Reminder: ' + item.title, at};
+    // Changes to citation positions alone should not interrupt the user.
+    if (item.isBrief && message.text === item.baseline) {
+      completed.set(item, {...item, state:'unchanged', baseline:null});
+      continue;
+    }
+    const messageID = bot.messages.length + messages.length;
+    completed.set(item, {...item, state:'delivered', messageID, baseline:null});
+    messages.push({...message, followUpDelivery:true});
+  }
+  if (messages.length) bot.messages = bot.messages.concat(messages);
+  bot.followUps = bot.followUps.map(item => completed.get(item) ?? item);
+  return messages.length;
+}
+
+function validateFollowUps(bot) {
+  if (bot.followUps !== undefined && !Array.isArray(bot.followUps)) return false;
+  const controls = new Set();
+  for (const item of bot.followUps ?? []) {
+    if (!item || item.botID !== bot.id || typeof item.isBrief !== 'boolean' ||
+        typeof item.title !== 'string' || !item.title.trim() || item.title.length > messageLimit) return false;
+    const {id, messageID, state, due} = item;
+    const first = bot.messages[id], current = bot.messages[messageID];
+    if (!Number.isSafeInteger(id) || !Number.isSafeInteger(messageID) || id > messageID ||
+        controls.has(id) || controls.has(messageID) || bot.messages[id - 1]?.role !== 'user' ||
+        first?.role !== 'bot' || first.followUpDelivery || current?.role !== 'bot') return false;
+    controls.add(id).add(messageID);
+    if (messageID !== id && (!current.followUpDelivery || item.isBrief !== Array.isArray(current.briefSources))) return false;
+    if (item.baseline != null && (state !== 'scheduled' || !item.isBrief || messageID !== id ||
+        typeof item.baseline !== 'string' || !item.baseline.startsWith(item.title + ' brief\n'))) return false;
+    if (state === 'unchanged' && (!item.isBrief || messageID !== id)) return false;
+    if (state === 'offered' || state === 'dismissed') {
+      if (due !== null || item.isBrief || messageID !== id) return false;
+    } else if (!['scheduled','canceled','delivered','done','unchanged'].includes(state) || !Number.isFinite(due) ||
+               Math.abs(due) > 8640000000000 || (messageID === id && (state === 'delivered' || state === 'done'))) return false;
+  }
+  return bot.messages.every((message, index) => {
+    if (message.followUpDelivery !== undefined && (message.followUpDelivery !== true || message.role !== 'bot')) return false;
+    const sources = message.briefSources;
+    if (sources === undefined) return true;
+    return message.role === 'bot' && Array.isArray(sources) && sources.length <= 3 && sources.every((id, i) => {
+      const source = bot.messages[id];
+      return Number.isSafeInteger(id) && id < (i ? sources[i - 1] : index) && source?.role === 'user' &&
+        !!(note(source.text.trim()) || source.dateCorrection === true || source.ownerCorrection === true);
+    });
+  });
 }
 
 function reply(message, name, previous) {
@@ -471,8 +646,9 @@ function send(state, at = now()) {
   const text = bot.draft.trim();
   if (!text || draftOverflow(bot.draft)) return false;
   const message = {role:'user', text, at};
-  const answer = reply(message, bot.name, bot.messages.filter(m => m.role === 'user'));
-  bot.messages.push(message, {role:'bot', text:answer, at});
+  const response = followUpReply(bot, text, at) ??
+    {role:'bot', text:reply(message, bot.name, bot.messages.filter(m => m.role === 'user')), at};
+  bot.messages.push(message, response);
   bot.draft = '';
   state.bots.splice(state.bots.indexOf(bot), 1);
   state.bots.unshift(bot);
@@ -483,21 +659,33 @@ function send(state, at = now()) {
 function sendDraft(state, commit) {
   const bot = selected(state);
   const next = {...state, bots:state.bots.map(b => b === bot ? {...b, messages:b.messages.slice()} : b)};
-  if (!send(next) || !commit(next, true)) return false;
+  if (!send(next, Date.now() / 1000) || !commit(next, true)) return false;
   state.bots = next.bots;
   return true;
 }
 
+function onlyDeliveriesSince(bot, count) {
+  return Number.isSafeInteger(count) && count >= 0 && count < bot.messages.length &&
+    bot.messages.slice(count).every(m => m.followUpDelivery === true);
+}
+
 // Source buttons and Back to answer retain object references. A write to
 // another bot must not invalidate those references or replace the current DOM.
-function retainConversation(current, next) {
+function retainConversation(current, next, allowDelivery = false) {
   const updated = selected(next);
   if (current.id !== updated.id || current.name !== updated.name ||
-      current.messages.length !== updated.messages.length) return false;
+      !(current.messages.length === updated.messages.length ||
+        (allowDelivery && onlyDeliveriesSince(updated, current.messages.length)))) return false;
   for (let i = 0; i < current.messages.length; i++) {
     const a = current.messages[i], b = updated.messages[i];
-    for (const key in a) if (a[key] !== b[key]) return false;
+    for (const key in a) {
+      if (a[key] === b[key]) continue;
+      if (key !== 'briefSources' || JSON.stringify(a[key]) !== JSON.stringify(b[key])) return false;
+    }
     for (const key in b) if (!Object.hasOwn(a, key)) return false;
+  }
+  if (current.messages.length < updated.messages.length) {
+    current.messages = current.messages.concat(updated.messages.slice(current.messages.length));
   }
   Object.assign(current, updated, {messages:current.messages});
   next.bots[next.bots.indexOf(updated)] = current;
@@ -548,8 +736,8 @@ function readingPositions(stream, latest, back, getStorage, page) {
   function restore(id) {
     try {
       const saved = JSON.parse(getStorage?.()?.getItem(key(id)) ?? 'null');
-      if (saved?.count === count() && Number.isInteger(saved.index) &&
-          saved.index >= 0 && saved.index < count() && Number.isFinite(saved.offset) &&
+      if (saved && (saved.count === count() || page?.canResume?.(saved.count)) && Number.isInteger(saved.index) &&
+          saved.index >= 0 && saved.index < saved.count && Number.isFinite(saved.offset) &&
           saved.offset < stream.clientHeight) return saved;
     } catch { /* A damaged or unavailable hint cannot block the chat. */ }
     return null;
@@ -703,7 +891,8 @@ function readingPositions(stream, latest, back, getStorage, page) {
   return {remember, scroll, resume, jump, flush, viewSource, backToAnswer, clearVisit};
 }
 
-if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, findMessages, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore, historyLock, retainConversation};
+if (typeof module === 'object' && module.exports) module.exports = {load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, findMessages, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore, historyLock, retainConversation,
+  followUpReply, changeFollowUp, deliverFollowUps, validateFollowUps};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
@@ -719,6 +908,10 @@ function startPhone() {
   const field = $('textarea'), sendButton = $('#composer button');
   const limitNote = $('#draft-limit');
   const latest = $('#latest');
+  const starter = $('#starter');
+  const examples = starter.querySelector('optgroup');
+  const arrived = new Set();
+  let wake, checking = false;
   const back = $('#back-answer');
   const findButton = $('#find-chat'), findBar = $('#find-bar'), query = $('#find-query');
   const older = $('#find-older'), newer = $('#find-newer'), counter = $('#find-count');
@@ -726,6 +919,7 @@ function startPhone() {
   const page = {
     first:0, end:0,
     get count() { return selected(state).messages.length; },
+    canResume:n => onlyDeliveriesSince(selected(state), n),
     center:showHistory,
     expand(line) {
       const button = line.nextElementSibling?.querySelector('[data-go="source"]');
@@ -758,7 +952,7 @@ function startPhone() {
     persistent = false;
     notice(message);
   }
-  function save(candidate = state, sending = false) {
+  function save(candidate = state, sending = false, passive = false) {
     if (!persistent) return true; // A storage-disabled demo can still run in memory.
     function failed(message) {
       if (sheet.open) $('#error').textContent = message;
@@ -767,6 +961,8 @@ function startPhone() {
     }
     try {
       const snapshot = {...candidate, historyRevision:revisionID()};
+      // A timer in a background tab must not steal the user's selection.
+      if (passive) selectBot(snapshot, selection.preferred());
       const next = drafts.serialize(snapshot, sending);
       // Narrow the race on hosts without either coordinator. This comparison is not
       // an atomic compare-and-swap on those hosts.
@@ -848,6 +1044,12 @@ function startPhone() {
     const last = bot.messages.at(-1);
     const content = element('span', 'preview');
     const line = element('span', 'line');
+    if (arrived.has(bot.id)) {
+      const dot = element('span', 'arrival');
+      dot.setAttribute('role', 'img');
+      dot.setAttribute('aria-label', 'New reminder');
+      line.append(dot);
+    }
     line.append(element('b', '', bot.name));
     if (last) line.append(element('small', '', timestamp(last, true)));
     const summary = element('span', 'summary');
@@ -896,9 +1098,199 @@ function startPhone() {
     if (open) setSource(open, false);
   }
 
+  // Store only deadlines. Always re-read the newest snapshot under the
+  // writer lock, then commit delivery, citations and state in one write.
+  function armFollowUps(retry = false) {
+    clearTimeout(wake);
+    if (checking) return;
+    let due = Infinity;
+    for (const bot of state.bots) for (const item of bot.followUps ?? []) {
+      if (item.state === 'scheduled') due = Math.min(due, item.due);
+    }
+    if (Number.isFinite(due)) {
+      const delay = Math.max(retry ? 15000 : 0, due * 1000 - Date.now());
+      wake = setTimeout(catchUp, Math.min(60000, Math.ceil(delay)));
+    }
+  }
+
+  async function catchUp() {
+    if (checking) return;
+    checking = true;
+    let retry = true;
+    try {
+      await changeHistory(() => {
+        const at = Date.now() / 1000;
+        const incoming = [], rest = [];
+        let quiet = false;
+        for (const bot of state.bots) {
+          const copy = {...bot};
+          if (deliverFollowUps(copy, at)) incoming.push(copy);
+          else if (bot.followUps !== copy.followUps) {
+            // Finishing without a post leaves activity order unchanged.
+            quiet = true;
+            rest.push(copy);
+          } else rest.push(bot);
+        }
+        if (incoming.length || quiet) {
+          const next = {...state, bots:incoming.concat(rest)};
+          if (!save(next, false, true)) return;
+          applyFollowUps(next);
+        }
+        retry = false;
+      });
+    } finally {
+      checking = false;
+      armFollowUps(retry);
+    }
+  }
+
+  function act(item, action) {
+    changeHistory(() => {
+      if (listing || state.selectedID !== item.botID) return;
+      const copy = {...selected(state)};
+      if (!changeFollowUp(copy, item, action, Date.now() / 1000)) return;
+      const next = {...state, bots:state.bots.map(bot => bot.id === copy.id ? copy : bot)};
+      if (!save(next)) return;
+      applyFollowUps(next);
+      armFollowUps();
+    });
+  }
+
+  function followUpLine(item) {
+    const box = element('div', 'follow-up');
+    box.dataset.index = item.messageID;
+    const status = {unchanged:'Checked · No changes', dismissed:'No reminder set', canceled:'Canceled', done:'Done'}[item.state];
+    if (status) box.append(element('small', '', status));
+    if (item.state === 'scheduled') {
+      box.append(element('small', 'due', 'Next · ' + followUpTime(item.due)));
+      const move = element('span', 'move', 'Change time ⌄');
+      const menu = element('select', '');
+      menu.setAttribute('aria-label', 'Change time · ' + item.title);
+      menu.append(new Option('Change time', ''), new Option('In 1 hour', 'hour'), new Option('Tomorrow, 9 AM', 'tomorrow'));
+      menu.firstElementChild.disabled = true;
+      menu.addEventListener('change', () => {
+        const action = menu.value;
+        menu.value = '';
+        if (action) act(item, action);
+      });
+      move.append(menu);
+      box.append(move);
+    }
+    const actions = {
+      offered:[['hour', 'In 1 hour'], ['tomorrow', 'Tomorrow, 9 AM'], ['dismiss', 'Dismiss']],
+      scheduled:[['cancel', 'Cancel reminder']],
+      delivered:[['done', 'Done'], ['snooze', 'Snooze 15 min']]
+    };
+    for (const [key, label] of actions[item.state] ?? []) {
+      const button = element('button', '', label);
+      button.dataset.followUp = key;
+      button.type = 'button';
+      button.setAttribute('aria-label', label + ' · ' + item.title);
+      button.addEventListener('click', () => act(item, key));
+      box.append(button);
+    }
+    return box;
+  }
+
+  function updateStarterState() {
+    examples.disabled = !!field.value;
+    starter.disabled = examples.disabled && !starter.querySelector('.pending');
+  }
+
+  function updateShortcuts(bot) {
+    starter.querySelector('.pending')?.remove();
+    const pending = scheduledFollowUps(bot);
+    if (pending.length) {
+      const group = element('optgroup', 'pending');
+      group.label = 'Jump to reminder';
+      for (const item of pending) {
+        const title = item.title + (item.isBrief ? ' brief' : '');
+        group.append(new Option(title + ' · ' + followUpTime(item.due), 'jump:' + item.id));
+      }
+      starter.append(group);
+    }
+    starter.value = '';
+    updateStarterState();
+  }
+
+  starter.addEventListener('change', () => {
+    const command = starter.value;
+    starter.value = '';
+    if (listing || sheet.open) return;
+    if (command.startsWith('jump:')) {
+      const item = scheduledFollowUps(selected(state)).find(entry => command === 'jump:' + entry.id);
+      if (!item) return;
+      closeSource();
+      closeFind();
+      showHistory(item.messageID);
+      const line = $('#log .follow-up[data-index="' + item.messageID + '"]');
+      if (!line) return;
+      line.tabIndex = -1;
+      line.focus({preventScroll:true});
+      line.scrollIntoView({block:'center'});
+      reading.remember(item.botID);
+      return;
+    }
+    const template = {
+      remind:'Remind me in 10 seconds to review the launch brief.',
+      offer:'I’m waiting for Legal to approve the Atlas brief.',
+      brief:'Brief me on Atlas',
+      changes:'Brief me on Atlas in 10 seconds if anything changes',
+      list:'What are my reminders?'
+    }[command];
+    if (!template || field.value) return;
+    closeFind();
+    field.value = template;
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+    field.focus();
+  });
+
+  function markArrivals(next) {
+    for (const updated of next.bots) {
+      if (!listing && updated.id === state.selectedID) continue;
+      const bot = state.bots.find(b => b.id === updated.id);
+      if (bot && onlyDeliveriesSince(updated, bot.messages.length)) arrived.add(updated.id);
+    }
+  }
+
+  // Preserve message and source object identity, the editor, and find/quote
+  // navigation. On a passive arrival only follow the tail if already there.
+  function applyFollowUps(next) {
+    markArrivals(next);
+    const bot = selected(state);
+    const newer = selected(next);
+    const delivery = newer.messages.length > bot.messages.length;
+    if (bot !== newer) {
+      Object.assign(bot, newer);
+      next.bots[next.bots.indexOf(newer)] = bot;
+    }
+    state = next;
+    if (listing) render();
+    else if (bot !== newer) syncControls(delivery);
+  }
+
+  function syncControls(delivery) {
+    const bot = selected(state);
+    const items = new Map((bot.followUps ?? []).map(item => [item.messageID, item]));
+    const wasReading = !latest.hidden || !back.hidden || !findBar.hidden ||
+      !!$('#log [data-go="source"][aria-expanded="true"]');
+    for (const el of stream.querySelectorAll('.follow-up')) {
+      const item = items.get(Number(el.dataset.index));
+      if (item) el.replaceWith(followUpLine(item));
+      else el.remove();
+    }
+    updateShortcuts(bot);
+    if (delivery && wasReading) {
+      latest.hidden = !back.hidden;
+      reading.remember(bot.id);
+    } else if (!wasReading) reading.jump(bot.id, false);
+    else reading.resume(bot.id);
+  }
+
   function messageFragment(bot, start, end) {
     const fragment = document.createDocumentFragment();
     const sources = memorySources(bot.messages, start, end);
+    const items = new Map((bot.followUps ?? []).map(item => [item.messageID, item]));
     for (let i = start; i < end; i++) {
       const message = bot.messages[i];
       const previous = bot.messages[i - 1];
@@ -922,6 +1314,7 @@ function startPhone() {
         box.dataset.index = i;
         fragment.append(box);
       }
+      if (items.has(i)) fragment.append(followUpLine(items.get(i)));
     }
     return fragment;
   }
@@ -1013,6 +1406,7 @@ function startPhone() {
       field.style.height = 'auto';
       field.style.height = field.scrollHeight + 'px';
     }
+    updateStarterState();
     const excess = draftOverflow(field.value);
     sendButton.disabled = composer.hasAttribute('aria-busy') || excess > 0 || !field.value.trim();
     field.setAttribute('aria-invalid', String(excess > 0));
@@ -1076,6 +1470,7 @@ function startPhone() {
       log.append(empty);
     }
     updateIdentity(bot);
+    updateShortcuts(bot);
     field.value = bot.draft;
     resizeField();
     reading.resume(bot.id);
@@ -1117,6 +1512,8 @@ function startPhone() {
           if (box.offsetHeight + answer.offsetHeight > stream.clientHeight) {
             // Leave the first source and its controls reachable for a long answer.
             button.scrollIntoView({block:'start'});
+          } else if (box.nextElementSibling?.classList.contains('follow-up') && !box.nextElementSibling.nextElementSibling) {
+            stream.scrollTop = stream.scrollHeight;
           } else if (box.nextElementSibling) box.scrollIntoView({block:'nearest'});
           else stream.scrollTop = stream.scrollHeight;
         }
@@ -1141,6 +1538,7 @@ function startPhone() {
       case 'open': {
         const id = button.dataset.id;
         if (!selectBot(state, id)) return;
+        arrived.delete(id);
         if (persistent) {
           try {
             // Ignore a stale switch when another tab has replaced the snapshot.
@@ -1271,6 +1669,8 @@ function startPhone() {
         field.value = '';
         resizeField();
         reading.jump(id);
+        updateShortcuts(selected(state));
+        armFollowUps();
       });
     } finally {
       composer.removeAttribute('aria-busy');
@@ -1287,9 +1687,11 @@ function startPhone() {
   }
   fit();
   render();
+  armFollowUps();
   // The browser can restore a raw scroll offset as it first presents the
   // page. Only the bot's absolute message index identifies the right row.
   window.addEventListener('pageshow', () => {
+    armFollowUps();
     if (!listing) reading.resume(state.selectedID);
   }, {once:true});
   stream.addEventListener('scroll', () => {
@@ -1298,6 +1700,7 @@ function startPhone() {
   window.addEventListener('pagehide', reading.flush);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) reading.flush();
+    else armFollowUps();
   });
   // Covers rotation, keyboard changes, and a growing multiline composer.
   new ResizeObserver(() => {
@@ -1311,20 +1714,27 @@ function startPhone() {
     next.bots.forEach(drafts.restore);
     draftNotice();
     const current = selected(state);
+    selection.bind(next);
+    markArrivals(next);
     selectBot(next, current.id);
     const updated = selected(next);
-    const unchanged = !listing && retainConversation(current, next);
+    const delivery = onlyDeliveriesSince(updated, current.messages.length);
+    const changed = JSON.stringify(current.followUps) !== JSON.stringify(updated.followUps);
+    const unchanged = !listing && retainConversation(current, next, true);
     if (!unchanged) {
       reading.flush();
       if (!listing) reading.remember(current.id, false);
     }
     state = next;
     stored = raw;
-    selection.bind(next);
+    armFollowUps();
     if (!unchanged) render();
-    else if (field.value !== updated.draft) {
-      field.value = updated.draft;
-      resizeField();
+    else {
+      if (field.value !== updated.draft) {
+        field.value = updated.draft;
+        resizeField();
+      }
+      if (delivery || changed) syncControls(delivery);
     }
     if (sheet.open) validateName();
   }

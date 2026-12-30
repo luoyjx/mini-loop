@@ -572,6 +572,77 @@ func runInterfaceCheck(_ space: BotStore) {
             guard agendaOffsets[0] > agendaOffsets[1] + 250, agendaOffsets[1] > agendaOffsets[2] + 600,
                   agendaOffsets[2] < 100 else { throw BotError.storage }
             print("PASS: Command-F, case folding, 120-line message targets and preserved reading position")
+            try space.create("Atlas launch")
+            let atlas = space.current.id
+            say("I’m waiting for Legal to approve the Atlas brief.")
+            try await capture("follow-up")
+            guard let offer = space.followUps.values.first, offer.state == .offered,
+                  space.pendingReminders.isEmpty else { throw BotError.storage }
+            space.act(.tomorrow, on: offer)
+            guard let scheduled = space.pendingReminders.first else { throw BotError.storage }
+            space.act(.dismiss, on: offer) // a stale control
+            guard space.pendingReminders.first == scheduled else { throw BotError.storage }
+            space.act(.hour, on: scheduled)
+            guard let changed = space.pendingReminders.first, changed.due != scheduled.due else { throw BotError.storage }
+            try await capture("follow-moved")
+            space.act(.cancel, on: changed)
+            guard space.pendingReminders.isEmpty, space.followUps[offer.id]?.state == .canceled
+            else { throw BotError.storage }
+            main.setContentSize(NSSize(width: 1080, height: 740))
+            say("Remember that Maya owns Atlas.")
+            say("Remember that the Atlas review date is May 8.")
+            say("Brief me on Atlas in 2 seconds")
+            say("Actually, Jordan Lee owns Atlas.")
+            space.updateDraft("Send the notes after the meeting", for: atlas)
+            try await capture("brief-queued")
+            for _ in 0..<40 where space.pendingReminders.count > 0 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            guard let brief = space.messages.last, brief.text.contains("Jordan Lee"),
+                  !brief.text.contains("Maya"), brief.sources.count == 2,
+                  let delivered = space.followUps[brief.id], delivered.state == .delivered,
+                  space.draft == "Send the notes after the meeting" else { throw BotError.storage }
+            try await capture("brief-due")
+            space.toggleSource(for: brief)
+            try await capture("brief-sources")
+            space.act(.snooze, on: delivered)
+            guard let snoozed = space.pendingReminders.first, snoozed.messageID == brief.id
+            else { throw BotError.storage }
+            space.act(.cancel, on: snoozed)
+            say("Remind me in 1 second to share the launch notes.")
+            try switchTo(agenda)
+            space.act(.done, on: delivered)
+            try await Task.sleep(for: .milliseconds(1350))
+            guard space.arrived.contains(atlas), space.current.id == agenda, space.draft == "Ask Maya for the latest agenda"
+            else { throw BotError.storage }
+            try switchTo(atlas)
+            space.catchUp()
+            guard let due = space.messages.last, due.text == "Reminder: share the launch notes.",
+                  let latestItem = space.followUps[due.id], latestItem.state == .delivered,
+                  !space.arrived.contains(atlas), space.messages.filter({ $0.text == due.text }).count == 1
+            else { throw BotError.storage }
+            space.act(.done, on: latestItem)
+            guard space.followUps[due.id]?.state == .done else { throw BotError.storage }
+            print("PASS: local consent, cancel, latest cited brief, snooze, draft, cross-bot delivery and completion")
+            say("Brief me on Atlas in 1 second if anything changes")
+            let beforeCheck = space.messages
+            try await Task.sleep(for: .milliseconds(1400))
+            guard space.pendingReminders.isEmpty, space.messages == beforeCheck,
+                  let checked = space.messages.last, space.followUps[checked.id]?.state == .unchanged
+            else { throw BotError.storage }
+            try await capture("follow-quiet")
+            say("Brief me on Atlas in 1 second if anything changes")
+            say("Actually, Casey owns Atlas.")
+            space.openFind()
+            space.find("Maya owns Atlas", in: atlas)
+            try await Task.sleep(for: .milliseconds(1450))
+            guard space.pendingReminders.isEmpty, space.hasLater, space.findSelection != nil,
+                  space.findText == "Maya owns Atlas", space.messages.last?.text.contains("Got it") == true
+            else { throw BotError.storage }
+            space.jumpToLatest()
+            guard let update = space.messages.last, update.text.contains("Casey owns Atlas."),
+                  space.followUps[update.id]?.state == .delivered else { throw BotError.storage }
+            print("PASS: reschedule, quiet check, change alert, search preserved while due and jump to delivery")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

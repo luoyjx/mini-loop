@@ -1089,3 +1089,252 @@ test('deferred startup postpones the first reading measurement until the page ha
   document.querySelector = () => { throw reached; };
   assert.throws(waiting, err => err === reached);
 });
+
+const {followUpReply, changeFollowUp, deliverFollowUps, validateFollowUps} = require('./phone.js');
+
+test('reminders accept bounded delays and precise local times, never guessing at an invalid request', () => {
+  const at = new Date(2026, 11, 31, 8, 45).getTime() / 1000;
+  for (const [when, due] of [
+    ['in 1 second', at + 1], ['in 20 minutes', at + 1200], ['in 5 hours', at + 18000],
+    ['in 365 days', at + 365 * 86400], ['today at 9 AM', new Date(2026, 11, 31, 9).getTime() / 1000],
+    ['today at 12:30 pm', new Date(2026, 11, 31, 12, 30).getTime() / 1000],
+    ['tomorrow at 12 AM', new Date(2027, 0, 1).getTime() / 1000],
+    ['tomorrow at 09:15 PM', new Date(2027, 0, 1, 21, 15).getTime() / 1000]
+  ]) {
+    const bot = selected(fresh());
+    const confirmation = followUpReply(bot, 'Remind me ' + when + ' to call Legal.', at);
+    assert.match(confirmation.text, /Reminder set for .*in this chat/);
+    assert.deepEqual(bot.followUps, [{id:2, botID:bot.id, messageID:2, title:'call Legal.', due, isBrief:false, state:'scheduled'}]);
+    assert.equal(bot.messages.length, 1, 'the caller appends the new pair');
+  }
+  const bot = selected(fresh());
+  const beforeClockChange = new Date(2027, 2, 13, 12).getTime() / 1000;
+  if (new Date(2027, 2, 14, 2, 30).getHours() !== 2) {
+    const missingHour = followUpReply(bot, 'Remind me tomorrow at 2:30 AM to call Legal', beforeClockChange);
+    assert.match(missingHour.text, /^No reminder set/);
+  }
+  for (const when of ['today at 8:45 AM', 'today at 1 AM', 'tomorrow at 9:60 AM', 'tomorrow at 13 PM',
+    'at 8', 'in 0 days', 'in -1 hour', 'in 1.5 hours', 'in 31536001 seconds', 'in 999999999999999999 days']) {
+    assert.match(followUpReply(bot, 'Remind me ' + when + ' to call Legal', at).text, /^No reminder set/);
+  }
+  for (const text of ['Remind me', 'Remind me in 3 seconds to ...', 'Remind me in 3 seconds to review\nthen send']) {
+    assert.match(followUpReply(bot, text, at).text, /^No reminder set/);
+  }
+  for (const text of ['Brief me on Atlas in 0 days', 'Brief me on Atlas in 1 week', 'Brief me on Atlas tomorrow']) {
+    assert.match(followUpReply(bot, text, at).text, /^No brief scheduled/);
+  }
+  assert.equal(bot.followUps, undefined);
+});
+
+test('waiting offers stay inert until accepted, reject stale actions and respect the next local morning', () => {
+  const state = fresh(), bot = selected(state);
+  for (const text of ["I'm waiting for Legal?", "I'm waiting for nobody.", "I'm waiting for Legal but not Sam.",
+    'I’m waiting for Legal. Contact Sam.', 'I’m waiting for Legal\nand Ops', 'Remember that I’m waiting for Legal.',
+    'Tell me about “Remind me in 5 minutes to call Legal”']) {
+    assert.equal(followUpReply(bot, text, 1200), null);
+  }
+  assert.equal(say(state, 'I’m waiting for Legal to approve the Atlas brief.'), 'Want me to remind you to follow up?');
+  const [offer] = bot.followUps;
+  assert.equal(offer.due, null);
+  assert.equal(say(state, 'What are my reminders?'), 'No reminders scheduled in this chat.');
+  assert.equal(deliverFollowUps(bot, 12000), 0);
+  const at = new Date(2027, 2, 13, 22).getTime() / 1000;
+  const count = bot.messages.length;
+  assert.equal(changeFollowUp(bot, offer, 'snooze', at), false);
+  assert.ok(changeFollowUp(bot, {...offer}, 'tomorrow', at));
+  assert.equal(bot.followUps[0].due, new Date(2027, 2, 14, 9).getTime() / 1000);
+  assert.equal(bot.messages.length, count);
+  assert.equal(offer.state, 'offered');
+  assert.equal(changeFollowUp(bot, offer, 'hour', at), false);
+  assert.ok(changeFollowUp(bot, bot.followUps[0], 'cancel', at));
+  say(state, "I'm waiting for Legal.");
+  assert.ok(changeFollowUp(bot, bot.followUps[1], 'dismiss', at));
+  assert.equal(deliverFollowUps(selected(reopen(state)), at + 86400), 0);
+  say(state, "I'm waiting for Finance.");
+  assert.ok(changeFollowUp(bot, bot.followUps[2], 'hour', at));
+  assert.equal(bot.followUps[2].due, at + 3600);
+});
+
+test('overdue reminders post once in time order to their original bot and only the latest controls work', () => {
+  const state = fresh(), bot = selected(state);
+  say(state, 'Remind me in 2 minutes to call Legal');
+  say(state, 'Remind me in 1 second to check the brief');
+  say(state, 'Remind me in 1 second to contact Sam');
+  assert.match(say(state, 'List reminders'), /check the brief\n.*contact Sam\n.*call Legal/);
+  assert.ok(createBot(state, 'Elsewhere'));
+  say(state, 'Remind me in 2 minutes to call Legal');
+  assert.doesNotMatch(say(state, 'What are my reminders?'), /check the brief/);
+  assert.equal(changeFollowUp(selected(state), bot.followUps[0], 'cancel', 1200), false);
+  const copy = reopen(state);
+  const hidden = copy.bots.find(b => b.id === bot.id);
+  hidden.draft = 'Unsent';
+  assert.equal(deliverFollowUps(hidden, 1200), 0);
+  assert.equal(deliverFollowUps(hidden, 1400), 3);
+  assert.equal(hidden.draft, 'Unsent');
+  assert.equal(selected(copy).followUps[0].state, 'scheduled');
+  assert.deepEqual(hidden.messages.slice(-3).map(m => m.text), [
+    'Reminder: check the brief', 'Reminder: contact Sam', 'Reminder: call Legal'
+  ]);
+  const delivered = hidden.followUps[0];
+  assert.equal(delivered.messageID, hidden.messages.length - 1);
+  assert.deepEqual(hidden.messages[delivered.messageID], {role:'bot', text:'Reminder: call Legal', at:1400, followUpDelivery:true});
+  assert.equal(deliverFollowUps(hidden, 1400), 0);
+  assert.ok(changeFollowUp(hidden, delivered, 'snooze', 1400));
+  assert.equal(changeFollowUp(hidden, delivered, 'snooze', 1400), false);
+  assert.equal(deliverFollowUps(hidden, 2299), 0);
+  assert.equal(deliverFollowUps(hidden, 2300), 1);
+  assert.equal(changeFollowUp(hidden, delivered, 'done', 2300), false);
+  assert.ok(changeFollowUp(hidden, hidden.followUps[0], 'done', 2300));
+  assert.ok(selectBot(copy, hidden.id));
+  assert.equal(deliverFollowUps(selected(reopen(copy)), 10000), 0);
+});
+
+test('a brief reads current notes at delivery, keeps three original sources and never borrows from another bot', () => {
+  const state = fresh(), bot = selected(state);
+  say(state, 'Remember that Maya owns Atlas.');
+  say(state, 'Brief me on Atlas.');
+  const immediate = bot.messages.at(-1);
+  assert.deepEqual(immediate.briefSources, [1]);
+  assert.match(immediate.text, /Maya owns Atlas/);
+  say(state, 'Brief me on Atlas in 5 seconds');
+  say(state, 'Remember that Atlas requires a kickoff.');
+  say(state, 'Remember that Atlas uses the blue logo.');
+  say(state, 'Remember that Atlas ships Friday.');
+  say(state, 'Actually, Jordan owns Atlas.');
+  say(state, 'Remember that AtlasX costs $99.');
+  const restored = reopen(state);
+  const reopened = selected(restored);
+  assert.equal(deliverFollowUps(reopened, 1205), 1);
+  const message = reopened.messages.at(-1);
+  assert.match(message.text, /Jordan owns Atlas\.\n.*ships Friday\.\n.*blue logo/);
+  assert.doesNotMatch(message.text, /Maya|kickoff|AtlasX/);
+  assert.deepEqual(message.briefSources, [13, 11, 9]);
+  assert.deepEqual(reopened.messages[4], immediate);
+  assert.ok(validateFollowUps(reopened));
+  const [first] = reopened.followUps;
+  assert.ok(changeFollowUp(reopened, first, 'snooze', 1205));
+  reopened.draft = 'Correction: Ari now owns Atlas.';
+  assert.ok(send(restored, 1210));
+  const again = selected(reopen(restored));
+  assert.equal(deliverFollowUps(again, 2105), 1);
+  assert.deepEqual(again.messages[first.messageID], message);
+  assert.deepEqual(again.messages.at(-1).briefSources, [first.messageID + 1, 11, 9]);
+  assert.match(again.messages.at(-1).text, /Ari owns Atlas/);
+  assert.ok(validateFollowUps(again));
+  assert.ok(createBot(state, 'Other'));
+  assert.match(say(state, 'Brief me on Atlas'), /don’t have any saved notes/);
+  assert.deepEqual(selected(state).messages.at(-1).briefSources, []);
+});
+
+test('old commands are inert and corrupted follow-ups or brief citations fail validation', () => {
+  const state = fresh(), bot = selected(state);
+  bot.messages.push({role:'user', text:'Remind me in 5 seconds to call Legal', at:1000});
+  assert.ok(validateFollowUps(bot));
+  assert.equal(deliverFollowUps(selected(reopen(state)), 1100), 0);
+  say(state, 'Remember that Atlas ships Friday.');
+  say(state, 'Brief me on Atlas in 1 second');
+  assert.equal(deliverFollowUps(bot, 1201), 1);
+  assert.ok(validateFollowUps(bot));
+  for (const change of [{botID:'another'}, {state:'unknown'}, {due:null}, {id:0}, {messageID:10}, {isBrief:false}]) {
+    assert.equal(validateFollowUps({...bot, followUps:[{...bot.followUps[0], ...change}]}), false);
+  }
+  for (const followUps of [null, {}, [null], [bot.followUps[0], bot.followUps[0]]]) {
+    assert.equal(validateFollowUps({...bot, followUps}), false);
+  }
+  for (const bad of [[-1], [1], [2, 2], [3], [9999], '2']) {
+    const copy = selected(reopen(state));
+    copy.messages.at(-1).briefSources = bad;
+    assert.equal(validateFollowUps(copy), false);
+  }
+});
+
+test('a conditional brief closes quietly when the visible summary is unchanged across bots and reloads', () => {
+  const state = fresh(), bot = selected(state);
+  say(state, 'Remember that Maya owns Atlas.');
+  assert.match(say(state, 'Brief me on Atlas in 10 minutes if anything changes.'), /only post a brief if the summary changes/);
+  assert.equal(bot.followUps[0].baseline, 'Atlas brief\nMaya owns Atlas.');
+  assert.match(say(state, 'List reminders'), /Atlas brief \(only if changed\)/);
+  say(state, 'Actually, Jordan owns Atlas.');
+  say(state, 'Actually, Maya owns Atlas.');
+  say(state, 'Remember that AtlasX ships Friday.');
+  assert.ok(createBot(state, 'Other'));
+  say(state, 'Remember that Atlas ships Friday.');
+  const restored = reopen(state);
+  const hidden = restored.bots.find(b => b.id === bot.id);
+  const {messages, followUps} = hidden;
+  assert.equal(deliverFollowUps(hidden, 1799), 0);
+  assert.equal(hidden.followUps, followUps);
+  assert.equal(deliverFollowUps(hidden, 1800), 0);
+  assert.equal(hidden.messages, messages);
+  assert.notEqual(hidden.followUps, followUps);
+  assert.equal(hidden.followUps[0].state, 'unchanged');
+  assert.equal(hidden.followUps[0].baseline, null);
+  assert.equal(followUps[0].state, 'scheduled');
+  assert.equal(changeFollowUp(hidden, followUps[0], 'hour', 1801), false);
+  assert.ok(selectBot(restored, bot.id));
+  const next = reopen(restored);
+  assert.equal(say(next, 'What are my reminders?'), 'No reminders scheduled in this chat.');
+  say(next, 'Remember that Atlas ships Monday.');
+  assert.equal(deliverFollowUps(selected(next), 5000), 0);
+});
+
+test('mixed checks count only posted messages and a snoozed conditional brief always returns', () => {
+  const state = fresh(), bot = selected(state);
+  say(state, 'Brief me on Atlas in 1 second if anything changes');
+  say(state, 'Brief me on Orbit in 1 second IF ANYTHING CHANGES.');
+  say(state, 'Remind me in 1 second to call Finance');
+  say(state, 'Remember that Orbit ships Friday.');
+  const start = bot.messages.length;
+  assert.equal(deliverFollowUps(bot, 1201), 2);
+  const [quiet, posted, reminder] = bot.followUps;
+  assert.equal(quiet.state, 'unchanged');
+  assert.equal(posted.state, 'delivered');
+  assert.equal(posted.messageID, start);
+  assert.equal(posted.baseline, null);
+  assert.equal(reminder.messageID, start + 1);
+  assert.deepEqual(bot.messages[start].briefSources, [start - 2]);
+  assert.equal(bot.messages[start].text, 'Orbit brief\nOrbit ships Friday.');
+  assert.ok(changeFollowUp(bot, posted, 'snooze', 1201));
+  const next = selected(reopen(state));
+  assert.equal(deliverFollowUps(next, 2101), 1);
+  assert.equal(next.messages.at(-1).text, bot.messages[start].text);
+  assert.ok(validateFollowUps(next));
+});
+
+test('rescheduling moves the original deadline and preserves the summary from before a correction', () => {
+  const state = fresh(), bot = selected(state);
+  say(state, 'Remember that Maya owns Atlas.');
+  say(state, 'Brief me on Atlas in 1 hour if anything changes');
+  const [original] = bot.followUps;
+  say(state, 'Actually, Jordan owns Atlas.');
+  assert.equal(changeFollowUp(bot, {...original, baseline:null}, 'hour', 1220), false);
+  assert.ok(changeFollowUp(bot, original, 'hour', 1220.125));
+  assert.equal(bot.followUps[0].due, 4820.125);
+  assert.equal(bot.followUps[0].baseline, original.baseline);
+  assert.equal(changeFollowUp(bot, original, 'cancel', 1230), false);
+  const next = selected(reopen(state));
+  assert.equal(deliverFollowUps(next, 4820.124), 0);
+  assert.equal(deliverFollowUps(next, 4820.125), 1);
+  assert.match(next.messages.at(-1).text, /Jordan owns Atlas/);
+  say(state, 'Remind me in 1 day to call Legal');
+  const at = new Date(2027, 2, 13, 22).getTime() / 1000;
+  assert.ok(changeFollowUp(bot, bot.followUps[1], 'tomorrow', at));
+  assert.equal(bot.followUps[1].due, new Date(2027, 2, 14, 9).getTime() / 1000);
+});
+
+test('conditional briefs reject incomplete schedules, release canceled baselines and validate saved state', () => {
+  const state = fresh(), bot = selected(state);
+  for (const suffix of ['if anything changes', 'in 0 hours if anything changes', 'in 1 day if', 'in 5 minutes if it changes']) {
+    assert.match(say(state, 'Brief me on Atlas ' + suffix), /^No brief scheduled/);
+  }
+  assert.equal(bot.followUps, undefined);
+  say(state, 'Brief me on Atlas in 1 day if anything changes');
+  const [item] = bot.followUps;
+  for (const patch of [{baseline:1}, {baseline:'unrelated'}, {isBrief:false}, {state:'unchanged'}]) {
+    assert.equal(validateFollowUps({...bot, followUps:[{...item, ...patch}]}), false);
+  }
+  assert.ok(changeFollowUp(bot, item, 'cancel', 1201));
+  assert.equal(bot.followUps[0].baseline, null);
+  assert.ok(validateFollowUps(bot));
+  assert.equal(deliverFollowUps(selected(reopen(state)), 90000), 0);
+});

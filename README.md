@@ -275,7 +275,15 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-30**, baseline `22e47f7`. The
+Architecture review **2026-12-30**, baseline `e7dd89e`. The
+[Proactive client](apple/README.md) and phone preview keep one-time
+reminders and cited briefs in the originating bot’s conversation.
+A suggestion waits for consent. A change-only check may finish quietly.
+Delivery runs locally while active or on return. See the
+[capability study](docs/PROACTIVE_CAPABILITIES.md) and
+[verification record](docs/audits/proactive-followup-2026-12-30.md).
+
+Previous review **2026-12-30**, baseline `22e47f7`. The
 [Proactive client](apple/README.md) can find a message anywhere in the
 current bot's history. Both clients keep up to 180 messages on screen or
 nearby. The web preview coordinates changes from multiple tabs.
@@ -2123,13 +2131,13 @@ flowchart LR
     subgraph Proactive["Proactive · one continuous conversation per bot"]
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
-        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot search and message seek"]
-        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>ordered sources"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return"]
+        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot search and message seek<br/>deadlines and brief source IDs"]
+        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>follow-ups and cited briefs"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return<br/>local in-chat reminders"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return"]
-        AppleUI -->|select, find or rename| AppleDomain
-        AppleDomain -->|read, search and save| AppleStore
+        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return<br/>local in-chat reminders"]
+        AppleUI -->|chat, edit or wake| AppleDomain
+        AppleDomain -->|search and commit turns or delivery| AppleStore
         AppleJSON -->|import once| AppleStore
         AppleUI -->|Mac menu| ApplePreview
         ApplePreview -->|static files| PhoneWeb
@@ -2216,6 +2224,24 @@ Switching bots, changing the disclosure or sending clears this temporary
 return point. No new stored copies or indexes are needed.
 A handoff updates the local note. It does not notify anyone or assign work in
 an external system.
+
+**Local follow-ups.** The clock in the composer inserts an editable example
+or links to a pending reminder. Only a newly sent command or an explicit
+choice under an offer can set a deadline. Each client wakes for its earliest
+deadline and catches up on return. The device’s local clock determines the
+instant at creation. In the Apple archive, `bot_follow_ups` holds the original
+reply ID, bot, next deadline, state, optional comparison text and current
+control message. A due write updates the state and appends the message
+in one transaction. A conditional brief with unchanged text finishes
+silently. Only a posted result advances bot activity. A brief records the
+ordered message IDs of the notes it actually used in `bot_brief_sources`.
+Both tables are created on demand.
+
+The phone preview stores `followUps` and absolute `briefSources` indices
+in the existing browser snapshot. Deadline checks run through the same
+writer coordination as ordinary turns. Passive arrivals leave the draft,
+selection and a historical viewport intact. Neither client registers
+system alerts or runs a server scheduler.
 
 The macOS 14+ app and the unverified iOS 17+ target share SwiftUI source.
 On each device, `bots-v1.sqlite` stores the bot list, selected bot, drafts,

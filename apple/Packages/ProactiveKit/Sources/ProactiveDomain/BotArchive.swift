@@ -110,6 +110,8 @@ public final class BotArchive {
                 }
                 try db.run("PRAGMA user_version = 1")
             }
+        } else {
+            try upgradeFollowUpsIfNeeded()
         }
     }
 
@@ -190,8 +192,7 @@ public final class BotArchive {
 
     // Keep the original v1 schema untouched until someone reads earlier messages.
     private func hasReadingPositions() throws -> Bool {
-        let sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_positions'"
-        return try db.read(sql) { _ in true }.first == true
+        try hasTable("reading_positions")
     }
 
     public func readingPositions() throws -> [String: Int64] {
@@ -297,6 +298,7 @@ public final class BotArchive {
         // One look-behind row covers a page starting with the bot's answer.
         var page = try rows(for: id, before: cursor, limit: limit + 1)
         try attachMemorySources(to: &page, for: id)
+        try attachBriefSources(to: &page, for: id)
         if page.count > limit { page.removeFirst() }
         return page
     }
@@ -345,27 +347,14 @@ public final class BotArchive {
     }
 
     /// Commit both lines and clear only this bot's draft and reading position as one unit.
-    @discardableResult public func send(_ raw: String, to id: String) throws -> [BotMessage] {
+    @discardableResult public func send(_ raw: String, to id: String, now: Date = .now) throws -> [BotMessage] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, raw.utf16.count <= Self.messageLimitUTF16 else { throw BotError.input }
+        let command = FollowUpCommand.parse(text, now: now)
         return try db.transaction {
             guard let name = try db.read("SELECT name FROM bots WHERE id=?", [.string(id)], { $0.text(0) }).first
             else { throw BotError.missing }
-            let previous: [String]
-            var sources: [BotMessage.Source] = []
-            let context = BotReply.context(for: text)
-            switch context {
-            case .none: previous = []
-            case .first, .last:
-                let order = context == .first ? "ASC" : "DESC"
-                previous = try db.read("SELECT body FROM messages WHERE bot=? AND is_user=1 ORDER BY seq \(order) LIMIT 1",
-                                       [.string(id)]) { $0.text(0) }
-            case .notes:
-                sources = try indexedNotes(for: id)
-                previous = sources.map(\.text)
-            }
-            let response = BotReply.response(to: text, botName: name, previous: previous, context: context)
-            let now = Date.now
+            let response = try reply(to: text, command: command, bot: id, name: name)
             try append(text, to: id, user: true, at: now, corrected: response.corrected)
             try append(response.text, to: id, user: false, at: now)
             try db.run("UPDATE bots SET draft='', updated=? WHERE id=?", [.date(now), .string(id)])
@@ -374,9 +363,58 @@ public final class BotArchive {
             // Only a later history read needs to reconstruct its citations.
             var pair = try rows(for: id, before: .max, limit: 2)
             guard pair.count == 2 else { throw BotError.storage }
-            pair[1].sources = response.sources.map { sources[$0] }
+            pair[1].sources = response.sources
+            switch command {
+            case .offer(let title):
+                try saveFollowUp(for: pair[1], title: title, due: nil, isBrief: false)
+            case .schedule(let title, let due, let isBrief, let ifChanged):
+                let baseline = ifChanged ? try briefWriter(for: id)(title).text : nil
+                try saveFollowUp(for: pair[1], title: title, due: due, isBrief: isBrief, baseline: baseline)
+            case .brief:
+                try saveBriefSources(for: pair[1])
+            default: break
+            }
             return pair
         }
+    }
+
+    private typealias Reply = (text: String, corrected: Bool, sources: [BotMessage.Source])
+
+    private func reply(to text: String, command: FollowUpCommand?, bot id: String, name: String) throws -> Reply {
+        switch command {
+        case .offer:
+            return ("Want me to remind you to follow up?", false, [])
+        case .schedule(let title, let due, let isBrief, let ifChanged):
+            if ifChanged {
+                return ("I’ll check the latest \(title) notes in this chat on \(FollowUpCommand.displayTime(due)) " +
+                        "or when you reopen the app. I’ll only post a brief if the summary changes.", false, [])
+            }
+            let subject = isBrief ? "\(title) brief scheduled" : "Reminder set"
+            return ("\(subject) for \(FollowUpCommand.displayTime(due)). " +
+                    "I’ll post it in this chat, or when you reopen the app if it’s closed.", false, [])
+        case .list:
+            let pending = try scheduled(for: id)
+            guard !pending.isEmpty else { return ("No reminders scheduled in this chat.", false, []) }
+            return (pending.joined(separator: "\n"), false, [])
+        case .brief(let topic): return try briefWriter(for: id)(topic)
+        case .usage(let help): return (help, false, [])
+        case nil: break
+        }
+        let previous: [String]
+        var sources: [BotMessage.Source] = []
+        let context = BotReply.context(for: text)
+        switch context {
+        case .none: previous = []
+        case .first, .last:
+            let order = context == .first ? "ASC" : "DESC"
+            previous = try db.read("SELECT body FROM messages WHERE bot=? AND is_user=1 ORDER BY seq \(order) LIMIT 1",
+                                   [.string(id)]) { $0.text(0) }
+        case .notes:
+            sources = try indexedNotes(for: id)
+            previous = sources.map(\.text)
+        }
+        let response = BotReply.response(to: text, botName: name, previous: previous, context: context)
+        return (response.text, response.corrected, response.sources.map { sources[$0] })
     }
 
     private func append(_ text: String, to id: String, user: Bool, at date: Date,
@@ -384,5 +422,193 @@ public final class BotArchive {
         try db.run("INSERT INTO messages(bot,is_user,body,sent,original_stamp,note) VALUES (?,?,?,?,?,?)",
                    [.string(id), .number(user ? 1 : 0), .string(text), .date(date),
                     stamp.map(BotValue.string) ?? .null, .number(user && (corrected || BotReply.isNote(text)) ? 1 : 0)])
+    }
+}
+
+// MARK: - In-chat follow-ups
+
+extension BotArchive {
+    private func hasTable(_ table: String) throws -> Bool {
+        let sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
+        return try db.read(sql, [.string(table)]) { _ in true }.first == true
+    }
+
+    // Pre-release archives may already contain reminders. Older released
+    // archives have no follow-up table and leave this path without a write.
+    private func upgradeFollowUpsIfNeeded() throws {
+        func needsColumn() throws -> Bool {
+            let columns = try db.read("PRAGMA table_info(bot_follow_ups)") { $0.text(1) }
+            return !columns.isEmpty && !columns.contains("baseline")
+        }
+        guard try needsColumn() else { return }
+        try db.transaction {
+            if try needsColumn() {
+                try db.run("ALTER TABLE bot_follow_ups ADD COLUMN baseline TEXT")
+            }
+        }
+    }
+
+    private func saveFollowUp(for message: BotMessage, title: String, due: Date?, isBrief: Bool,
+                              baseline: String? = nil) throws {
+        try db.run("""
+            CREATE TABLE IF NOT EXISTS bot_follow_ups (
+              id INTEGER PRIMARY KEY REFERENCES messages(seq),
+              bot TEXT NOT NULL REFERENCES bots(id),
+              message INTEGER UNIQUE NOT NULL REFERENCES messages(seq),
+              state TEXT NOT NULL, title TEXT NOT NULL, due REAL, brief INTEGER NOT NULL, baseline TEXT,
+              CHECK (state IN ('offered','dismissed') OR due IS NOT NULL)
+            )
+            """)
+        try db.run("CREATE INDEX IF NOT EXISTS bot_follow_up_history ON bot_follow_ups(bot,due,id)")
+        try db.run("CREATE INDEX IF NOT EXISTS bot_follow_up_due ON bot_follow_ups(due,id) WHERE state='scheduled'")
+        let state: BotFollowUp.State = due == nil ? .offered : .scheduled
+        try db.run("""
+            INSERT INTO bot_follow_ups(id,bot,message,state,title,due,brief,baseline) VALUES (?,?,?,?,?,?,?,?)
+            """, [.number(message.id), .string(message.botID), .number(message.id),
+                  .string(state.rawValue), .string(title), due.map(BotValue.date) ?? .null,
+                  .number(isBrief ? 1 : 0), baseline.map(BotValue.string) ?? .null])
+    }
+
+    private func followUps(where predicate: String, _ values: [BotValue]) throws -> [BotFollowUp] {
+        guard try hasTable("bot_follow_ups") else { return [] }
+        return try db.read("""
+            SELECT id,bot,message,state,title,due,brief,baseline FROM bot_follow_ups
+            WHERE \(predicate) ORDER BY due,id
+            """, values) { row -> BotFollowUp? in
+                guard let state = BotFollowUp.State(rawValue: row.text(3)) else { return nil }
+                let due = state == .offered || state == .dismissed ? nil : row.date(5)
+                return BotFollowUp(id: row.integer(0), botID: row.text(1), messageID: row.integer(2),
+                                   state: state, title: row.text(4), due: due,
+                                   isBrief: row.integer(6) == 1, baseline: row.optional(7))
+            }.map { item in
+                guard let item else { throw BotError.storage }
+                return item
+            }
+    }
+
+    public func followUps(for id: String) throws -> [BotFollowUp] {
+        try followUps(where: "bot=?", [.string(id)])
+    }
+
+    private func scheduled(for id: String) throws -> [String] {
+        try followUps(where: "bot=? AND state='scheduled'", [.string(id)]).compactMap { item in
+            guard let due = item.due else { return nil }
+            let name = item.isBrief ? "\(item.title) brief" : item.title
+            let condition = item.baseline == nil ? "" : " (only if changed)"
+            return "• \(FollowUpCommand.displayTime(due)) — \(name)\(condition)"
+        }
+    }
+
+    public func nextFollowUpDate() throws -> Date? {
+        guard try hasTable("bot_follow_ups") else { return nil }
+        return try db.read("""
+            SELECT due FROM bot_follow_ups WHERE state='scheduled' ORDER BY due,id LIMIT 1
+            """) { $0.date(0) }.first
+    }
+
+    /// Read and validate the displayed snapshot under the same writer lock as
+    /// the transition. A second window or an old button cannot replay an action.
+    @discardableResult public func act(on item: BotFollowUp, action: BotFollowUp.Action,
+                                       now: Date = .now) throws -> BotFollowUp {
+        try db.transaction {
+            let key: [BotValue] = [.number(item.id), .string(item.botID)]
+            guard try followUps(where: "id=? AND bot=?", key).first == item else { throw BotFollowUp.ActionError.stale }
+            let (state, due) = try item.transition(action, now: now)
+            let baseline = state == .scheduled ? item.baseline : nil
+            try db.run("UPDATE bot_follow_ups SET state=?,due=?,baseline=? WHERE id=? AND bot=?",
+                       [.string(state.rawValue), due.map(BotValue.date) ?? .null,
+                        baseline.map(BotValue.string) ?? .null] + key)
+            guard db.updated, let updated = try followUps(where: "id=? AND bot=?", key).first
+            else { throw BotError.storage }
+            return updated
+        }
+    }
+
+    /// Replaying a wake-up is safe, including across two open archives. The
+    /// message, latest controls and activity timestamp become visible together.
+    @discardableResult public func deliverDue(now: Date = .now) throws -> [BotMessage] {
+        guard let next = try nextFollowUpDate(), next.timeIntervalSince1970 <= now.timeIntervalSince1970 else { return [] }
+        return try db.transaction {
+            let due = try followUps(where: "state='scheduled' AND due<=?", [.date(now)])
+            // Only bot messages are appended during this transaction. Overdue
+            // briefs for the same bot can share one fold of its saved notes.
+            var writers: [String: BriefWriter] = [:]
+            return try due.compactMap { item -> BotMessage? in
+                let answer: Reply
+                if item.isBrief {
+                    let write = try writers[item.botID] ?? briefWriter(for: item.botID)
+                    writers[item.botID] = write
+                    answer = try write(item.title)
+                    // Compare what would be shown, including the three-note
+                    // limit and overflow hint, never timestamps or source IDs.
+                    if item.baseline == answer.text {
+                        try db.run("UPDATE bot_follow_ups SET state='unchanged',baseline=NULL WHERE id=?",
+                                   [.number(item.id)])
+                        guard db.updated else { throw BotError.storage }
+                        return nil
+                    }
+                } else {
+                    answer = ("Reminder: \(item.title)", false, [])
+                }
+                try append(answer.text, to: item.botID, user: false, at: now)
+                guard var line = try rows(for: item.botID, before: .max, limit: 1).first else { throw BotError.storage }
+                line.sources = answer.sources
+                try saveBriefSources(for: line)
+                try db.run("UPDATE bot_follow_ups SET message=?,state='delivered',baseline=NULL WHERE id=?",
+                           [.number(line.id), .number(item.id)])
+                guard db.updated else { throw BotError.storage }
+                try db.run("UPDATE bots SET updated=? WHERE id=?", [.date(now), .string(item.botID)])
+                return line
+            }
+        }
+    }
+
+    private typealias BriefWriter = (String) throws -> Reply
+
+    private func briefWriter(for id: String) throws -> BriefWriter {
+        let notes = try indexedNotes(for: id)
+        let memory = BotReply.Memory(notes.map(\.text))
+        return { topic in
+            guard let key = BotReply.memoryQuestion("What do you remember about \(topic)?") else { throw BotError.input }
+            let answer = memory.answer(for: key)
+            return ("\(topic) brief\n\(answer?.text ?? key.missing)", false, answer?.sources.map { notes[$0] } ?? [])
+        }
+    }
+
+    // A timed brief need not follow its original command. Store its source IDs
+    // at delivery, never the note text, so replay and later snoozes stay distinct.
+    private func saveBriefSources(for line: BotMessage) throws {
+        guard !line.sources.isEmpty else { return }
+        try db.run("""
+            CREATE TABLE IF NOT EXISTS bot_brief_sources (
+              message INTEGER NOT NULL REFERENCES messages(seq),
+              position INTEGER NOT NULL, source INTEGER NOT NULL REFERENCES messages(seq),
+              PRIMARY KEY(message,position)
+            )
+            """)
+        for (position, source) in line.sources.enumerated() {
+            try db.run("INSERT INTO bot_brief_sources(message,position,source) VALUES (?,?,?)",
+                       [.number(line.id), .number(Int64(position)), .number(source.id)])
+        }
+    }
+
+    private func attachBriefSources(to page: inout [BotMessage], for id: String) throws {
+        guard let first = page.first, let last = page.last, try hasTable("bot_brief_sources") else { return }
+        let citations = try db.read("""
+            SELECT b.message,n.seq,n.body,n.sent,n.original_stamp
+            FROM messages AS m JOIN bot_brief_sources AS b ON b.message=m.seq
+            JOIN messages AS n ON n.seq=b.source AND n.bot=m.bot
+            WHERE m.bot=? AND m.seq BETWEEN ? AND ? AND m.is_user=0
+              AND n.seq<m.seq AND n.note=1 AND n.is_user=1
+            ORDER BY b.message,b.position
+            """, [.string(id), .number(first.id), .number(last.id)]) { row in
+                (row.integer(0), BotMessage.Source(id: row.integer(1), text: row.text(2),
+                                                    time: row.date(3), originalStamp: row.optional(4)))
+            }
+        guard !citations.isEmpty else { return }
+        let indices = Dictionary(uniqueKeysWithValues: page.indices.map { (page[$0].id, $0) })
+        for (message, source) in citations {
+            if let index = indices[message] { page[index].sources.append(source) }
+        }
     }
 }
