@@ -1,5 +1,30 @@
 import SwiftUI
 import ProactiveDomain
+#if os(macOS)
+import AppKit
+#endif
+
+/// Keep the original card when another device edits it. A revision arriving
+/// while this sheet is open must never change the target of a confirmation.
+enum TaskSheet: Identifiable {
+    case compose(String)
+    case edit(String, RouterControl)
+    case send(String, RouterControl)
+    #if os(macOS)
+    case textEdit(String, RouterControl)
+    #endif
+
+    var id: String {
+        switch self {
+        case let .compose(bot): "compose-" + bot
+        case let .edit(_, item): "edit-" + item.id
+        case let .send(_, item): "send-" + item.id
+        #if os(macOS)
+        case let .textEdit(_, item): "copy-" + item.id
+        #endif
+        }
+    }
+}
 
 struct BotNameEditor: Identifiable {
     let bot: Bot?
@@ -49,7 +74,13 @@ final class BotStore {
     private(set) var sources: [String] = []
     private(set) var capabilities: Set<String> = []
     private(set) var access = RouterAccess.chat
+    private(set) var execution: RouterExecution?
+    var taskSheet: TaskSheet?
     var readOnly: Bool { access == .read }
+    var canCreateBot: Bool { !readOnly && execution?.scoped != true }
+    var canProposeTask: Bool { !readOnly && execution?.permissions.contains("dispatch") == true }
+    private(set) var taskCards: [RouterControl] = []
+    private(set) var taskReferences: [Int64: RouterControl] = [:]
     @ObservationIgnored private var bufferedDrafts: [String: [String: String]] = [:]
     private(set) var unconfirmedProvider: String?
     var retryNeedsEdit: Bool { unconfirmedProvider.map { $0 != effectiveProvider } ?? false }
@@ -183,6 +214,7 @@ final class BotStore {
     }
 
     func create(_ name: String) throws {
+        guard canCreateBot else { return }
         if isConnected { return submit(.create(name)) }
         guard let local else { throw BotError.storage }
         let id = try local.create(named: name)
@@ -506,9 +538,15 @@ final class BotStore {
             pendingReminders = items.filter { $0.state == .scheduled }
             if let router {
                 controls = router.controls(for: current.id)
+                taskCards = controls.values.joined().filter { $0.card != nil }.sorted { $0.messageID > $1.messageID }
+                taskReferences = [:]
+                for task in taskCards {
+                    if let result = task.card?.resultMessageID { taskReferences[Int64(result) + 1] = task }
+                }
                 sources = router.sources
                 capabilities = router.snapshot.capabilities
                 access = router.snapshot.access
+                execution = router.snapshot.execution
                 unconfirmedProvider = router.unconfirmedProvider(for: current.id)
                 models = router.models
                 provider = router.provider(for: current.id)
@@ -731,14 +769,97 @@ extension BotStore {
         submit(.control(botID: id, item: item, action: key))
     }
 
+    func openTask(_ sheet: TaskSheet) {
+        guard !transmitting, !readOnly, syncIssue == nil else { return }
+        commandIssue = nil
+        taskSheet = sheet
+    }
+
+    func showTask(_ item: RouterControl) {
+        let line = Int64(item.messageID) + 1
+        guard controls[line]?.contains(item) == true else { return }
+        do {
+            try reveal(line)
+            closeFind()
+            sourceVisit = nil
+            expandedSourceID = nil
+            scrollRequest = .later(line)
+        } catch { notify("Couldn’t open this task.", warning: true) }
+    }
+
+    func propose(_ task: RouterDispatch, in id: String) {
+        guard canProposeTask, current.id == id, syncIssue == nil else { return }
+        submit(.dispatch(botID: id, task: task))
+    }
+
+    func editTask(_ body: String, on item: RouterControl, in id: String) {
+        guard id == current.id, syncIssue == nil, controls[Int64(item.messageID) + 1]?.contains(item) == true else { return }
+        submit(.control(botID: id, item: item, action: "edit", editedBody: body))
+    }
+
+    #if os(macOS)
+    func acceptCopy(_ item: RouterControl, in id: String) {
+        guard case let .textEdit(bot, selected) = taskSheet, selected == item, bot == id,
+              current.id == id, access == .owner, syncIssue == nil, routerPreviewURL != nil else { return }
+        submit(.macCopy(botID: id, item: item, action: .openCopy))
+    }
+
+    // The local owner must win the ticket for exactly the version just
+    // confirmed. A poll, reconnect or pending ticket never launches an app.
+    private func openCopy(_ original: RouterControl, botID: String, router: RouterHistory) async throws {
+        guard case let .textEdit(bot, selected) = taskSheet, selected == original, bot == botID,
+              current.id == botID, access == .owner, routerPreviewURL != nil,
+              let claim = taskCards.first(where: { $0.id == original.id }),
+              let card = claim.card, card.phase == "handoff", card.copyID?.isEmpty == false,
+              card.kind == .email, !card.remote, card.hostID == original.card?.hostID,
+              card.revision == original.card?.revision, card.body == original.card?.body
+        else { throw WorkspaceError.stale }
+        var outcome = MacTaskAction.openFailed
+        do {
+            let file = try PrivateTaskCopy.make(card.body)
+            do {
+                #if DEBUG
+                if CommandLine.arguments.contains("--router-check") {
+                    // Exercise the private file handoff without launching a
+                    // real editor during the automated check.
+                    guard try String(contentsOf: file, encoding: .utf8) == card.body else { throw BotError.storage }
+                    try FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                } else {
+                    try await launchTextEdit(file)
+                }
+                #else
+                try await launchTextEdit(file)
+                #endif
+                outcome = .opened
+            } catch {
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+        } catch { /* Return a failure receipt even if the private copy failed. */ }
+        guard !Task.isCancelled, parent?.connected === self else { return }
+        let receipt = try router.prepare(.macCopy(botID: botID, item: claim, action: outcome))
+        let updated = try await router.client.submit(receipt, updating: router.snapshot)
+        guard !Task.isCancelled, parent?.connected === self else { return }
+        try apply(updated, to: router)
+        try router.finish(receipt)
+    }
+
+    private func launchTextEdit(_ file: URL) async throws {
+        let app = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+        _ = try await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: .init())
+    }
+    #endif
+
     private func submit(_ operation: RouterOperation) {
         guard let router, parent?.connected === self, !transmitting, !readOnly else { return }
         let request: RouterRequest
         do { request = try router.prepare(operation) }
         catch {
-            notify("Couldn’t save this request for retry. Check device storage.", warning: true)
+            let issue = (error as? WorkspaceError)?.localizedDescription ?? "Couldn’t save this request for retry. Check device storage."
+            commandIssue = issue
+            notify(issue, warning: true)
             return
         }
+        let submittingSheet = taskSheet?.id
         let edit = edits[current.id]
         transmitting = true
         commandIssue = nil
@@ -774,11 +895,35 @@ extension BotStore {
                 case .rename:
                     try router.finish(request)
                     nameEditor = nil
+                #if os(macOS)
+                case .macCopy(let id, let item, .openCopy):
+                    try router.finish(request)
+                    try await openCopy(item, botID: id, router: router)
+                case .macCopy:
+                    try router.finish(request)
+                #endif
+                case .dispatch(let id, _):
+                    try router.finish(request)
+                    if current.id == id {
+                        if let card = taskCards.first(where: { $0.card?.requestID == request.requestID }) {
+                            showTask(card)
+                        } else { jumpToLatest() }
+                    }
                 case .act, .control, .model:
                     try router.finish(request)
                 }
+                if let submittingSheet, submittingSheet == taskSheet?.id { taskSheet = nil }
             } catch {
                 guard !Task.isCancelled, parent?.connected === self, !endInvalidSession(error) else { return }
+                #if os(macOS)
+                if case .macCopy = operation {
+                    taskSheet = nil
+                    commandIssue = "Couldn’t confirm the TextEdit handoff. Check this Mac before requesting another copy."
+                    notify(commandIssue ?? error.localizedDescription, warning: true)
+                    await refreshRouter()
+                    return
+                }
+                #endif
                 // A concurrent read may already have observed the receipt.
                 if case .send = operation, !router.isPending(request) { return }
                 let issue: String
@@ -793,8 +938,14 @@ extension BotStore {
                     if case WorkspaceError.stale = error { await refreshRouter() }
                 default:
                     // The server could have saved the turn before a disconnect.
-                    issue = "Couldn’t confirm this request. Retry it unchanged to avoid duplicates."
-                    if case WorkspaceError.disconnected = error { syncIssue = error.localizedDescription }
+                    if case .control(_, let item, "send", _) = operation, item.card != nil {
+                        issue = "Send status unknown. Check the task receipt before doing anything else."
+                        taskSheet = nil
+                        await refreshRouter()
+                    } else {
+                        issue = "Couldn’t confirm this request. Retry it unchanged to avoid duplicates."
+                        if case WorkspaceError.disconnected = error { syncIssue = error.localizedDescription }
+                    }
                 }
                 unconfirmedProvider = router.unconfirmedProvider(for: current.id)
                 commandIssue = issue

@@ -29,6 +29,7 @@ public struct RouterControl: Decodable, Equatable, Identifiable, Sendable {
     public let messageID, version: Int
     public let label: String
     public let actions: [Action]
+    public let card: RouterTaskCard?
 }
 
 public struct RouterReceipt: Decodable, Sendable, Equatable {
@@ -78,6 +79,7 @@ public struct RouterSnapshot: Decodable, Sendable {
         let models: RouterModels?
         let capabilities: [String]?
         let access: RouterAccess?
+        let execution: RouterExecution?
     }
 
     private var value: Wire
@@ -88,6 +90,7 @@ public struct RouterSnapshot: Decodable, Sendable {
     var bots: [Conversation] { value.bots }
     public var sources: [String] { value.sources }
     public var models: RouterModels? { value.models }
+    public var execution: RouterExecution? { value.execution }
     public var access: RouterAccess { value.access ?? .chat }
     public var capabilities: Set<String> { Set(value.capabilities ?? []) }
     public var isIncremental: Bool { value.baseRevision != nil }
@@ -111,7 +114,7 @@ public struct RouterSnapshot: Decodable, Sendable {
     }
 
     private init(_ frame: Wire, after base: Self?) throws {
-        guard frame.models?.isValid != false, !frame.workspaceID.isEmpty,
+        guard frame.models?.isValid != false, frame.execution?.isValid != false, !frame.workspaceID.isEmpty,
               frame.revision >= 0, !frame.bots.isEmpty else { throw WorkspaceError.invalid }
         let ids = Set(frame.bots.map(\.id))
         guard ids.count == frame.bots.count, frame.selectedID.map(ids.contains) != false else {
@@ -186,7 +189,8 @@ public struct RouterSnapshot: Decodable, Sendable {
                 let validTarget = item.isStreaming
                     ? bot.messages.indices.contains(item.messageID) && bot.messages[item.messageID].role == "user"
                     : isAnswer(item.messageID)
-                guard validTarget, !item.id.isEmpty, controls.insert(item.id).inserted, item.version >= 0,
+                guard validTarget, item.card?.valid(for: item, isAnswer: isAnswer) != false,
+                      !item.id.isEmpty, controls.insert(item.id).inserted, item.version >= 0,
                       Set(item.actions.map(\.key)).count == item.actions.count else { throw WorkspaceError.invalid }
             }
         }
@@ -227,7 +231,11 @@ public enum RouterOperation: Sendable, Equatable {
     case send(botID: String, text: String)
     case model(botID: String, provider: String, previousProvider: String)
     case act(BotFollowUp, BotFollowUp.Action)
-    case control(botID: String, item: RouterControl, action: String)
+    case dispatch(botID: String, task: RouterDispatch)
+    #if os(macOS)
+    case macCopy(botID: String, item: RouterControl, action: MacTaskAction)
+    #endif
+    case control(botID: String, item: RouterControl, action: String, editedBody: String? = nil)
 
     func payload(workspaceID: String, requestID: String, expectedProvider: String) throws -> Data {
         var body: [String: Any] = ["workspaceID": workspaceID, "requestID": requestID]
@@ -258,8 +266,52 @@ public enum RouterOperation: Sendable, Equatable {
             body["messageID"] = item.messageID - 1
             body["version"] = version
             body["action"] = action.rawValue
-        case .control(let id, let item, let action):
+        case .dispatch(let id, let task):
+            if let issue = task.issue { throw WorkspaceError.rejected(issue) }
+            body["type"] = "dispatch"
+            body["botID"] = id
+            body["hostID"] = task.hostID
+            body["kind"] = task.kind.rawValue
+            body["instruction"] = task.instruction
+            if task.kind == .email {
+                body["to"] = task.to
+                body["subject"] = task.subject
+            }
+        #if os(macOS)
+        case .macCopy(let id, let item, let action):
+            guard let card = item.card, !card.remote, card.kind == .email,
+                  card.phase == "handoff", !card.body.isEmpty else { throw WorkspaceError.stale }
+            if action == .openCopy {
+                guard card.copyID == nil, item.actions.contains(where: { $0.key == "resume" })
+                else { throw WorkspaceError.stale }
+            } else {
+                guard let copyID = card.copyID, !copyID.isEmpty else { throw WorkspaceError.stale }
+                body["copyID"] = copyID
+            }
+            body["type"] = "control"
+            body["botID"] = id
+            body["id"] = item.id
+            body["version"] = item.version
+            body["action"] = action.rawValue
+        #endif
+        case .control(let id, let item, let action, let editedBody):
             guard item.actions.contains(where: { $0.key == action }) else { throw WorkspaceError.stale }
+            if action == "edit", item.card != nil {
+                guard let editedBody, editedBody.utf16.count <= 4000,
+                      !editedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { throw WorkspaceError.rejected("Enter a draft of up to 4,000 characters.") }
+                body["body"] = editedBody
+            } else if editedBody != nil {
+                throw WorkspaceError.stale
+            }
+            if action == "start", let card = item.card {
+                body["hostID"] = card.hostID
+            }
+            if action == "send" {
+                guard let card = item.card, let decisionID = card.decisionID, card.canSend(at: Date())
+                else { throw WorkspaceError.stale }
+                body["decisionID"] = decisionID
+            }
             body["type"] = "control"
             body["botID"] = id
             body["id"] = item.id
@@ -271,6 +323,7 @@ public enum RouterOperation: Sendable, Equatable {
 }
 
 public struct RouterRequest: Sendable {
+    public var requestID: String { id }
     let body: Data
     let key: String
     let id: String
@@ -282,6 +335,14 @@ public struct WorkspaceRouter: Sendable {
     public let endpoint: URL
     private let token: String
     private let local: Bool
+
+    // A device grant must not reopen another credential’s drafts or retry IDs.
+    // The file name contains only the digest of this key.
+    func profileKey(for snapshot: RouterSnapshot) -> Data {
+        var identity = endpoint.absoluteString + "\n" + snapshot.workspaceID
+        if snapshot.access != .owner { identity += "\n" + token }
+        return Data(identity.utf8)
+    }
     #if os(macOS)
     private var managedSetup: URL?
     private var modelSetup: URL?
@@ -414,7 +475,7 @@ public struct WorkspaceRouter: Sendable {
             case 401: throw WorkspaceError.unauthorized
             case 403: throw WorkspaceError.forbidden
             case 409: throw WorkspaceError.stale
-            case 200, 400, 404, 429: break
+            case 200, 400, 404, 422, 429: break
             default: throw WorkspaceError.disconnected
             }
             let limit = http.statusCode == 200 ? limit : 8192

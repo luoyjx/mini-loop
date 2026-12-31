@@ -12,6 +12,8 @@ Tested with Node.js 22.24 and 22.12. The Mac script activates built-in SQLite wh
 
 On Mac open **Window → Connect to Router… → This Mac → Connect**. Then use **Window → Connected iPhone Preview** or open `/connected/phone.html` on the Router origin and enter its token. The ordinary LAN QR preview is a separate static demo.
 
+For 0.10.0 see [Delegate a task](TASKS.md). The connected composer can send selected notes to a named host. The original card tracks pickup, cancellation, editing and a separate decision for [Outlook](GRAPH.md). A remote device can request a local TextEdit copy. Opening it requires the Mac owner’s confirmation.
+
 ## Connected office work
 
 The connected clients use the same bot history for recurring work, memory and specialist results. Try the following in a disposable bot. The clock menu inserts examples without sending them.
@@ -53,7 +55,7 @@ node proactive-router/devices.mjs list
 node proactive-router/devices.mjs revoke DEVICE_ID
 ```
 
-The default is read-only for 30 days. Use 1–365 days. Read access includes all conversations, published sources, usage and streamed replies. Chat access also allows commands, watches, settings selection and spending against the shared model budget. This is a single user's workspace. Revoking a device denies the next request, including a stream poll. Already displayed text cannot be recalled. Use `--data` to target a nondefault Router directory.
+The default is read-only for 30 days. Use 1–365 days. Read access includes all conversations unless you restrict it with `--bots`. A bot grant covers its published history, task text, receipts and streamed replies. The source catalog and model usage are shared. Chat access also allows commands, watches, settings selection and spending against the shared model budget. Older chat grants have no new task rights. See [device and worker grants](TASKS.md#grant-a-device-access) before enabling dispatch or sending. This is a single user's workspace. Revoking a device denies the next request, including a stream poll. Already displayed text cannot be recalled. Use `--data` to target a nondefault Router directory.
 
 ### Incremental updates
 
@@ -106,7 +108,10 @@ Use the HTTPS origin in the native connection form or add `/connected/phone.html
 
 | Module | Responsibility |
 | --- | --- |
-| [devices](devices.mjs) | Issue individual expiring tokens locally. Check read or chat access on requests and re-check grants after receiving a write body. |
+| [devices](devices.mjs) | Issue expiring read, chat or worker grants locally. Re-check access after receiving a write body. |
+| [task policy](tasks.mjs) and [runtime](task-runtime.mjs) | Project available actions per caller. Keep one card per job, revalidate grants, handle leases, stop acknowledgements, handoff and uncertain submissions. |
+| [task harness](task-harness.mjs) and [remote worker](remote-worker.mjs) | Process selected text through a fixed child process on this host or an explicitly selected outbound worker. |
+| [mail connector](graph-mail.mjs) | Verify the approved Outlook draft, submit it once and check for its matching sent copy. |
 | [routines](routines.mjs) and [routine time](routine-time.mjs) | Wall-clock recurrence, meeting preparation, quiet hours, deduplication, verified source selection and pause/resume. |
 | [memory](memory.mjs) | Manage note versions, source links and consent for one model reply without adding prior shares to ordinary context. |
 | [resource](resource.mjs) and [threshold](threshold.mjs) | Read one pinned MCP resource. Separately, compare explicit USD prices in watched local files. |

@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-31**, baseline `c18cb90`. The Proactive
+Architecture review **2026-12-31**, baseline `0049997`. Proactive 0.10.0
+adds [scoped tasks](proactive-router/TASKS.md) in connected chat, an
+optional HTTPS specialist and an optional single-use Outlook action.
+The host Mac can approve a private TextEdit copy. See the
+[release checks and limits](docs/audits/proactive-tasks-2026-12-31.md).
+
+Previous review **2026-12-31**, baseline `c18cb90`. The Proactive
 [task handoff study](docs/PROACTIVE_TASK_INTERACTIONS.md) and
 [offline card prototype](docs/proactive/dispatch.html) explore separate
 decisions for starting work and sending a result. No client, Router,
@@ -2176,10 +2182,13 @@ flowchart LR
     end
 
     subgraph ConnectedRouter["Proactive Router · optional shared workspace"]
-        WorkspaceRouter["Independent Router Agent<br/>routines · devices · sync"]
-        RouterArchive[("Router SQLite<br/>history, memory, usage")]
+        WorkspaceRouter["Independent Router Agent<br/>routines · devices · task cards"]
+        RouterArchive[("Router SQLite<br/>history, tasks, memory, usage")]
         ProjectSource["Read-only connector<br/>local file or MCP resource"]
-        BriefWorker["Brief specialist<br/>read-only child process"]
+        BriefWorker["Brief specialist<br/>local briefs and drafts"]
+        TaskPolicy["Task permissions<br/>scoped grants · versioned controls"]
+        RemoteWorker["Optional remote worker<br/>outbound HTTPS · granted text"]
+        GraphMail["Outlook via Microsoft Graph<br/>optional · one approved email"]
         ModelGate["Intent and budget<br/>chat or one-time note grant"]
         ChatAdapters["Provider adapters<br/>Chat Completions · Messages"]
         WorkspaceRouter -->|new chat only| ModelGate
@@ -2187,6 +2196,10 @@ flowchart LR
         WorkspaceRouter -->|atomic commit| RouterArchive
         WorkspaceRouter -->|read one grant| ProjectSource
         WorkspaceRouter -->|job and receipt| BriefWorker
+        WorkspaceRouter -->|typed card| TaskPolicy
+        TaskPolicy -->|lease and result| RemoteWorker
+        TaskPolicy -->|approved envelope| GraphMail
+        TaskPolicy -->|fixed local task| BriefWorker
     end
     CloudModels["Six model providers<br/>one selected endpoint"]
     ChatAdapters -->|text stream| CloudModels
@@ -2327,12 +2340,24 @@ and the bot's active notes. An independent read-only worker can also
 prepare a brief while chat continues. Completion requires matching bot,
 job, attempt and current inputs, including the grant.
 
-The Mac owns one local workspace. An operator can issue separate expiring
-read or chat tokens and revoke them individually. Both scopes see all
-bots and published evidence. Chat access permits changes and spending.
-The owner token remains separate. The Router can optionally start at Mac
-login. It needs an awake host. There is no OS push, mini-loop runtime
-dependency or external messaging account.
+The Mac owns one local workspace. An operator can issue expiring read
+or chat grants for all or selected bots. Chat access still permits changes
+and model spending. The Router checks the device and bot on reads, stream
+updates and commands. A worker grant only polls for its assigned jobs.
+The Router can start at Mac login and needs an awake host. There is no OS
+push or mini-loop runtime dependency.
+
+**Task boundary.** A connected client proposes a brief or email in the
+current bot. The owner or a device with explicit task rights can approve
+the host and input. A separate specialist gets only the selected text.
+The local child has a fixed entry point. An optional remote worker polls
+over HTTPS and reports through a bounded lease. Versioned controls stay
+on one message, with a link from the result. A TextEdit handoff needs
+local owner confirmation on the Mac. There is no remote shell or screen
+control. The optional [Graph connector](proactive-router/GRAPH.md) uses
+a separate delegated mailbox and a short-lived single-action decision.
+An ambiguous submission can be checked, never automatically repeated.
+See [task operations](proactive-router/TASKS.md) for setup and limits.
 
 **Model boundary.** Cloud replies are off by default. Only a Mac connected
 to its local Router can edit private provider keys and limits in the app.

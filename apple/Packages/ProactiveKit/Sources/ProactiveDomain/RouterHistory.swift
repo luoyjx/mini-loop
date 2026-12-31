@@ -70,7 +70,7 @@ public final class RouterHistory {
         let container = directory.appendingPathComponent("RouterDrafts", isDirectory: true)
         try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let key = Self.digest(Data((client.endpoint.absoluteString + "\n" + snapshot.workspaceID).utf8))
+        let key = Self.digest(client.profileKey(for: snapshot))
         file = container.appendingPathComponent(key + ".json")
         self.client = client
         self.snapshot = snapshot
@@ -88,6 +88,24 @@ public final class RouterHistory {
 
     public func prepare(_ operation: RouterOperation) throws -> RouterRequest {
         guard snapshot.access != .read else { throw WorkspaceError.forbidden }
+        switch operation {
+        case .create where snapshot.execution?.scoped == true:
+            throw WorkspaceError.rejected("This device can only use its assigned bots.")
+        case .dispatch(let id, let task):
+            _ = try conversation(id)
+            guard let access = snapshot.execution,
+                  let host = access.hosts.first(where: { $0.id == task.hostID }), access.canDispatch(to: host, for: id)
+            else { throw WorkspaceError.rejected("This computer is unavailable for dispatch.") }
+        #if os(macOS)
+        case .macCopy(let id, let item, _):
+            guard snapshot.access == .owner, client.phonePreview != nil,
+                  let current = try conversation(id).controls, current.contains(item)
+            else { throw WorkspaceError.stale }
+        #endif
+        case .control(let id, let item, _, _) where item.card != nil:
+            guard let current = try conversation(id).controls, current.contains(item) else { throw WorkspaceError.stale }
+        default: break
+        }
         let expected: String
         if case .send(let botID, _) = operation { expected = effectiveProvider(for: botID) }
         else { expected = "local" }

@@ -97,6 +97,10 @@
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/></svg>
         Get a brief
       </button>
+      <button type="button" id="task-open" aria-haspopup="dialog" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6M9 4H3v16h6"/></svg>
+        New task
+      </button>
     </div>
   </template>
   <dialog id="sheet" aria-labelledby="sheet-title">
@@ -134,6 +138,41 @@
       </section>
       <p id="model-setup">Manage API keys and spending limits on the Mac running this Router.</p>
     </form>
+  </dialog>
+  <dialog id="task-sheet" aria-labelledby="task-title">
+    <div class="bar">
+      <button id="task-cancel" type="button">Cancel</button>
+      <h2 id="task-title" tabindex="-1">New task</h2>
+      <button id="task-save" type="button" disabled>Preview</button>
+    </div>
+    <p id="task-context"></p>
+    <div id="task-fields">
+      <div id="task-create">
+        <label for="task-kind">Result</label>
+        <select id="task-kind">
+          <option value="brief">Brief</option>
+          <option value="email">Email draft</option>
+        </select>
+        <label for="task-host">Run on</label>
+        <select id="task-host" aria-describedby="task-scope"></select>
+        <p id="task-scope"></p>
+        <div id="task-email" hidden>
+          <label for="task-to">To</label>
+          <input id="task-to" type="email" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="maya@example.com">
+          <label for="task-subject">Subject</label>
+          <input id="task-subject" type="text" autocomplete="off" placeholder="Project update">
+          <p id="task-mail"></p>
+        </div>
+      </div>
+      <label id="task-prompt" for="task-instruction">Notes</label>
+      <textarea id="task-instruction" rows="5" aria-describedby="task-limit" autocomplete="off"></textarea>
+      <p id="task-limit"></p>
+      <details id="task-conflict" hidden>
+        <summary>See the current version</summary>
+        <p dir="auto"></p>
+      </details>
+    </div>
+    <p id="task-error" role="alert" hidden></p>
   </dialog>
   <main id="router-login" hidden>
     <form id="connect" autocomplete="off">

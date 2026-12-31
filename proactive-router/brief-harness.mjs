@@ -13,12 +13,13 @@ function label(value) {
 }
 
 // Construct a new object, rather than forwarding a whole bot, job, or grant.
-function snapshot({ jobID, botID, topic, notes, source }) {
+function snapshot({ jobID, botID, topic, notes, source, kind }) {
   if (!Array.isArray(notes) || notes.length > 50 ||
       notes.some(note => typeof note !== 'string' || note.length > 4000)) {
     throw new Error('Invalid project notes.')
   }
   const input = { jobID: label(jobID), botID: label(botID), topic: label(topic), notes: [...notes], source: null }
+  if (kind === 'email' && !source && notes.length === 1) input.kind = 'email'
   if (source != null) {
     const { id, text, version, updatedAt } = source
     if (typeof text !== 'string' || Buffer.byteLength(text) > sourceByteLimit ||

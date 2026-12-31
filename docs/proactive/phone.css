@@ -194,6 +194,34 @@ input,textarea { font-size:max(1rem,16px); caret-color:var(--accent); }
 .router-control.streaming small { min-width:0; }
 .partial { grid-column:1 / -1; overflow-wrap:anywhere; }
 
+/* A task has a stable location in chat, including after it produces a result. */
+.task-card {
+  padding:15px; background:var(--raised); border:1px solid var(--line);
+  border-radius:var(--card); box-shadow:var(--lift); gap:10px 8px; scroll-margin-block:12px;
+}
+.task-card :is(.task-heading,.task-meta,.task-body,.task-note,.task-scope,.task-expiry) { flex-basis:100%; min-width:0; }
+.task-heading { display:flex; gap:8px; align-items:baseline; justify-content:space-between; }
+.task-heading h2 { color:var(--accent); font-size:1rem; }
+.task-heading small { text-align:right; flex:none; }
+.task-card:is([data-phase="draft"],[data-phase="kept"],[data-phase="sent"]) h2 { color:var(--success); }
+.task-card:is([data-phase="review"],[data-phase="unknown"],[data-phase="stopping"],[data-phase="handoff"]) h2,.task-expiry { color:var(--caution); }
+.task-card:is([data-phase="failed"],[data-phase="blocked"]) h2 { color:var(--error); }
+.task-meta { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 14px; font-size:.89rem; margin:0; }
+.task-meta dt,.task-note { color:var(--muted); }
+.task-meta dd { margin:0; white-space:pre-wrap; }
+.task-body { margin:0; white-space:pre-wrap; line-height:1.48; font-size:.97rem; padding-block:12px; border-top:1px solid var(--line); }
+.task-note,.task-expiry { font-size:.88rem; }
+.task-expiry { font-variant-numeric:tabular-nums; }
+.task-card.follow-up button:enabled:is([data-action="start"],[data-action="review"],[data-action="send"],[data-action="check"]) {
+  background:var(--send); border-color:transparent; color:var(--on-action);
+}
+.task-card button:enabled[data-action="stop"] { color:var(--error); }
+.task-link,.task-scope summary,#task-conflict summary {
+  color:var(--accent); font-size:.89rem; font-weight:550; min-height:44px;
+  width:fit-content; padding-block:12px; cursor:pointer;
+}
+.task-link { margin-bottom:8px; }
+
 /* Floating composer and clock menu. The send tile is 36px inside a 44px button. */
 #bottom { position:relative; flex:none; padding:8px calc(var(--gutter) - 4px) max(12px,var(--bottom)); }
 #back-answer {
@@ -265,16 +293,16 @@ textarea {
 #connect p { color:var(--muted); font-size:.93rem; line-height:1.48; }
 #connect p:last-child { font-size:.85rem; }
 #connect #router-error { color:var(--error); margin-top:8px; }
-#connect button,#create,#save-model {
+#connect button,#create,#save-model,#task-save {
   background:var(--send); color:var(--on-action); font-size:.92rem; font-weight:580;
   padding-inline:13px; border-radius:var(--control);
 }
 #connect button { width:100%; margin:8px 0 12px; min-height:48px; font-size:1rem; }
-#connect button:disabled,#create:disabled,#save-model:disabled {
+#connect button:disabled,#create:disabled,#save-model:disabled,#task-save:disabled {
   background:var(--bubble); color:var(--muted); opacity:1;
 }
 label { display:block; margin:20px 0 7px; font-size:.89rem; font-weight:570; }
-input:not(#find-query),#reply-model {
+input:not(#find-query),#reply-model,#task-sheet select,#task-instruction {
   width:100%; min-height:48px; padding:8px 12px; border:1px solid var(--line);
   border-radius:var(--control); background:var(--bubble); color:var(--ink);
 }
@@ -282,20 +310,30 @@ input:not(#find-query):focus { outline:none; border-color:var(--accent); box-sha
 input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-shadow:inset 0 0 0 1px var(--error); }
 
 /* Bottom sheets stay above the software keyboard. */
-#sheet,#model-sheet {
+#sheet,#model-sheet,#task-sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);
   max-width:none; width:min(100% - var(--left) - var(--right),560px); margin:0 auto;
   max-height:calc(var(--height) - var(--top) - 8px); border:none; border-radius:var(--composer) var(--composer) 0 0;
   background:var(--paper); color:var(--ink); padding:12px var(--gutter) max(16px,var(--bottom));
   overflow-wrap:anywhere; overscroll-behavior:contain;
 }
-#sheet::backdrop,#model-sheet::backdrop { background:rgb(16 18 40 / 36%); }
-#sheet[open],#model-sheet[open] { animation:rise .18s ease-out; }
+#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop { background:rgb(16 18 40 / 36%); }
+#sheet[open],#model-sheet[open],#task-sheet[open] { animation:rise .18s ease-out; }
 .bar { gap:6px; padding-bottom:11px; border-bottom:1px solid var(--line); text-align:center; }
 .bar button:first-child { color:var(--muted); font-size:.94rem; }
 #error { color:var(--error); font-size:.86rem; margin-top:7px; min-height:22px; }
 #create-note,#rename-note { margin-top:9px; font-size:.88rem; color:var(--muted); }
-#model-sheet .bar { position:sticky; top:-12px; padding-top:12px; margin-top:-12px; background:var(--paper); }
+#model-sheet .bar,#task-sheet .bar { position:sticky; top:-12px; padding-top:12px; margin-top:-12px; background:var(--paper); }
+#task-sheet select { font:inherit; font-size:max(1rem,16px); text-overflow:ellipsis; }
+#task-sheet :is(select,textarea):focus { outline:2px solid var(--accent); outline-offset:1px; }
+#task-sheet label { margin-top:14px; }
+#task-sheet p { margin-top:8px; font-size:.87rem; color:var(--muted); line-height:1.46; }
+#task-sheet #task-context { white-space:pre-line; line-height:1.65; color:var(--ink); }
+#task-title:focus { outline:none; }
+#task-instruction { display:block; box-sizing:border-box; min-height:6.75em; max-height:24dvh; }
+#task-limit { font-variant-numeric:tabular-nums; text-align:right; }
+#task-sheet #task-error,#task-instruction[aria-invalid="true"]+#task-limit { color:var(--error); }
+#task-conflict p { white-space:pre-wrap; }
 #model-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #reply-model { font:inherit; font-size:max(1rem,16px); font-weight:550; cursor:pointer; text-overflow:ellipsis; }
 #model-sheet p { font-size:.89rem; color:var(--muted); line-height:1.45; margin-top:8px; }
@@ -312,6 +350,8 @@ input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-sha
 
 /* Adjust for pointers, short keyboards, narrow screens and system preferences. */
 @media (hover:hover) {
+  .task-card button:enabled:hover,#task-save:enabled:hover { filter:brightness(.92); }
+  .task-link:hover,.task-scope summary:hover,#task-conflict summary:hover { text-decoration:underline; }
   :is(.source button,.receipt summary):hover { text-decoration:underline; }
   [data-go="rename"]:enabled:hover svg { color:var(--accent); }
   :is(#chat-actions,#find-bar) button:enabled:hover,.shortcuts:has(select:enabled):hover,.row:enabled:hover { background:var(--bubble); }

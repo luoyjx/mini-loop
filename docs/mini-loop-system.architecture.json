@@ -10,7 +10,7 @@
     "quality_profile": "showcase",
     "viewBox": [
       2500,
-      8300
+      8510
     ],
     "views": [
       {
@@ -1703,7 +1703,7 @@
       "id": "WorkspaceRouter",
       "type": "backend",
       "label": "Independent Router Agent",
-      "sublabel": "Routines · devices · sync",
+      "sublabel": "Sync · schedules · task cards",
       "pos": [
         1285,
         7660
@@ -1717,7 +1717,7 @@
       "id": "RouterArchive",
       "type": "database",
       "label": "Router SQLite",
-      "sublabel": "History, memory, usage",
+      "sublabel": "History · tasks · usage",
       "pos": [
         585,
         7660
@@ -1733,7 +1733,7 @@
       "label": "Read-only connector",
       "sublabel": "Local file or MCP resource",
       "pos": [
-        1985,
+        640,
         7870
       ],
       "size": [
@@ -1745,10 +1745,52 @@
       "id": "BriefWorker",
       "type": "backend",
       "label": "Brief specialist",
-      "sublabel": "Read-only child process",
+      "sublabel": "Local briefs and drafts",
       "pos": [
         1985,
         7660
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "TaskPolicy",
+      "type": "security",
+      "label": "Task permissions",
+      "sublabel": "Scoped grants · versioned controls",
+      "pos": [
+        1985,
+        7870
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "RemoteWorker",
+      "type": "cloud",
+      "label": "Remote worker",
+      "sublabel": "Outbound HTTPS · granted text",
+      "pos": [
+        1985,
+        8080
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "GraphMail",
+      "type": "external",
+      "label": "Outlook via Microsoft Graph",
+      "sublabel": "Optional · one approved email",
+      "pos": [
+        1285,
+        8080
       ],
       "size": [
         285,
@@ -1776,7 +1818,7 @@
       "sublabel": "Chat Completions · Messages",
       "pos": [
         640,
-        7870
+        8080
       ],
       "size": [
         285,
@@ -1790,7 +1832,7 @@
       "sublabel": "One selected endpoint",
       "pos": [
         100,
-        7870
+        8080
       ],
       "size": [
         285,
@@ -1804,7 +1846,7 @@
       "sublabel": "Replies, reminders and triage",
       "pos": [
         1030,
-        8080
+        8290
       ],
       "size": [
         310,
@@ -1818,7 +1860,7 @@
       "sublabel": "Read-only sample · child process",
       "pos": [
         1510,
-        8080
+        8290
       ],
       "size": [
         310,
@@ -1832,7 +1874,7 @@
       "sublabel": "Simulated office connectors",
       "pos": [
         550,
-        8080
+        8290
       ],
       "size": [
         310,
@@ -2017,7 +2059,10 @@
         "ProjectSource",
         "BriefWorker",
         "ModelGate",
-        "ChatAdapters"
+        "ChatAdapters",
+        "TaskPolicy",
+        "RemoteWorker",
+        "GraphMail"
       ],
       "pad": 45
     },
@@ -3688,22 +3733,8 @@
       "from": "WorkspaceRouter",
       "to": "ProjectSource",
       "label": "Read one grant",
-      "labelAt": [
-        1845,
-        7798
-      ],
       "fromSide": "bottom",
-      "toSide": "top",
-      "via": [
-        [
-          1427.5,
-          7808
-        ],
-        [
-          2127.5,
-          7808
-        ]
-      ]
+      "toSide": "top"
     },
     {
       "id": "router-brief",
@@ -3712,13 +3743,52 @@
       "label": "Job and receipt"
     },
     {
+      "id": "router-task",
+      "from": "WorkspaceRouter",
+      "to": "TaskPolicy",
+      "label": "Typed card",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "task-remote",
+      "from": "TaskPolicy",
+      "to": "RemoteWorker",
+      "label": "Lease and result",
+      "variant": "dashed",
+      "labelAt": [
+        2194,
+        8019
+      ]
+    },
+    {
+      "id": "task-mail",
+      "from": "TaskPolicy",
+      "to": "GraphMail",
+      "label": "Approved envelope",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "task-local",
+      "from": "TaskPolicy",
+      "to": "BriefWorker",
+      "label": "Fixed local task",
+      "labelAt": [
+        2194,
+        7809
+      ]
+    },
+    {
       "id": "new-conversation-turn",
       "from": "WorkspaceRouter",
       "to": "ModelGate",
       "label": "New chat only",
       "labelAt": [
         1362,
-        7808
+        7833
       ]
     },
     {
@@ -3765,7 +3835,10 @@
         "The local operator grants a file or one fixed MCP text resource. Watch by name. The Router coalesces important edits during quiet hours, checks dollar thresholds on files and delegates read-only briefs with receipts.",
         "One SQLite owner handles local-time routines, meeting prep and missed deadlines. Notes can be reviewed, corrected or forgotten in one bot. The transcript stays readable.",
         "Six optional models stream under a daily budget. Only recent same-bot chat is automatic. A separate one-time confirmation can share previewed notes with the chosen model. Interrupted paid requests require a new choice.",
-        "The earlier Node.js research example still has its own simulated MCP server and specialist. Neither service invokes a mini-loop runtime."
+        "The earlier Node.js research example still has its own simulated MCP server and specialist. Neither service invokes a mini-loop runtime.",
+        "Connected task cards stay attached to the original bot. The Router checks the authenticated device, bot, allowed host and version before acting. Existing read and chat grants gain no task privileges.",
+        "The local child or a separately granted remote worker prepares a brief or email draft from the supplied text. Remote workers poll over outbound HTTPS for short leases. A Mac handoff waits for a person to open the draft locally.",
+        "Outlook is optional. A single-use decision binds one reviewed account, recipient, subject and body. Editing invalidates the decision. An uncertain send requires checking the original message, with no automatic resend. A Sent Items copy does not prove delivery."
       ]
     },
     {

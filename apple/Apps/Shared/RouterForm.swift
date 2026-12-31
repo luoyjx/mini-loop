@@ -183,6 +183,9 @@ struct RouterForm: View {
                     RouterSectionTitle(title: accessLabel, symbol: store.readOnly ? "lock" : "person.crop.circle")
                     Text("Your draft stays on this device. Switching back won’t stop the Router’s reminders or delegated work.")
                         .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                    if let execution = store.execution {
+                        DeviceTaskAccess(execution: execution)
+                    }
                     if let zone = store.routerTimeZone {
                         Label("Reminders use \(zone)", systemImage: "clock")
                             .font(.callout).foregroundStyle(Color.muted)

@@ -89,6 +89,16 @@ function brief({ topic, notes, source }) {
   return parts.join('\n\n')
 }
 
+// When given a list of notes, format a reviewable update without inventing
+// recipients, dates or commitments. Preserve already written prose.
+function email(input) {
+  const text = input.trim().replace(/\r\n?/g, '\n')
+  const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
+  if (lines.length < 2 || !lines.every(line => /^[-*•+]\s+\S/.test(line))) return text
+  return ['Hi,', 'A quick update for you.', lines.map(line => '• ' + line.slice(1).trim()).join('\n'),
+    'Thanks!'].join('\n\n')
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let input = ''
   for await (const chunk of process.stdin.setEncoding('utf8')) {
@@ -96,6 +106,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (input.length > 3_000_000) throw new Error('Input too large.')
   }
   const request = JSON.parse(input)
-  const text = brief(request)
+  const text = request.kind === 'email' ? email(request.notes[0]) : brief(request)
   process.stdout.write(JSON.stringify({ jobID: request.jobID, botID: request.botID, text }))
 }

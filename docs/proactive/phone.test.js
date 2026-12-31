@@ -1576,3 +1576,232 @@ test('an uncertain draft cannot silently move to another model across a reload',
   await next({...send, expectedProvider:'gemini', text:'New question'}, 'draft-new');
   assert.equal(sent[1].expectedProvider, 'gemini');
 });
+
+function taskWorkspace() {
+  const state = remoteData();
+  state.access = 'chat';
+  state.selectedID = 'atlas';
+  state.execution = {
+    device:'Phone', scoped:true, permissions:['dispatch','stop','send'], mailFrom:'alex@example.com',
+    hosts:[
+      {id:'local', label:'Router host', online:true, remote:false},
+      {id:'worker', label:'Remote worker', online:true, remote:true, botIDs:['atlas']}
+    ]
+  };
+  state.bots[0].controls.push({
+    id:'job', version:4, messageID:0, label:'Confirm one email',
+    actions:[{key:'send', label:'Send once'}, {key:'edit', label:'Edit'}],
+    card:{
+      kind:'email', phase:'review', hostID:'local', host:'Router host', remote:false,
+      instruction:'Write an update.', body:'Draft contents.', detail:'One email.', revision:1,
+      from:state.execution.mailFrom, to:'maya@example.org', subject:'Update', expiresAt:700, updatedAt:400,
+      decisionID:'79962aa2-31d9-40db-93b3-b4e1c158019d'
+    }
+  });
+  return state;
+}
+
+test('a task needs an eligible online host for the selected bot and only sends the requested fields', () => {
+  const state = remote.snapshot(taskWorkspace());
+  const bot = state.bots[0];
+  const input = {kind:'email', hostID:'local', instruction:'Keep the dates.', to:'maya@example.org', subject:'Update'};
+  const propose = (overrides = {}) => remote.taskCommand(state, bot, {...input, ...overrides});
+  assert.deepEqual(propose(), {type:'dispatch', botID:'atlas', ...input});
+  assert.deepEqual(propose({kind:'brief'}), {type:'dispatch', botID:'atlas', kind:'brief', hostID:'local',
+    instruction:input.instruction});
+  for (const invalid of [{hostID:'other'}, {hostID:'worker'}, {kind:'command'}, {instruction:' '},
+    {instruction:'x'.repeat(2001)}, {subject:'Injected\nRecipient'}, {to:'x@y.org, y@x.org'}]) {
+    assert.equal(propose(invalid), null);
+  }
+  state.execution.permissions.push('cloud');
+  assert.equal(propose({hostID:'worker'}).hostID, 'worker');
+  state.execution.hosts[1].botIDs = ['another-bot'];
+  assert.equal(propose({hostID:'worker'}), null);
+  state.execution.hosts[0].online = false;
+  assert.equal(propose(), null);
+  state.execution.hosts[0].online = true;
+  state.selectedID = 'other';
+  assert.equal(propose(), null);
+  state.selectedID = 'atlas';
+  state.access = 'read';
+  assert.equal(propose(), null);
+  state.access = 'chat';
+  state.execution.permissions = [];
+  assert.equal(propose(), null);
+});
+
+test('new tasks only default to a local host and remote execution always requires a choice', () => {
+  const state = taskWorkspace();
+  state.execution.permissions.push('cloud');
+  const [local, worker] = state.execution.hosts;
+  state.execution.hosts = [worker, local];
+  assert.equal(remote.taskHostSelection(state), 'local');
+  local.online = false;
+  assert.equal(remote.taskHostSelection(state), '');
+  state.execution.hosts = [worker];
+  assert.equal(remote.taskHostSelection(state), '');
+  assert.equal(remote.taskHostSelection(state, null), '');
+  assert.equal(remote.taskHostSelection(state, local), '');
+  assert.equal(remote.taskHostSelection(state, worker), 'worker');
+  assert.equal(remote.taskHostSelection(state, {...worker, remote:false}), '');
+  assert.equal(remote.taskHostSelection(state, {...worker, label:'Other host'}), '');
+  worker.botIDs = ['another-bot'];
+  assert.equal(remote.taskHostSelection(state, worker), '');
+});
+
+test('Start task binds the host displayed on the current card and never falls back to another host', () => {
+  const state = taskWorkspace(), task = state.bots[0].controls[1];
+  task.actions = [{key:'start', label:'Start task'}, {key:'dismiss', label:'Dismiss'}];
+  task.card = {kind:'brief', phase:'proposed', hostID:'local', host:'Router host', remote:false,
+    instruction:'Prepare an update.', body:'', detail:'Review the target.', revision:1, updatedAt:400};
+  remote.snapshot(state);
+  const local = structuredClone(task);
+  const start = (item = task) => remote.taskControl(state, 'atlas', item, 'start');
+  const common = {type:'control', botID:'atlas', id:'job', version:4};
+  assert.deepEqual(start(), {...common, action:'start', hostID:'local'});
+  assert.deepEqual(remote.taskControl(state, 'atlas', task, 'dismiss'), {...common, action:'dismiss'});
+  Object.assign(task.card, {hostID:'worker', host:'Remote worker', remote:true});
+  assert.equal(start(), null);
+  state.execution.permissions.push('cloud');
+  assert.equal(start(local), null);
+  assert.deepEqual(start(), {...common, action:'start', hostID:'worker'});
+  state.execution.hosts[1].online = false;
+  assert.equal(start(), null);
+  state.execution.hosts[1].online = true;
+  state.execution.hosts[1].label = 'Replacement worker';
+  assert.equal(start(), null);
+  delete task.card.hostID;
+  assert.throws(() => remote.snapshot(state), /invalid/);
+});
+
+test('a task receipt can link a later reply but send needs the exact account, body and deadline', () => {
+  const state = taskWorkspace(), bot = state.bots[0], task = bot.controls[1];
+  task.card.resultMessageID = 1;
+  bot.messages.push({role:'bot', text:'Your email draft is ready.', at:150});
+  remote.snapshot(state);
+  for (const mutate of [
+    d => { delete d.execution; },
+    d => { d.execution.hosts[0].online = 1; },
+    d => { d.execution.hosts[1].botIDs = 'atlas'; },
+    d => { d.execution.hosts.push(d.execution.hosts[0]); },
+    d => { d.bots[0].messages[1].role = 'user'; },
+    d => { d.bots[0].controls[1].card.resultMessageID = 0; },
+    d => { d.bots[0].controls[1].card.from = 'other@example.com'; },
+    d => { d.bots[0].controls[1].card.body = ''; },
+    d => { d.bots[0].controls[1].card.expiresAt = null; },
+    d => { delete d.bots[0].controls[1].card.decisionID; },
+    d => { d.bots[0].controls[1].actions.shift(); },
+    d => { d.bots[0].controls[1].card.phase = 'draft'; },
+    d => { d.bots[0].controls[1].actions.push({key:'arbitrary', label:'Action'}); }
+  ]) {
+    const copy = structuredClone(state);
+    mutate(copy);
+    assert.throws(() => remote.snapshot(copy), /invalid/);
+  }
+});
+
+test('editing and confirming use the current card, credential and version only', () => {
+  const state = remote.snapshot(taskWorkspace());
+  const item = structuredClone(state.bots[0].controls[1]);
+  const action = (action, body, time = 699) => remote.taskControl(state, 'atlas', item, action, body, time);
+  const common = {type:'control', botID:'atlas', id:'job', version:4};
+  assert.deepEqual(action('send', 'overridden'), {...common, action:'send', decisionID:item.card.decisionID});
+  assert.equal(action('send', undefined, 700), null);
+  assert.deepEqual(action('edit', 'New draft'), {...common, action:'edit', body:'New draft'});
+  for (const body of ['', ' ', 'x'.repeat(4001)]) assert.equal(action('edit', body), null);
+  assert.equal(action('check'), null);
+  state.bots[0].controls[1].version++;
+  assert.equal(action('send'), null);
+  assert.equal(action('edit', 'Old draft'), null);
+  item.version++;
+  state.execution.permissions = ['dispatch'];
+  assert.equal(action('send'), null);
+  state.execution.permissions.push('send');
+  state.bots[0].controls[1].card.to = 'other@example.org';
+  assert.equal(action('send'), null);
+  state.access = 'read';
+  assert.equal(action('edit', 'Another draft'), null);
+});
+
+test('a lost dispatch reply finds the original card on retry without storing email contents in tab hints', async () => {
+  const state = taskWorkspace(), bot = state.bots[0];
+  const dispatch = remote.taskCommand(state, bot, {hostID:'local', kind:'email', ...bot.controls[1].card});
+  const storage = draftStorage(), attempts = [];
+  const call = async request => {
+    attempts.push(request);
+    if (attempts.length === 1) throw Error('uncertain');
+    state.bots[0].controls[1].card.requestID = attempts[0].requestID;
+    return state;
+  };
+  const reopen = () => remote.commands(state.workspaceID, storage, call);
+  await assert.rejects(reopen()(dispatch), /uncertain/);
+  const saved = JSON.parse(storage.getItem('pending:' + JSON.stringify(['dispatch', 'atlas', null])));
+  assert.match(saved.signature, /^[0-9a-f]{64}$/);
+  assert.equal((await reopen()(dispatch)).createdTaskID, 'job');
+  assert.equal(attempts[1].requestID, attempts[0].requestID);
+  await reopen()(dispatch);
+  assert.notEqual(attempts[2].requestID, attempts[0].requestID);
+});
+
+test('a new mail decision in a long history invalidates old buttons, including after a reload', async () => {
+  const before = taskWorkspace();
+  before.capabilities = ['delta'];
+  const bot = before.bots[0];
+  for (let i = 1; i <= 10000; i++) bot.messages.push({role:'bot', text:String(i), at:200 + i});
+  const item = bot.controls[1];
+  item.card.resultMessageID = 10000;
+  const cursor = remote.cursorFor(remote.snapshot(before));
+  const changed = taskWorkspace();
+  changed.revision++;
+  changed.baseRevision = before.revision;
+  const next = changed.bots[0];
+  next.messages = [];
+  next.messageCount = next.messageStart = bot.messages.length;
+  const current = next.controls[1];
+  current.card.resultMessageID = 10000;
+  current.card.decisionID = 'b6a12963-f248-40e2-9ce8-187a143f810e';
+  const updated = remote.snapshot(remote.expand(changed, cursor));
+  assert.equal(updated.bots[0].controls[1].messageID, 0);
+  assert.equal(remote.taskControl(updated, bot.id, item, 'send', null, 500), null);
+  const send = remote.taskControl(updated, bot.id, current, 'send', null, 500);
+  assert.equal(send.decisionID, current.card.decisionID);
+  const storage = draftStorage(), calls = [];
+  const reopen = () => remote.commands(updated.workspaceID, storage, async command => {
+    calls.push(command);
+    if (calls.length === 1) throw Error('uncertain');
+    return updated;
+  });
+  await assert.rejects(reopen()(send), /uncertain/);
+  assert.equal(calls.length, 1);
+  const pending = storage.getItem('pending:' + JSON.stringify(['control', bot.id, current.id]));
+  assert.equal(pending.includes(current.card.decisionID), false);
+  await reopen()(send);
+  assert.deepEqual(calls[0], calls[1]);
+});
+
+test('Mac handoff requests and cancellations are versioned task controls without email or app-opening authority', () => {
+  const state = taskWorkspace(), task = state.bots[0].controls[1];
+  state.execution.permissions = ['dispatch'];
+  delete task.card.decisionID;
+  delete task.card.expiresAt;
+  task.card.phase = 'draft';
+  task.actions = [{key:'handoff', label:'Continue on Mac'}];
+  remote.snapshot(state);
+  const propose = structuredClone(task);
+  const step = action => remote.taskControl(state, 'atlas', task, action, 'No body should be sent');
+  const common = {type:'control', botID:'atlas', id:task.id};
+  assert.deepEqual(step('handoff'), {...common, version:4, action:'handoff'});
+  assert.equal(step('resume'), null);
+  task.card.remote = true;
+  assert.equal(step('handoff'), null);
+  task.card.remote = false;
+  task.card.phase = 'handoff';
+  task.version++;
+  task.actions = [{key:'resume', label:'Cancel handoff'}];
+  remote.snapshot(state);
+  assert.equal(remote.taskControl(state, 'atlas', propose, 'handoff'), null);
+  assert.deepEqual(step('resume'), {...common, version:5, action:'resume'});
+  assert.equal(step('send'), null);
+  state.execution.permissions = [];
+  assert.equal(step('resume'), null);
+});

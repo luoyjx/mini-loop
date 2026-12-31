@@ -8,6 +8,9 @@ import { modelRuntime } from './model-runtime.mjs'
 import { evaluateThresholds, needsThresholdCheck } from './threshold.mjs'
 import { quietUntil } from './routines.mjs'
 import { prepareBrief } from './brief-harness.mjs'
+import { taskRuntime } from './task-runtime.mjs'
+import { owner, permitsBot } from './devices.mjs'
+import { forbidden, jobIn } from './tasks.mjs'
 import {
   Reject, active, applyCommand, byID, deliver, expireOffers, initial, inputsKey,
   jobInputs, nextDeadline, now, post, sourceFailure, stopWatch, timeOf
@@ -27,8 +30,11 @@ function configuredSources(sources) {
 
 // One bounded, read-only worker per accepted job. The revision of its inputs,
 // the user's grant and the attempt all have to survive until publication.
-export function openWorkspace({ directory, sources = {}, clock = now, manual = false,
+export function openWorkspace({ directory, sources = {}, clock = now, manual = false, taskWorker, mailOptions, hostLabel = 'Router host',
   managedSources = false, streamReply, read = readSource, worker = prepareBrief, interval = 3000, onError = () => {} }) {
+  if (typeof hostLabel !== 'string' || !/^[\p{L}\p{N} ._()-]{1,64}$/u.test(hostLabel) || !hostLabel.trim()) {
+    throw new Error('Give this host a short, recognizable label.')
+  }
   const fixed = configuredSources(sources)
   const reserved = new Set(fixed.map(r => r.id.toLowerCase()))
   let grants = fixed, paths = new Map(Object.entries(sources))
@@ -40,7 +46,8 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   let closed = false, alarm, sweep, pump, refresh
   const running = new Map()
   const models = modelRuntime({ store, directory, clock, streamReply, onError })
-  let closingModels
+  const tasks = taskRuntime({ directory, store, clock, manual, onError, taskWorker, mailOptions, hostLabel:hostLabel.trim() })
+  let closingModels, closingTasks
 
   // Only the local file picker can amend this private allow-list. The network
   // protocol accepts aliases, never paths. Unreadable grants fail closed.
@@ -158,28 +165,40 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   // Cursors only retain counts. All other metadata is projected afresh.
   // A restart or an expired cursor is an ordinary full read, never a replay.
   const cursors = new Map()
-  function view(cursor) {
-    const base = cursors.get(cursor)
+  function assertAccess(actor) {
+    if (actor.scope === 'worker' || !store.state.bots.some(bot => permitsBot(actor, bot.id))) {
+      throw new Reject(401,'No available conversations on this device.')
+    }
+  }
+  function view(cursor, actor = owner) {
+    assertAccess(actor)
+    const prefix = actor.id + '/'
+    const base = cursors.get(prefix + cursor)
     const result = models.view(base)
-    const key = result.workspaceID + ':' + result.revision
+    result.bots = result.bots.filter(bot => permitsBot(actor, bot.id))
+    const key = prefix + result.workspaceID + ':' + result.revision
     if (!cursors.has(key)) {
       cursors.set(key, { revision: result.revision, counts: new Map(
-        store.state.bots.map(bot => [bot.id, bot.messages.length])) })
+        store.state.bots.filter(bot => permitsBot(actor, bot.id)).map(bot => [bot.id, bot.messages.length])) })
       if (cursors.size > 64) cursors.delete(cursors.keys().next().value)
     }
+    tasks.project(result,actor)
     return result
   }
 
-  function command(input, cursor) {
+  function command(input, cursor, actor = owner) {
     if (closed) throw new Reject(503, 'Router is stopping.')
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         typeof input.requestID !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(input.requestID) ||
         Object.values(input).some(v => !['string', 'number'].includes(typeof v))) {
       throw new Reject(400, 'A command needs a unique request ID and simple fields.')
     }
+    assertAccess(actor)
+    if (actor.scope === 'read' || (actor.bots && (input.type === 'create' || !permitsBot(actor,input.botID)))) forbidden()
     syncSources()
     models.sync()
-    const id = input.requestID
+    tasks.sync()
+    const id = actor === owner ? input.requestID : actor.id + '/' + input.requestID
     const fingerprint = digest(JSON.stringify(input, Object.keys(input).sort()))
     const receipt = store.receipt(id)
     let selectedID
@@ -188,13 +207,17 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       selectedID = receipt.selectedID
     } else {
       const at = clock()
-      selectedID = store.change(next => applyCommand(next, input, at, models), { id, fingerprint })
+      const isTask = input.type === 'dispatch' || (input.type === 'control' && jobIn(store.state,input.botID,input.id))
+      if (isTask && input.workspaceID !== store.state.workspaceID) throw new Reject(409, 'Workspace changed.')
+      selectedID = store.change(next => isTask ? tasks.apply(next, input, actor, at)
+        : applyCommand(next, input, at, models), { id, fingerprint })
+      if (isTask) { tasks.sync(); tasks.wake() }
       arm()
       models.wake()
       reconcileWorkers()
       if (!manual && store.state.bots.some(b => b.watches.some(w => w.state === 'connecting'))) scheduleScan(0)
     }
-    const response = view(cursor)
+    const response = view(cursor,actor)
     if (selectedID) response.selectedID = selectedID
     return response
   }
@@ -397,11 +420,13 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   try {
     syncSources(true)
     models.start()
+    tasks.start()
     runDue()
     scheduleScan(0)
     reconcileWorkers()
   } catch (error) {
     closed = true
+    tasks.close()
     models.close()
     store.close()
     throw error
@@ -409,15 +434,22 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
 
   return {
     get workspaceID() { return store.state.workspaceID },
-    get revision() { syncSources(); models.sync(); return store.state.revision },
-    snapshot(cursor) { syncSources(); models.sync(); return view(cursor) },
-    streams: models.streams,
+    get revision() { syncSources(); models.sync(); tasks.sync(); return store.state.revision },
+    snapshot(cursor,actor) { syncSources(); models.sync(); tasks.sync(); return view(cursor,actor) },
+    streams(actor = owner) {
+      assertAccess(actor)
+      const frame = models.streams()
+      frame.replies = frame.replies.filter(r => permitsBot(actor, r.botID))
+      return frame
+    },
+    assertAccess, workerRequest: tasks.workerRequest, dispatchTasks:tasks.dispatch,
     command, runDue, refreshSources, dispatch,
-    settled: () => Promise.all([closingModels, ...Array.from(running.values(), task => task.promise)]),
+    settled: () => Promise.all([closingTasks, closingModels, ...Array.from(running.values(), task => task.promise)]),
     close() {
       if (closed) return
       closed = true
       fetching.abort()
+      closingTasks = tasks.close()
       closingModels = models.close()
       clearTimeout(alarm)
       clearTimeout(sweep)

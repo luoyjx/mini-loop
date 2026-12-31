@@ -308,6 +308,63 @@ func runRouterCheck(_ local: BotStore) {
             try await useAction("routineCancel")
             guard withAction("routinePause") == nil, withAction("routineResume") == nil else { throw BotError.storage }
             print("PASS native routine actions, pause and resume, stale controls and cancellation")
+            guard let execution = reopened.execution,
+                  let host = execution.hosts.first(where: { !$0.remote && execution.canDispatch(to: $0, for: atlas) })
+            else { throw BotError.storage }
+            let mail = RouterDispatch(hostID: host.id, kind: .email,
+                                      instruction: "The launch moved to Friday.",
+                                      to: "maya@example.org", subject: "Atlas launch")
+            reopened.propose(mail, in: atlas)
+            try await waitFor("proposal") { !reopened.transmitting && withAction("start")?.card != nil }
+            try await capture("task-proposal")
+            try await useAction("start")
+            try await waitFor("return draft") { withAction("edit")?.card?.phase == "draft" }
+            guard let editable = withAction("edit"), let card = editable.card, let result = card.resultMessageID,
+                  !card.body.isEmpty, reopened.taskReferences[Int64(result) + 1] == editable,
+                  withAction("review") == nil else { throw BotError.storage }
+            reopened.showTask(editable)
+            try await capture("task-draft")
+            reopened.editTask("Can we meet Friday?", on: editable, in: atlas)
+            try await waitFor("save draft") { !reopened.transmitting && withAction("edit")?.card?.body == "Can we meet Friday?" }
+            try await useAction("handoff")
+            guard let pendingCopy = withAction("resume"), pendingCopy.card?.phase == "handoff" else { throw BotError.storage }
+            reopened.openTask(.textEdit(atlas, pendingCopy))
+            try await capture("task-handoff")
+            reopened.acceptCopy(pendingCopy, in: atlas)
+            try await waitFor("local copy") {
+                !reopened.transmitting && reopened.commandIssue == nil && reopened.taskCards.first?.card?.phase == "draft"
+            }
+            guard reopened.taskCards.first?.card?.body == "Can we meet Friday?" else { throw BotError.storage }
+            print("PASS native owner handoff claim, private file check and receipt without launching TextEdit")
+            reopened.act("keep", on: editable, in: atlas)
+            guard !reopened.transmitting else { throw BotError.storage }
+            try await useAction("keep")
+            guard reopened.taskCards.first?.card?.phase == "kept" else { throw BotError.storage }
+            print("PASS native task proposal, local worker, stable card and result link, stale edit and keep draft")
+            try Data().write(to: fixture.appending(path: "load-test-mailbox"), options: .withoutOverwriting)
+            try await waitFor("fixture mailbox") { reopened.execution?.mailFrom == "alex@example.com" }
+            reopened.propose(RouterDispatch(hostID: host.id, kind: .email, instruction: "Please confirm Friday.",
+                                           to: "maya@example.org", subject: "Atlas confirmation"), in: atlas)
+            try await waitFor("mail proposal") { !reopened.transmitting && withAction("start")?.card != nil }
+            try await useAction("start")
+            try await waitFor("mail draft") { withAction("review")?.card?.body == "Please confirm Friday." }
+            try await useAction("review")
+            guard let review = withAction("send"), review.card?.canSend(at: Date()) == true,
+                  review.card?.to == "maya@example.org", review.card?.from == "alex@example.com" else {
+                throw BotError.storage
+            }
+            reopened.openTask(.send(atlas, review))
+            try await capture("task-review")
+            try await useAction("send")
+            try await waitFor("mail accepted") { withAction("check")?.card?.phase == "accepted" }
+            reopened.act("send", on: review, in: atlas)
+            guard !reopened.transmitting else { throw BotError.storage }
+            try await useAction("check")
+            try await waitFor("mail receipt") {
+                reopened.taskCards.first?.card?.phase == "sent" && reopened.taskCards.first?.card?.receipt != nil
+            }
+            try await capture("task-receipt")
+            print("PASS native single-use approval, fixture acceptance, stale decision and sent-copy check")
             reopened.disconnect()
 
             @MainActor func recoveryCheck() async throws {
@@ -320,6 +377,12 @@ func runRouterCheck(_ local: BotStore) {
                 try await waitFor("delta repair") { !writer.transmitting && writer.current.name == "Recovery" }
                 guard writer.bots.filter({ $0.name == "Recovery" }).count == 1 else { throw BotError.storage }
                 let recoveryID = writer.current.id
+                writer.updateDraft("Test a denied operation.", for: recoveryID)
+                writer.send(to: recoveryID)
+                try await waitFor("operation declined") { !writer.transmitting }
+                guard writer.commandIssue == "This operation is unavailable.", writer.access == .chat,
+                      writer.canSend, writer.syncIssue == nil else { throw BotError.storage }
+                print("PASS single-action denial keeps chat access")
                 let unconfirmed = "Remember that Lee owns Recovery."
                 writer.updateDraft(unconfirmed, for: recoveryID)
                 writer.send(to: recoveryID)
@@ -340,7 +403,7 @@ func runRouterCheck(_ local: BotStore) {
                 let readerClient = try WorkspaceRouter.onMac(file: fixture.appending(path: "reader.json"))
                 try await local.connect(readerClient)
                 guard let reader = local.connected, reader.readOnly, !reader.canSend,
-                      reader.current.id == recoveryID else { throw BotError.storage }
+                      reader.current.id == recoveryID, reader.draft.isEmpty else { throw BotError.storage }
                 try reader.create("Should never appear")
                 guard !reader.transmitting else { throw BotError.storage }
                 try await capture("read-only")

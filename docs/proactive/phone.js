@@ -952,7 +952,9 @@ function mountPhone(router) {
   const starter = $('#starter');
   const examples = starter.querySelector('optgroup');
   const quickStarts = $('#quick-starts').content.firstElementChild;
-  const quickButtons = quickStarts.querySelectorAll('button');
+  const quickButtons = quickStarts.querySelectorAll('[data-example]');
+  const newTask = quickStarts.querySelector('#task-open');
+  const taskDialog = $('#task-sheet');
   const arrived = new Set();
   let wake, checking = false;
   const back = $('#back-answer');
@@ -984,7 +986,7 @@ function mountPhone(router) {
     : draftStore(() => localStorage, () => sessionStorage);
   const selection = selectionStore(() => router ? router.storage : localStorage);
   const mode = router ? 'Router' : 'Local demo';
-  let refreshRouter, watchReplies, modelSheet, online = true;
+  let refreshRouter, watchReplies, modelSheet, taskSheet, online = true;
   const partials = new Map();
   const modelDialog = $('#model-sheet');
   function notice(message) {
@@ -1057,20 +1059,22 @@ function mountPhone(router) {
     field.setAttribute('aria-describedby', 'reply-status draft-limit');
     setConnection(true);
     starter.title = 'Reminders, briefs and connections';
-    if (state.access === 'read') {
-      field.readOnly = true;
-      $('[data-go="new"]').disabled = true;
-      $('[data-go="rename"]').disabled = true;
-      $('[data-go="rename"]').removeAttribute('title');
-      document.body.classList.add('read-only');
-    } else if (state.models) {
+    syncAccess();
+    if (state.access !== 'read' && state.models) {
       modelSheet = phoneRouter.modelSheet(() => ({bot:selected(state), models:state.models}), sendToRouter);
       starter.title = 'Models, reminders, briefs and connections';
       starter.insertBefore(new Option('Model & usage…', 'models'), examples);
     }
-    starter.setAttribute('aria-label', starter.title);
     const account = element('optgroup', '');
     account.label = 'Connection';
+    if (state.execution) {
+      taskSheet = phoneRouter.taskSheet(() => state, sendToRouter, revealTask);
+      newTask.addEventListener('click', () => taskSheet.open());
+      starter.insertBefore(new Option('New task…', 'dispatch'), starter.options[1]);
+      account.append(new Option('Device access…', 'access'));
+      starter.title = 'Tasks, ' + starter.title.toLowerCase();
+    }
+    starter.setAttribute('aria-label', starter.title);
     account.append(new Option('Disconnect from Router', 'disconnect'));
     starter.append(account);
   } else try {
@@ -1100,17 +1104,31 @@ function mountPhone(router) {
     if (bots.textContent !== status) bots.textContent = status;
   }
 
+  function syncAccess() {
+    const readOnly = state.access === 'read';
+    field.readOnly = readOnly;
+    $('[data-go="new"]').disabled = readOnly || !!state.execution?.scoped;
+    $('[data-go="rename"]').disabled = readOnly;
+    $('[data-go="rename"]').title = readOnly ? '' : 'Rename bot';
+    document.body.classList.toggle('read-only', readOnly);
+    if (readOnly) {
+      if (modelDialog.open) modelDialog.close();
+      if (sheet.open) sheet.close();
+      starter.querySelector('option[value="models"]')?.remove();
+    }
+  }
+
   // Connected snapshots contain one append-only history per bot. The
   // selection, scroll position and unsent draft always belong to this tab.
   function receiveWorkspace(next) {
     if (next.workspaceID !== state.workspaceID || next.revision <= state.revision) return;
     const bot = selected(state);
-    if (!selectBot(next, bot.id)) throw new Error('Can’t refresh this chat.');
+    if (!selectBot(next, bot.id)) return router.disconnect();
     const updated = selected(next);
     const oldCount = bot.messages.length;
     if (updated.messages.length < oldCount) throw new Error('Can’t verify the latest messages.');
-    const controlsChanged = JSON.stringify([bot.followUps, bot.controls, state.sources]) !==
-      JSON.stringify([updated.followUps, updated.controls, next.sources]);
+    const controlsChanged = JSON.stringify([bot.followUps, bot.controls, state.sources, state.execution, state.access]) !==
+      JSON.stringify([updated.followUps, updated.controls, next.sources, next.execution, next.access]);
     const renamed = bot.name !== updated.name;
     for (const incoming of next.bots) {
       const previous = state.bots.find(b => b.id === incoming.id);
@@ -1130,6 +1148,7 @@ function mountPhone(router) {
     Object.assign(bot, updated, {messages});
     next.bots[next.bots.indexOf(updated)] = bot;
     state = next;
+    syncAccess();
     for (const id of partials.keys()) {
       if (!bot.controls.some(c => c.id === id && phoneRouter.streaming(c))) partials.delete(id);
     }
@@ -1144,6 +1163,7 @@ function mountPhone(router) {
     }
     if (sheet.open) validateName();
     modelSheet?.sync();
+    taskSheet?.sync();
     watchReplies?.();
     draftNotice();
   }
@@ -1155,16 +1175,26 @@ function mountPhone(router) {
       const created = result.selectedID;
       receiveWorkspace(result);
       setConnection(true);
-      return {created};
+      return {created, createdTaskID:result.createdTaskID};
     } catch (error) {
       if (error.status === 401) return router.disconnect();
       // A poll can observe the accepted turn while its POST is still waiting.
       if (command.type === 'send' && draftID && state.bots.find(b => b.id === command.botID)
         ?.messages.some(m => m.role === 'user' && m.requestID === draftID)) return {};
-      if (error.status === 409) await refreshRouter();
-      const message = error.status ? error.message : 'Couldn’t confirm the update. Check your connection and try again.';
+      if (error.status === 403) {
+        state.access = 'read';
+        syncAccess();
+        render();
+        taskSheet?.sync();
+        setConnection(true);
+      }
+      if (error.status === 409 || error.status === 422 || command.action === 'send') await refreshRouter();
+      const message = error.status && error.status < 500 ? error.message :
+        command.action === 'send' ? 'Send status uncertain. Check this card for a receipt before taking further action.' :
+        'Couldn’t confirm the update. Check your connection and try again.';
       if (sheet.open && ['create','rename'].includes(command.type)) $('#error').textContent = message;
       else if (command.type === 'model' && modelDialog.open) modelSheet.failed(message);
+      else if (taskDialog.open && (command.type === 'dispatch' || command.action === 'edit')) taskSheet.failed(message);
       else notice(message);
       return null;
     }
@@ -1176,17 +1206,25 @@ function mountPhone(router) {
     const key = JSON.stringify([type, botID, item.id]);
     if (pendingActions.has(key)) return;
     const selector = type === 'control' ? '.router-control' : '.follow-up:not(.router-control)';
-    const row = stream.querySelector(selector + '[data-index="' + item.messageID + '"]');
+    const rows = stream.querySelectorAll(selector + '[data-index="' + item.messageID + '"]');
+    const row = Array.from(rows).find(r => type !== 'control' || r.dataset.control === item.id);
     const fields = row?.querySelectorAll('select,button') ?? [];
     pendingActions.add(key);
     fields.forEach(field => field.disabled = true);
     try {
-      const command = {type, botID, id:item.id, version:item.version, action};
+      const command = item.card ? phoneRouter.taskControl(state, botID, item, action) :
+        {type, botID, id:item.id, version:item.version, action};
+      if (!command) {
+        notice('This task changed or expired. Check the latest card.');
+        return refreshRouter();
+      }
       if (type === 'act') command.messageID = item.messageID;
-      await sendToRouter(command);
+      const result = await sendToRouter(command);
+      if (result && item.card && action === 'review') revealTask(botID, item.id);
     } finally {
       fields.forEach(field => field.disabled = false);
       pendingActions.delete(key);
+      if (item.card) refreshTaskAvailability();
     }
   }
 
@@ -1391,10 +1429,122 @@ function mountPhone(router) {
     return box;
   }
 
+  function revealTask(botID, id) {
+    if (listing || state.selectedID !== botID) return;
+    const item = selected(state).controls.find(c => c.id === id && c.card);
+    if (!item) return reading.jump(botID);
+    closeSource();
+    closeFind();
+    reading.clearVisit();
+    showHistory(item.messageID);
+    const card = Array.from(stream.querySelectorAll('.task-card')).find(row => row.dataset.control === id);
+    if (!card) return;
+    card.focus({preventScroll:true});
+    card.scrollIntoView({block:'start'});
+    reading.remember(botID);
+  }
+
+  // Deadlines belong to the server. Disable on the client too, even while
+  // disconnected. A resumed tab recomputes against the wall clock.
+  function refreshTaskAvailability() {
+    if (!taskSheet || listing || document.hidden) return;
+    const bot = selected(state);
+    for (const box of stream.querySelectorAll('.task-card')) {
+      const item = bot.controls.find(i => i.id === box.dataset.control);
+      if (!item?.card) continue;
+      const expires = box.querySelector('.task-expiry');
+      if (expires) {
+        const seconds = Math.ceil(item.card.expiresAt - now());
+        const text = seconds > 0 ? 'Review expires in ' + Math.floor(seconds / 60) + ':' +
+          String(seconds % 60).padStart(2, '0') : 'Review expired. Nothing was sent.';
+        if (expires.textContent !== text) expires.textContent = text;
+      }
+      const busy = pendingActions.has(JSON.stringify(['control', bot.id, item.id]));
+      for (const button of box.querySelectorAll('button[data-action]')) {
+        button.disabled = busy || !phoneRouter.taskControl(state, bot.id, item, button.dataset.action, item.card.body);
+      }
+    }
+  }
+
+  function taskCard(box, item, botID) {
+    const card = item.card;
+    box.signature = JSON.stringify([item, state.execution, state.access]);
+    box.classList.add('task-card');
+    box.dataset.phase = card.phase;
+    box.tabIndex = -1;
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', item.label);
+    const heading = element('div', 'task-heading');
+    const title = element('h2', '', item.label);
+    title.setAttribute('aria-live', 'polite');
+    heading.append(title, element('small', '', card.kind === 'email' ? 'Email' : 'Brief'));
+    box.append(heading);
+    const metadata = element('dl', 'task-meta');
+    function fact(name, text) {
+      const value = element('dd', '', text);
+      value.dir = 'auto';
+      metadata.append(element('dt', '', name), value);
+    }
+    fact('Host', card.host + (card.remote ? ' · Remote worker' : ' · Local'));
+    if (card.kind === 'email') {
+      if (card.from) fact('From', card.from);
+      fact('To', card.to);
+      fact('Subject', card.subject);
+    }
+    if (card.body) fact('Version', String(card.revision));
+    if (card.receipt) fact('Receipt', card.receipt);
+    box.append(metadata);
+    if (card.body) {
+      const body = element('p', 'task-body', card.body);
+      body.dir = 'auto';
+      box.append(body);
+    }
+    // No model-rendered HTML, truncation or untrusted clickable content.
+    const notes = element('p', 'task-body', card.instruction);
+    notes.dir = 'auto';
+    if (card.phase === 'proposed') {
+      box.append(element('p', 'task-note', card.detail), notes);
+    } else {
+      const details = element('details', 'task-scope');
+      details.append(element('summary', '', 'Task input · Notes only'), notes);
+      box.append(details);
+    }
+    if (card.detail && card.phase !== 'proposed') box.append(element('p', 'task-note', card.detail));
+    if (card.phase === 'review' && card.expiresAt) {
+      box.append(element('p', 'task-expiry', 'Review expires at ' +
+        new Date(card.expiresAt * 1000).toLocaleTimeString('en-US')));
+    }
+    if (state.access === 'read') return box;
+    for (const {key, label} of item.actions) {
+      const button = element('button', '', label);
+      button.type = 'button';
+      button.dataset.action = key;
+      button.disabled = pendingActions.has(JSON.stringify(['control', botID, item.id])) ||
+        !phoneRouter.taskControl(state, botID, item, key, card.body);
+      if (key === 'edit') button.setAttribute('aria-haspopup', 'dialog');
+      button.addEventListener('click', () => {
+        if (key === 'edit') taskSheet.open(item);
+        else submitAction('control', item, botID, key);
+      });
+      box.append(button);
+    }
+    return box;
+  }
+
+  function resultLink(item, botID) {
+    const link = element('button', 'task-link', 'View task');
+    link.type = 'button';
+    link.dataset.index = item.card.resultMessageID;
+    link.dataset.control = item.id;
+    link.addEventListener('click', () => revealTask(botID, item.id));
+    return link;
+  }
+
   function routerControl(item, botID) {
     const box = element('div', 'follow-up router-control');
     box.dataset.index = item.messageID;
     box.dataset.control = item.id;
+    if (item.card) return taskCard(box, item, botID);
     if (phoneRouter.streaming(item)) {
       box.classList.add('streaming');
       const partial = element('p', 'partial bot', partials.get(item.id));
@@ -1505,6 +1655,23 @@ function mountPhone(router) {
       starter.append(group);
     }
     if (router) {
+      if (taskSheet) {
+        const allowed = state.access !== 'read' && !!state.execution?.permissions.includes('dispatch');
+        const option = starter.querySelector('option[value="dispatch"]');
+        option.hidden = option.disabled = !allowed;
+        newTask.hidden = !allowed;
+        starter.querySelector('.task-jumps')?.remove();
+        const tasks = bot.controls.filter(c => c.card).sort((a, b) => b.card.updatedAt - a.card.updatedAt);
+        if (tasks.length) {
+          const group = element('optgroup', 'task-jumps');
+          group.label = 'Jump to a recent task';
+          for (const {id, card, label} of tasks.slice(0, 12)) {
+            const name = card.subject ?? card.instruction.replace(/\s+/g, ' ').slice(0, 56);
+            group.append(new Option(label + ' · ' + name, 'task:' + id));
+          }
+          starter.insertBefore(group, examples);
+        }
+      }
       examples.querySelectorAll('.router-example').forEach(option => option.remove());
       const choices = [
         ['What can you do?', 'What can you do?'],
@@ -1544,6 +1711,9 @@ function mountPhone(router) {
     const command = starter.value;
     starter.value = '';
     if (listing || sheet.open) return;
+    if (taskSheet && command === 'dispatch' && !newTask.hidden) return taskSheet.open();
+    if (taskSheet && command === 'access') return taskSheet.open(null, true);
+    if (taskSheet && command.startsWith('task:')) return revealTask(state.selectedID, command.slice(5));
     if (command === 'models' && modelSheet && state.models) return modelSheet.open();
     if (router && command === 'disconnect') return router.disconnect();
     if (command.startsWith('jump:')) {
@@ -1609,10 +1779,23 @@ function mountPhone(router) {
     const bot = selected(state);
     const items = new Map((bot.followUps ?? []).map(item => [item.messageID, item]));
     const wasReading = !latest.hidden || !back.hidden || !findBar.hidden ||
-      !!$('#log [data-go="source"][aria-expanded="true"], #log .receipt[open]');
+      !!$('#log [data-go="source"][aria-expanded="true"], #log details[open]');
     if (router) {
-      stream.querySelectorAll('.router-control').forEach(el => el.remove());
+      const visible = new Map(bot.controls.map(c => [c.id, c]));
+      const retained = new Set();
+      for (const el of stream.querySelectorAll('.router-control')) {
+        const item = visible.get(el.dataset.control);
+        if (item?.card && el.signature === JSON.stringify([item, state.execution, state.access])) {
+          retained.add(item.id);
+        } else el.remove();
+      }
+      stream.querySelectorAll('.task-link').forEach(el => el.remove());
       for (const item of bot.controls) {
+        const result = item.card?.resultMessageID;
+        if (result >= page.first && result < page.end) {
+          stream.querySelector('.message[data-index="' + result + '"]')?.after(resultLink(item, bot.id));
+        }
+        if (retained.has(item.id)) continue;
         if (item.messageID < page.first || item.messageID >= page.end) continue;
         const line = stream.querySelector('.message[data-index="' + item.messageID + '"]');
         if (!line) continue;
@@ -1636,8 +1819,10 @@ function mountPhone(router) {
   function messageFragment(bot, start, end) {
     const fragment = document.createDocumentFragment();
     const sources = memorySources(bot.messages, start, end);
-    const controls = new Map();
+    const controls = new Map(), results = new Map();
     if (router) for (const item of bot.controls) {
+      const result = item.card?.resultMessageID;
+      if (result >= start && result < end) results.set(result, item);
       if (item.messageID < start || item.messageID >= end) continue;
       if (!controls.has(item.messageID)) controls.set(item.messageID, []);
       controls.get(item.messageID).push(item);
@@ -1677,6 +1862,7 @@ function mountPhone(router) {
       }
       if (items.has(i)) fragment.append(followUpLine(items.get(i)));
       for (const item of controls.get(i) ?? []) fragment.append(routerControl(item, bot.id));
+      if (results.has(i)) fragment.append(resultLink(results.get(i), bot.id));
       if (router && (message.receipt || message.modelInfo)) fragment.append(receiptLine(message.receipt, i, message.modelInfo));
     }
     return fragment;
@@ -1974,7 +2160,7 @@ function mountPhone(router) {
     }
   });
   document.addEventListener('keydown', event => {
-    if (listing || sheet.open || modelDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (listing || sheet.open || modelDialog.open || taskDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       openFind();
@@ -2169,6 +2355,12 @@ function mountPhone(router) {
     if (sheet.open) validateName();
   }
   if (router) {
+    if (taskSheet) {
+      document.addEventListener('visibilitychange', refreshTaskAvailability);
+      setInterval(() => {
+        if (!document.hidden && stream.querySelector('.task-expiry')) refreshTaskAvailability();
+      }, 1000);
+    }
     refreshRouter = router.listen(() => state.revision, receiveWorkspace, setConnection);
     watchReplies = router.watchReplies(() =>
       !listing && selected(state).controls.some(phoneRouter.streaming) ? state : null, updatePartials, refreshRouter);

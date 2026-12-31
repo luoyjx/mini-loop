@@ -508,7 +508,18 @@ private struct ConversationLine: View {
                     FollowUpLine(item: item).padding(.leading, contentInset).padding(.top, 5).disabled(store.transmitting || store.readOnly)
                 }
                 ForEach(store.controls[line.id] ?? []) { item in
-                    RouterControlLine(botID: bot.id, item: item).padding(.leading, contentInset).padding(.top, 4)
+                    if let card = item.card {
+                        TaskCardView(botID: bot.id, item: item, card: card)
+                            .padding(.leading, contentInset).padding(.top, 8)
+                    } else {
+                        RouterControlLine(botID: bot.id, item: item).padding(.leading, contentInset).padding(.top, 4)
+                    }
+                }
+                if let task = store.taskReferences[line.id] {
+                    Button { store.showTask(task) } label: {
+                        Text("View task").followUpLabel()
+                    }
+                    .interactive(.pill).padding(.leading, contentInset).padding(.top, 5)
                 }
                 if let info = line.modelInfo {
                     ModelUsageLine(info: info).padding(.leading, contentInset).padding(.top, 5)
@@ -791,6 +802,15 @@ private struct Composer: View {
                     }
                 }.disabled(!store.draft.isEmpty || store.readOnly)
             }
+            if !store.taskCards.isEmpty {
+                Menu("Jump to task") {
+                    ForEach(store.taskCards) { item in
+                        Button { store.showTask(item) } label: {
+                            Text(verbatim: item.label + " · " + String((item.card?.subject ?? item.card?.instruction ?? "").prefix(42)))
+                        }
+                    }
+                }
+            }
             if !store.pendingReminders.isEmpty {
                 Section("Jump to reminder") {
                     ForEach(store.pendingReminders) { item in
@@ -858,6 +878,13 @@ private struct Composer: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 6) {
                 shortcuts
+                if store.canProposeTask {
+                    IconButton("arrow.up.forward.square", "Delegate a task") {
+                        store.openTask(.compose(bot.id))
+                    }
+                    .foregroundStyle(Color.brand)
+                    .disabled(store.transmitting || store.syncIssue != nil)
+                }
                 TextField("Message \(bot.name)…", text: draft,
                           prompt: Text("Message \(bot.name)…").foregroundColor(.muted), axis: .vertical)
                     .font(.messageBody).textFieldStyle(.plain).lineLimit(1...6)

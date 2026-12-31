@@ -62,6 +62,9 @@ struct WorkspaceView: View {
         .sheet(isPresented: $store.connectionOpen, onDismiss: { store.modelOptionsOpen = false }) {
             RouterForm().environment(store).tint(Color.brand)
         }
+        .sheet(item: $store.taskSheet) { sheet in
+            TaskSheetView(sheet: sheet).environment(store).tint(Color.brand)
+        }
         .sheet(item: $store.nameEditor) { editor in
             BotNameForm(bot: editor.bot).environment(store).tint(Color.brand)
         }
@@ -193,7 +196,7 @@ private struct NewBotButton: View {
             .frame(minHeight: 44)
             #endif
             .foregroundStyle(Color.brand).contentShape(Rectangle())
-        }.interactive(.pill).disabled(store.readOnly).help("Create a bot with its own conversation").accessibilityLabel("New bot")
+        }.interactive(.pill).disabled(!store.canCreateBot).help("Create a bot with its own conversation").accessibilityLabel("New bot")
     }
 }
 

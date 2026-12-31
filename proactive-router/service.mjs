@@ -72,23 +72,38 @@ function listener(workspace, authorize, assets, origin) {
         response.end(asset.body)
         return
       }
-      const scope = authorize(request.headers.authorization)
-      if (!scope) {
+      const actor = authorize(request.headers.authorization)
+      if (!actor) {
         throw new Reject(401, 'Check your Router access token.')
       }
-      if (request.method === 'GET' && request.url === '/v1/streams') return send(200, workspace.streams())
+      async function authenticatedCommand() {
+        const cmd = await readCommand(request)
+        if (JSON.stringify(authorize(request.headers.authorization)) !== JSON.stringify(actor)) {
+          throw new Reject(401, 'This device is disconnected.')
+        }
+        return cmd
+      }
+      if (actor.scope === 'worker') {
+        if (request.method !== 'POST' || request.url !== '/v1/worker') throw new Reject(403, 'Worker access only.')
+        return send(200, workspace.workerRequest(actor, await authenticatedCommand()))
+      }
+      workspace.assertAccess(actor)
+      if (request.method === 'GET' && request.url === '/v1/streams') return send(200, workspace.streams(actor))
       const cursor = request.headers['x-proactive-base']
       const query = /^\/v1\/workspace(?:\?since=([0-9]+))?$/.exec(request.url)
       if (request.method === 'GET' && query) {
         if (query[1] === String(workspace.revision) &&
             (!cursor || cursor === workspace.workspaceID + ':' + query[1])) return send(204)
-        return send(200, { ...workspace.snapshot(cursor), access: scope })
+        return send(200, { ...workspace.snapshot(cursor, actor), access: actor.scope })
       }
       if (request.method === 'POST' && request.url === '/v1/commands') {
-        if (scope === 'read') throw new Reject(403, 'This device has read-only access.')
-        const cmd = await readCommand(request)
-        if (authorize(request.headers.authorization) !== scope) throw new Reject(401, 'This device is disconnected.')
-        return send(200, { ...workspace.command(cmd, cursor), access: scope })
+        if (actor.scope === 'read') throw new Reject(403, 'This device has read-only access.')
+        const cmd = await authenticatedCommand()
+        if (['openCopy','opened','openFailed'].includes(cmd?.action) &&
+            (origin || request.headers.origin || actor.scope !== 'owner')) {
+          throw new Reject(422, 'Complete this step on the host Mac.')
+        }
+        return send(200, { ...workspace.command(cmd, cursor, actor), access: actor.scope })
       }
       throw new Reject(404, 'Unknown route.')
     } catch (error) {
@@ -151,6 +166,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     data: { type: 'string' }, port: { type: 'string' }, source: { type: 'string', multiple: true },
     sample: { type: 'boolean' }, origin: { type: 'string' }, bind: { type: 'string' },
+    'host-label': { type: 'string' },
     cert: { type: 'string' }, key: { type: 'string' }
   } })
   const directory = values.data ? resolve(values.data) : defaultDirectory
@@ -171,7 +187,7 @@ async function main() {
   }
   const { origin, bind, cert, key } = values
   const tls = [origin, bind, cert, key].some(v => v !== undefined) ? { origin, bind, cert, key } : undefined
-  const service = await startService({ directory, sources, tls,
+  const service = await startService({ directory, sources, tls, hostLabel:values['host-label'],
     port: Number(values.port ?? 48762), onError: message => console.error(message) })
   console.log('Proactive Router · ' + service.url + '/connected/phone.html')
   if (tls) console.log('HTTPS enabled · ' + origin + '/connected/phone.html')

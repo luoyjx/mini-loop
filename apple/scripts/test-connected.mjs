@@ -38,7 +38,7 @@ async function streamReply({ provider, maxTokens, signal, onText }) {
 // A separate test-only connection lets the client encounter a damaged
 // delta, an accepted command with a missing receipt and a revoked device.
 // Only temporary test credentials are used. All forwarding stays on loopback.
-let creations = 0, lostReceipts = 0, revoked = false
+let creations = 0, lostReceipts = 0, denials = 0, revoked = false
 async function recoveryConnection(url) {
   const receiver = issue(directory, 'Reader', join(directory, 'reader.key'))
   issue(directory, 'Writer', join(directory, 'writer.key'), 'chat')
@@ -56,6 +56,11 @@ async function recoveryConnection(url) {
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       const body = method === 'POST' ? Buffer.concat(chunks) : undefined
+      if (body && JSON.parse(body).text === 'Test a denied operation.') {
+        denials++
+        return res.writeHead(422, {'content-type':'application/json'})
+          .end(JSON.stringify({error:'This operation is unavailable.'}))
+      }
       const result = await fetch(url + req.url, { method, body, headers: outgoing, redirect: 'error' })
       if (result.status === 204) return res.writeHead(204).end()
       const payload = await result.json()
@@ -86,23 +91,67 @@ async function recoveryConnection(url) {
   return relay
 }
 
-let service, relay
+// No network transport for mail. Install test-only credentials only after
+// the native app has confirmed that an unconfigured Router can keep a draft.
+const mailFrom = 'alex@example.com'
+let draft, submissions = 0, lookups = 0
+async function localGraph(url, options) {
+  const root = 'https://graph.microsoft.com/v1.0/me'
+  assert.equal(options.headers.Authorization, 'Bearer fake-test-native-mail')
+  if (url === root + '?$select=mail') return Response.json({ mail: mailFrom })
+  if (url === root + '/messages') {
+    assert.equal(draft, undefined)
+    const fields = JSON.parse(options.body)
+    assert.equal(fields.subject, 'Atlas confirmation')
+    assert.equal(fields.body.content, 'Please confirm Friday.')
+    assert.deepEqual(fields.toRecipients, [{ emailAddress: { address: 'maya@example.org' } }])
+    draft = { ...fields, id: 'example123', changeKey: 'A', isDraft: true, hasAttachments: false,
+      ccRecipients: [], bccRecipients: [], replyTo: [], attachments: [] }
+    return Response.json(draft, {status:201})
+  }
+  if (url === root + '/messages/example123/send') {
+    submissions++
+    assert.equal(submissions, 1)
+    const from = {emailAddress:{address:mailFrom}}
+    draft = {...draft, changeKey:'B', isDraft:false, from, sender:from,
+      parentFolderId:'sentFolder', sentDateTime:'2026-12-31T13:00:00Z'}
+    return new Response(null, {status:202})
+  }
+  if (url === root + '/mailFolders/sentitems?$select=id') {
+    lookups++
+    return Response.json({id:'sentFolder'})
+  }
+  if (url.startsWith(root + '/messages/example123?$select=')) return Response.json(draft)
+  throw new Error('Unexpected mail fixture request')
+}
+
+let service, relay, mailboxTimer
 try {
-  service = await startService({ directory, port: 0, sources: { Atlas: file }, interval: 300, streamReply })
+  service = await startService({ directory, port: 0, sources: { Atlas: file }, interval: 300, streamReply, mailOptions: { fetchImpl: localGraph } })
+  mailboxTimer = setInterval(() => {
+    if (!existsSync(join(directory, 'load-test-mailbox'))) return
+    clearInterval(mailboxTimer)
+    writeFileSync(join(directory, 'graph-mail.json'),
+      JSON.stringify({from:mailFrom, token:'fake-test-native-mail'}), {mode:0o600, flag:'wx'})
+  }, 100)
   relay = await recoveryConnection(service.url)
   const check = spawn(resolve(process.argv[2], 'Contents/MacOS/Proactive'), ['--router-check'], {
-    stdio: 'inherit', timeout: 90_000,
+    stdio: 'inherit', timeout: 105_000,
     env: { ...process.env, PROACTIVE_ROUTER_TEST_FILE: join(directory, 'connection.json') }
   })
   const [status] = await once(check, 'exit')
   process.exitCode = status ?? 1
   if (status === 0) {
     assert.equal(calls, 2)
+    assert.equal(submissions, 1)
+    assert.equal(lookups, 1)
     assert.equal(creations, 1)
+    assert.equal(denials, 1)
     assert.equal(lostReceipts, 1)
     assert.equal(revoked, true)
   }
 } finally {
+  clearInterval(mailboxTimer)
   if (relay) {
     relay.close()
     relay.closeAllConnections()

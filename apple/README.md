@@ -15,11 +15,25 @@ On the welcome screen, **Set a reminder** and **Get a brief** put editable examp
 1. From the repository root with Node.js 22.24 or 22.12, run `apple/scripts/router.sh start`. The job lasts for this Mac login. Use `status` to check it and `stop` to shut it down.
 2. Choose **Window → Connect to Router… → This Mac → Connect**. **Window → Connected iPhone Preview** opens the same workspace in WebKit. For a separate device, use the [trusted HTTPS setup](../proactive-router/README.md). The iOS target still needs Xcode and device validation.
 3. Send `Remember that Maya owns Atlas.` followed by `Prepare a brief on Atlas.` You can keep sending messages. The response has a job receipt and the original note. Send `Remind me in 30 seconds to call Maya.` and close the clients. On return, the Router has delivered one reminder into that bot.
-4. To watch a project, open **Window → Router Connection… → Choose project file…**. Share one .md or .txt file with a short name, such as `Legal`. Every device with chat access can use that grant. Read-only devices can view published excerpts. Send `Watch Legal` in the intended bot. Future risks, deadlines and action items can prompt a question in that conversation. Choose **Stop watching** for this bot or **Remove** to revoke the file for every bot.
+4. To watch a project, open **Window → Router Connection… → Choose project file…**. Share one .md or .txt file with a short name, such as `Legal`. Check the Router’s device and bot grants before sharing project material. Send `Watch Legal` in the intended bot. Future risks, deadlines and action items can prompt a question in that conversation. Choose **Stop watching** for this bot or **Remove** to revoke the file for every bot.
 
 **Switch to local** restores the device's archive. The shared workspace starts separately. No existing conversations or drafts move to the Router. A connected client keeps its own draft and reading position. The service needs an awake host for live checks. It catches overdue reminders on restart and uses the time zone shown under **Router connection**. There is no operating-system push.
 
 [Integration checks and screenshots](../docs/audits/proactive-router-2026-12-30.md) cover both the Mac client and mobile WebKit. The following examples describe the default local mode.
+
+## Delegate work in 0.10.0
+
+1. Connect to the [Router](../proactive-router/README.md). **Router connection** shows your device name, bot scope and task permissions. A device restricted to assigned bots cannot create another bot. Ordinary chat access alone leaves task dispatch unavailable.
+2. Select **Delegate a task** beside the clock in the composer. Pick a computer and choose **Brief** or **Email draft**. Enter the text you want organized. For email, include one recipient and a subject. **Create proposal** saves these details to the connected bot. The card shows which worker will receive the text.
+3. Choose **Start task** to send only the preparation text to the selected worker. A remote worker requires explicit selection. Leave the chat open or return later. Choose **Stop task** while work is active and check the latest status. Disconnecting from the workspace leaves accepted tasks running.
+4. Use **View task** beside the result or the clock’s **Jump to task** menu to return to the original card. Edit the draft or keep it in the chat. If the card changes while editing, copy any unsaved changes before closing and review the latest version.
+5. Where the Router has an Outlook account and the device has send access, choose **Review email**. Check the sender, recipient, subject, full message and expiration. **Send once** opens a final confirmation for this version. If the result is uncertain, use **Check receipt** when available or check Outlook directly. A successful submission does not prove recipient delivery.
+
+For a local email draft, **Ask to open on Mac** requests a handoff. **Cancel handoff** withdraws the request before the Mac claims it. Within five minutes the owner can open this task through **This Mac**, choose **Open a copy in TextEdit…** and confirm. The Mac claims that version, creates a private temporary plain-text copy of the body and reports whether it opened. TextEdit changes stay separate. No remote client can launch an app on that Mac by requesting a handoff.
+
+Connected drafts, reading positions and pending request IDs for non-owner device grants are separated by credential. Replacing a device credential starts a fresh local profile. Older workspace-only profiles stay with the owner. An operation declined by the Router does not remove unrelated chat access.
+
+The connected Mac check starts, edits and keeps an email task in an isolated workspace without a mailbox. The Debug check exercises the handoff claim and validates the temporary file in place of launching TextEdit. It then activates a synthetic account and a local Graph test adapter to verify one send approval, one submission and a separate Sent Items lookup. It never contacts a real mailbox. The same SwiftUI sources target iOS 17+. This Mac has no iPhoneOS SDK or simulator runtime.
 
 ## Connected conversations in 0.9.0
 

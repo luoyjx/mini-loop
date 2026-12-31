@@ -6,6 +6,12 @@ const phoneRouter = (() => {
   const tokenKey = 'proactive:router:token:v1';
   const uuid = () => crypto.randomUUID();
   const networkError = 'Couldn’t confirm the update. Check your connection and try again.';
+  // Partition tab hints by credential without writing the credential itself to
+  // a storage key. Likewise, an uncertain dispatch only keeps a fingerprint.
+  async function fingerprint(text) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+  }
   let fragment;
   if (typeof location !== 'undefined' && location.pathname === '/connected/phone.html') {
     fragment = new URLSearchParams(location.hash.slice(1)).get('token');
@@ -152,11 +158,229 @@ const phoneRouter = (() => {
     };
   }
 
+  const permissions = ['dispatch', 'stop', 'send', 'cloud'];
+  const phases = ['proposed', 'queued', 'running', 'stopping', 'stopped', 'failed', 'draft', 'review', 'handoff',
+    'kept', 'sending', 'accepted', 'unknown', 'checking', 'sent', 'blocked'];
+  const taskActions = ['start', 'stop', 'dismiss', 'edit', 'review', 'keep', 'send', 'check', 'handoff', 'resume'];
+  const nonblank = (text, max) => typeof text === 'string' && !!text.trim() && text.length <= max;
+  const address = text => nonblank(text, 254) && /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(text);
+  const subject = text => nonblank(text, 160) && !/[\r\n]/.test(text);
+
+  function validExecution(e) {
+    return label(e.device) && typeof e.scoped === 'boolean' &&
+      Array.isArray(e.permissions) && e.permissions.every(key => permissions.includes(key)) &&
+      Array.isArray(e.hosts) && e.hosts.every(host => host && label(host.id) && label(host.label) &&
+        typeof host.online === 'boolean' && typeof host.remote === 'boolean' &&
+        (host.botIDs == null || (Array.isArray(host.botIDs) && host.botIDs.every(label)))) &&
+      new Set(e.hosts.map(host => host.id)).size === e.hosts.length &&
+      (e.mailFrom == null || address(e.mailFrom));
+  }
+
+  function validCard(bot, item, execution) {
+    const c = item.card;
+    return !!execution && label(item.id) && label(item.label) &&
+      ['brief', 'email'].includes(c.kind) && phases.includes(c.phase) &&
+      label(c.hostID) && label(c.host) && typeof c.remote === 'boolean' &&
+      nonblank(c.instruction, 2000) && typeof c.body === 'string' && typeof c.detail === 'string' &&
+      count(c.revision) && Number.isFinite(c.updatedAt) && (c.requestID == null || label(c.requestID)) &&
+      (c.kind !== 'email' || (address(c.to) && subject(c.subject))) &&
+      (c.from == null || address(c.from)) && (c.receipt == null || typeof c.receipt === 'string') &&
+      (c.decisionID == null || (item.actions.some(a => a.key === 'send') && label(c.decisionID))) &&
+      (c.expiresAt == null || (Number.isFinite(c.expiresAt) && Math.abs(c.expiresAt) < 8640000000000)) &&
+      (c.resultMessageID == null || (count(c.resultMessageID) && c.resultMessageID > item.messageID &&
+        bot.messages[c.resultMessageID]?.role === 'bot')) &&
+      new Set(item.actions.map(a => a.key)).size === item.actions.length &&
+      item.actions.every(a => taskActions.includes(a.key) && label(a.label) &&
+        (a.key !== 'send' || (c.kind === 'email' && c.phase === 'review' && c.from &&
+          c.from === execution.mailFrom && c.expiresAt > 0 && label(c.decisionID) && nonblank(c.body, 4000))));
+  }
+
+  // The Router owns all decisions. This only prevents a stale sheet, another
+  // bot's card or an offline host from presenting an action as available.
+  function canDispatch(state, host) {
+    return ['owner','chat'].includes(state.access) && state.execution?.permissions.includes('dispatch') &&
+      !!host?.online && (!host.botIDs || host.botIDs.includes(state.selectedID)) &&
+      (!host.remote || state.execution.permissions.includes('cloud'));
+  }
+
+  // Only a new sheet can pick a local default. A heartbeat cannot choose a
+  // remote worker or silently replace the host the user already reviewed.
+  function taskHostSelection(state, previous) {
+    const hosts = state.execution?.hosts ?? [];
+    const selected = hosts.find(h => canDispatch(state, h) && (previous === undefined ? !h.remote :
+      previous && h.id === previous.id && h.remote === previous.remote && h.label === previous.label));
+    return selected?.id ?? '';
+  }
+
+  function taskCommand(state, bot, input) {
+    const {hostID, kind, instruction, to, subject:title} = input;
+    const host = state.execution?.hosts.find(h => h.id === hostID);
+    if (state.selectedID !== bot.id || !canDispatch(state, host) ||
+        !['brief', 'email'].includes(kind) || !nonblank(instruction, 2000)) return null;
+    const command = {type:'dispatch', botID:bot.id, hostID, kind, instruction};
+    if (kind === 'brief') return command;
+    if (!address(to) || !subject(title)) return null;
+    return {...command, to, subject:title};
+  }
+
+  function taskControl(state, botID, item, action, body, at = Date.now() / 1000) {
+    const e = state.execution;
+    if (!e || !['owner','chat'].includes(state.access) || state.selectedID !== botID) return null;
+    const current = state.bots.find(b => b.id === botID)?.controls.find(c => c.id === item.id);
+    if (!current?.card || current.version !== item.version || current.messageID !== item.messageID ||
+        !current.actions.some(a => a.key === action) || JSON.stringify(item.card) !== JSON.stringify(current.card)) return null;
+    const c = current.card;
+    if (action === 'start') {
+      const host = e.hosts.find(h => h.id === c.hostID);
+      if (!canDispatch(state, host) || host.remote !== c.remote || host.label !== c.host) return null;
+    }
+    if (action === 'send' && (!e.permissions.includes('send') || !e.mailFrom || c.from !== e.mailFrom ||
+        c.phase !== 'review' || !label(c.decisionID) || !c.body || !(c.expiresAt > at))) return null;
+    if (['edit','dismiss','handoff','resume'].includes(action) && !e.permissions.includes('dispatch')) return null;
+    // The phone can only request or cancel an in-person step. Opening an
+    // application and disclosing the text are separate choices on the Mac.
+    if (['handoff','resume'].includes(action) && (c.remote || c.kind !== 'email' ||
+        c.phase !== (action === 'handoff' ? 'draft' : 'handoff'))) return null;
+    if (action === 'stop' && !e.permissions.includes('stop')) return null;
+    if (['review','check'].includes(action) && (!e.permissions.includes('send') || !e.mailFrom)) return null;
+    if (action === 'edit' && !nonblank(body, 4000)) return null;
+    return {type:'control', botID, id:item.id, version:item.version, action,
+      ...(action === 'start' && {hostID:c.hostID}),
+      ...(action === 'edit' && {body}), ...(action === 'send' && {decisionID:c.decisionID})};
+  }
+
+  function taskSheet(current, submit, reveal) {
+    const $ = name => document.getElementById('task-' + name);
+    const dialog = $('sheet'), save = $('save'), cancel = $('cancel'), error = $('error');
+    const kind = $('kind'), host = $('host'), field = $('instruction'), to = $('to'), title = $('subject');
+    let target, busy = false, hostsKey, previousHosts;
+    function failed(message) {
+      error.textContent = message;
+      error.hidden = !message;
+    }
+    function value() {
+      const state = current();
+      if (target.item) return taskControl(state, target.botID, target.item, 'edit', field.value);
+      return taskCommand(state, {id:target.botID}, {kind:kind.value, hostID:host.value, instruction:field.value,
+        to:to.value.trim(), subject:title.value.trim()});
+    }
+    function sync() {
+      if (!dialog.open) return;
+      const state = current(), e = state.execution;
+      if (!e || target.botID !== state.selectedID) return dialog.close();
+      const bot = state.bots.find(b => b.id === target.botID);
+      const {item, access} = target;
+      cancel.disabled = busy;
+      const hosts = e.hosts.filter(h => !h.botIDs || h.botIDs.includes(target.botID));
+      if (access) {
+        const rights = {dispatch:'Prepare tasks', stop:'Stop work', send:'Send approved email', cloud:'Use remote workers'};
+        const allowed = state.access === 'read' ? [] : e.permissions.map(key => rights[key]);
+        $('context').textContent = [e.device, e.scoped ? 'Bots · ' + state.bots.map(b => b.name).join(', ') : 'All bots',
+          state.access === 'read' ? 'Read only' : state.access === 'owner' ? 'Owner' : 'Chat',
+          allowed.length ? allowed.join(' · ') : 'No task permissions',
+          ...hosts.map(h => h.label + ' · ' + (h.remote ? 'Remote' : 'Local') + (h.online ? ' online' : ' offline')),
+          e.mailFrom ? 'Mail account · ' + e.mailFrom : 'Email sending unavailable'].join('\n');
+        return;
+      }
+      const editing = !!item, email = kind.value === 'email';
+      $('context').textContent = bot.name + ' · ' + (editing ? 'Version ' + item.card.revision : 'Review before starting');
+      if (editing) {
+        const latest = bot.controls.find(c => c.id === item.id);
+        const stale = !taskControl(state, target.botID, item, 'edit', item.card.body);
+        $('conflict').hidden = !stale || !latest?.card.body;
+        $('conflict').querySelector('p').textContent = stale ? latest?.card.body ?? '' : '';
+        if (stale && !busy) failed('The task changed. Copy your edits and reopen the current version.');
+      } else {
+        const signature = JSON.stringify([hosts, e.permissions, state.access]);
+        if (signature !== hostsKey) {
+          const previous = hostsKey ? previousHosts.find(h => h.id === host.value) ?? null : undefined;
+          const placeholder = new Option('Choose a host…', '');
+          placeholder.disabled = true;
+          host.replaceChildren(placeholder);
+          for (const row of hosts) {
+            const option = new Option(row.label + (row.remote ? ' · Remote' : ' · Local') +
+              (row.online ? '' : ' · Offline'), row.id);
+            option.disabled = !canDispatch(state, row);
+            host.append(option);
+          }
+          host.value = taskHostSelection(state, previous);
+          previousHosts = hosts;
+          hostsKey = signature;
+        }
+        const selected = hosts.find(h => h.id === host.value);
+        $('scope').textContent = !canDispatch(state, selected) ? 'Choose an available host. Nothing will be queued while offline.' :
+          (selected.remote ? 'The remote worker' : 'The Router host') +
+          ' receives only your notes. No chat history, file access or model charges.';
+        $('email').hidden = !email;
+        $('mail').textContent = e.mailFrom && e.permissions.includes('send') ?
+          'From ' + e.mailFrom + '. Sending requires separate approval.' : 'Draft only. Sending is unavailable on this device.';
+      }
+      const max = editing ? 4000 : 2000;
+      $('prompt').textContent = editing ? 'Draft' : email ? 'Notes for your email' : 'Notes for your brief';
+      $('limit').textContent = field.value.length.toLocaleString('en-US') + ' / ' + max.toLocaleString('en-US');
+      field.setAttribute('aria-invalid', String(field.value.length > max));
+      for (const el of [field, host, kind, to, title]) el.disabled = busy;
+      title.setAttribute('aria-invalid', String(title.value.length > 0 && !subject(title.value.trim())));
+      to.setAttribute('aria-invalid', String(to.value.length > 0 && !address(to.value.trim())));
+      save.disabled = busy || !value();
+      save.textContent = busy ? 'Saving…' : editing ? 'Save' : 'Preview';
+    }
+    function open(item = null, access = false) {
+      if (busy || dialog.open) return;
+      target = {item, botID:current().selectedID, access};
+      $('title').textContent = access ? 'Device access' : item ? 'Edit draft' : 'New task';
+      cancel.textContent = access ? 'Done' : 'Cancel';
+      $('fields').hidden = save.hidden = access;
+      $('create').hidden = !!item;
+      $('conflict').hidden = true;
+      hostsKey = null;
+      kind.value = item?.card.kind ?? 'brief';
+      field.value = item?.card.body ?? '';
+      field.placeholder = 'Add the facts you want included…';
+      to.value = title.value = '';
+      failed('');
+      dialog.showModal();
+      sync();
+      dialog.scrollTop = 0;
+      (item ? field : $('title')).focus({preventScroll:true});
+    }
+    cancel.onclick = () => dialog.close();
+    dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      target = null;
+      for (const el of [field, to, title]) el.value = '';
+      $('conflict').querySelector('p').textContent = '';
+    });
+    dialog.addEventListener('input', () => { failed(''); sync(); });
+    dialog.addEventListener('change', sync);
+    save.onclick = async () => {
+      if (busy || !dialog.open || target.access) return;
+      const command = value();
+      if (!command) return sync();
+      busy = true;
+      failed('');
+      sync();
+      try {
+        const result = await submit(command);
+        if (result && dialog.open) {
+          const {item, botID} = target;
+          dialog.close();
+          reveal(botID, item?.id ?? result.createdTaskID);
+        }
+      } finally {
+        busy = false;
+        sync();
+      }
+    };
+    return {open, sync, failed};
+  }
+
   const streaming = control => control.actions.length === 1 && control.actions[0].key === 'stopReply';
-  function validControl(bot, item) {
+  function validControl(bot, item, execution) {
     if (typeof item.id !== 'string' || typeof item.label !== 'string' || !Array.isArray(item.actions) ||
         !item.actions.every(a => a && typeof a.key === 'string' && typeof a.label === 'string')) return false;
     const role = bot.messages[item.messageID]?.role;
+    if (item.card != null) return role === 'bot' && validCard(bot, item, execution);
     // Only a pending model response can attach actions to a user's question.
     return streaming(item) ? role === 'user' :
       role === 'bot' && !item.actions.some(action => action.key === 'stopReply');
@@ -191,6 +415,7 @@ const phoneRouter = (() => {
       throw new Error('The Router workspace changed. Disconnect and sign in again.');
     }
     if (data.models != null && !validModels(data.models)) throw new Error('Router returned invalid model settings.');
+    if (data.execution != null && !validExecution(data.execution)) throw new Error('Router returned invalid task access.');
     const ids = new Set();
     for (const bot of data.bots) {
       if (!bot || typeof bot.id !== 'string' || !bot.id || ids.has(bot.id) || typeof bot.name !== 'string' ||
@@ -200,7 +425,8 @@ const phoneRouter = (() => {
           ![...bot.followUps, ...bot.controls].every(item => item && count(item.version) && count(item.messageID)) ||
           !bot.followUps.every(item => item.botID === bot.id && Number.isSafeInteger(item.id) &&
             bot.messages[item.messageID]?.role === 'bot') ||
-          !bot.controls.every(item => validControl(bot, item)) ||
+          !bot.controls.every(item => validControl(bot, item, data.execution)) ||
+          new Set(bot.controls.map(item => item.id)).size !== bot.controls.length ||
           (data.models && !['inherit','local'].includes(bot.provider) &&
             !data.models.providers.some(p => p.id === bot.provider)) ||
           !bot.messages.every(({modelInfo:info, role}) => info == null || (role === 'bot' &&
@@ -291,7 +517,8 @@ const phoneRouter = (() => {
         pending.set(key, receipt);
         try { storage.setItem(key, JSON.stringify(receipt)); } catch { /* Keep the tab copy. */ }
       } else {
-        const signature = JSON.stringify(command);
+        const sensitive = command.type === 'dispatch' || (command.type === 'control' && ['edit','send'].includes(command.action));
+        const signature = sensitive ? await fingerprint(JSON.stringify(command)) : JSON.stringify(command);
         try { receipt = pending.get(key) ?? JSON.parse(storage.getItem(key)); } catch { /* Ignore broken hints. */ }
         if (receipt?.signature !== signature) {
           receipt = {signature, requestID:uuid()};
@@ -300,6 +527,10 @@ const phoneRouter = (() => {
         }
       }
       const result = snapshot(await execute({...command, workspaceID, requestID:receipt.requestID}), workspaceID);
+      if (command.type === 'dispatch') {
+        const bot = result.bots.find(b => b.id === command.botID);
+        result.createdTaskID = bot?.controls.find(c => c.card?.requestID === receipt.requestID)?.id;
+      }
       if (pending.get(key)?.requestID === receipt.requestID || !pending.has(key)) {
         pending.delete(key);
         try { storage.removeItem(key); } catch { /* The server also deduplicates retries. */ }
@@ -313,9 +544,9 @@ const phoneRouter = (() => {
     location.reload();
   }
 
-  function connection(token, initial) {
+  function connection(token, initial, credentialID) {
     const {workspaceID} = initial;
-    const storage = tabStorage(workspaceID);
+    const storage = tabStorage(credentialID ? workspaceID + ':' + credentialID : workspaceID);
     let latest = cursorFor(initial);
     async function fetchUpdate(path, command) {
       const base = latest;
@@ -408,9 +639,10 @@ const phoneRouter = (() => {
       field.value = '';
       error.textContent = '';
       button.textContent = 'Connecting…';
-      let initial;
+      let initial, credentialID;
       try {
         initial = snapshot(await request(value, '/v1/workspace'));
+        if (initial.execution) credentialID = await fingerprint(value);
       } catch (failure) {
         field.disabled = button.disabled = false;
         button.textContent = 'Connect';
@@ -421,7 +653,7 @@ const phoneRouter = (() => {
       try { sessionStorage.setItem(tokenKey, value); } catch { /* Ask again after a reload. */ }
       login.hidden = true;
       document.querySelector('#phone').hidden = false;
-      ready(connection(value, initial));
+      ready(connection(value, initial, credentialID));
     }
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -434,7 +666,7 @@ const phoneRouter = (() => {
   }
 
   return {authenticate, commands, cursorFor, expand, snapshot, tabStorage, streaming, liveText, effectiveProvider, modelCommand,
-    modelSheet, dollars};
+    modelSheet, dollars, taskSheet, taskHostSelection, taskCommand, taskControl};
 })();
 
 if (typeof module === 'object' && module.exports) module.exports = phoneRouter;
