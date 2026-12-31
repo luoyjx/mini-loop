@@ -388,7 +388,7 @@ private func withFollowUps(_ test: (BotArchive, URL, Date) throws -> Void) throw
         try archive.send("Remember that AtlasX is blocked", to: id, now: now)
         let answer = try archive.send("Check in with Maya about Atlas.", to: id, now: now)[1]
         #expect(answer.sources.map(\.id) == [b.id, a.id, date.id])
-        #expect(answer.text == "Hi Maya, could you share a quick update on Atlas?\n\nIs the current timeline still on track? Please flag any changes.")
+        #expect(answer.text == "Hi Maya, could you share a quick update on Atlas?\n\nWhat has changed since our last update, and what comes next?")
         try archive.send("Actually, Atlas launch date is June 12.", to: id, now: now)
         let reopened = try BotArchive(directory: folder)
         let historical = try reopened.messages(for: id).first { $0.id == answer.id }
@@ -405,12 +405,12 @@ private func withFollowUps(_ test: (BotArchive, URL, Date) throws -> Void) throw
 @Test func CheckInHandlesChineseAndExcludesUnrelatedWordFragmentsAndCommands() throws {
     try withFollowUps { archive, _, now in
         let id = Bot.originalID
-        try archive.send("记住：星河 排期已确认", to: id, now: now)
+        try archive.send("记住：星河 排期可能调整", to: id, now: now)
         let date = try archive.send("帮我跟进星河, 问问小陈", to: id, now: now)[1]
         #expect(date.text.hasSuffix("目前还能按计划推进吗？如果排期有变化，麻烦告诉我。"))
         try archive.send("Remember that Cassini update is unblocked", to: id, now: now)
         let update = try archive.send("CHECK IN WITH Maya Lee ABOUT Cassini", to: id, now: now)[1]
-        #expect(update.text.hasSuffix("What has changed since our last update, and what comes next?"))
+        #expect(update.text.hasSuffix("Thanks for the update. Who will take the next step, and when?"))
         let title = String(repeating: "x", count: 65)
         for malformed in ["Don’t check in with Maya about Atlas", "Check in with Maya about \(title)",
                           "Check in with Maya about Atlas\nRemind me in 1 hour to ask", "帮我跟进，问问小陈",

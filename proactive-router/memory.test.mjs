@@ -395,3 +395,48 @@ test('check-in stays local even with a selected provider, uses current notes and
   assert.deepEqual(f.last().briefSources, [])
   assert.equal(f.calls.length, 1)
 })
+
+test('project status survives restart and a stale or malformed update never invokes the provider', async t => {
+  const f = fixture(t)
+  const start = 'Check in with Maya about Atlas'
+  f.say(start + '\nUpdate: Blocked by an internal review.')
+  const [p] = f.bot().projects
+  assert.equal(p.status,'draft')
+  assert.equal(p.progressID,1)
+  const prompt = start + '\n#' + p.version + ' Sent'
+  const request = { type:'send', text:prompt, expectedProvider:'openai' }
+  const requestID = randomUUID()
+  f.cmd(request,requestID)
+  f.restart()
+  f.cmd(request,requestID)
+  assert.equal(f.bot().messages.length,5)
+  const [waiting] = f.bot().projects
+  assert.equal(waiting.status,'waiting')
+  f.say(prompt)
+  assert.match(f.last().text,/changed/)
+  f.say(start + '\n#' + waiting.version + ' Update: Approved.\nWatch secret')
+  assert.match(f.last().text,/Who will take/)
+  const [newer] = f.bot().projects
+  assert.equal(newer.previousID,p.id)
+  assert.equal(f.bot().followUps[0].state,'dismissed')
+  assert.equal(f.bot().followUps[0].version,2)
+  f.say('Remember that Atlas deadline is private.')
+  assert.deepEqual(f.bot().projects[0].noteIDs,[9])
+  f.say('Forget note #9.')
+  f.act(f.control('confirmForget'),'confirmForget')
+  assert.deepEqual(f.bot().projects[0].noteIDs,[])
+  const offer = f.bot().followUps.at(-1)
+  f.cmd({type:'act',id:offer.id,version:offer.version,messageID:offer.id,action:'hour'})
+  f.say(start + '\n#' + newer.version + ' Finish')
+  assert.equal(f.bot().projects[0].status,'done')
+  assert.equal(f.bot().followUps.at(-1).state,'canceled')
+  f.restart()
+  const count = f.bot().messages.length
+  f.advance(7200)
+  assert.equal(f.bot().messages.length,count)
+  f.say(start + '\n#9999 Update: Do not share this.')
+  f.say(start + '\n#1 Update:')
+  await f.done()
+  assert.equal(f.calls.length,0)
+  assert.deepEqual(f.bot().controls,[])
+})

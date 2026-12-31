@@ -27,6 +27,10 @@ func runInterfaceCheck(_ space: BotStore) {
             }
             guard space.current.id == Bot.originalID, space.bots.count == 1 else { throw BotError.missing }
             try await capture("welcome")
+            if CommandLine.arguments.contains("--projects-only") {
+                try await checkProjectContinuity(space, capture: capture)
+                exit(EXIT_SUCCESS)
+            }
             space.nameEditor = .create
             try await capture("create", sheet: true)
             space.nameEditor = nil
@@ -269,7 +273,7 @@ func runInterfaceCheck(_ space: BotStore) {
                 let base = address.deletingLastPathComponent()
                 let bundled = Bundle.main.resourceURL!.appendingPathComponent("Phone")
                 let names = try fm.contentsOfDirectory(atPath: bundled.path)
-                precondition(names.count == 7)
+                precondition(names.count == 8 && names.contains("phone-projects.js"))
                 for name in names {
                     let expected = try Data(contentsOf: bundled.appendingPathComponent(name))
                     let (loaded, response) = try await http.data(from: base.appendingPathComponent(name))
@@ -281,7 +285,7 @@ func runInterfaceCheck(_ space: BotStore) {
                 precondition((refused as? HTTPURLResponse)?.statusCode == 405)
                 space.preview.stop()
                 try await capture("offline", sheet: true)
-                print("PASS: loopback preview, 7 static assets, POST rejection and private snapshot exclusion")
+                print("PASS: loopback preview, 8 static assets, POST rejection and private snapshot exclusion")
             }
             space.previewOpen = false
             try await Task.sleep(for: .milliseconds(350))
@@ -644,23 +648,84 @@ func runInterfaceCheck(_ space: BotStore) {
                   space.followUps[update.id]?.state == .delivered else { throw BotError.storage }
             print("PASS: reschedule, quiet check, change alert, search preserved while due and jump to delivery")
             space.closeFind()
-            try space.create("Project check-in")
-            say("记住：Atlas 项目在等待法务确认。")
-            say("帮我跟进 Atlas，问问小陈")
-            guard let response = space.messages.last, response.sources.count == 1,
-                  response.text.contains("之前卡住"), !response.text.contains("法务"),
-                  let offer = space.followUps[response.id], offer.state == .offered,
-                  space.pendingReminders.isEmpty else { throw BotError.storage }
-            try await capture("check-in")
-            space.act(.dismiss, on: offer)
-            guard space.pendingReminders.isEmpty,
-                  space.followUps[response.id]?.state == .dismissed else { throw BotError.storage }
-            print("PASS: cited check-in before opt-in, dismiss without scheduling")
+            try await checkProjectContinuity(space, capture: capture)
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")
             exit(1)
         }
     }
+}
+
+@MainActor
+private func checkProjectContinuity(_ space: BotStore,
+                                    capture: @MainActor (String, Bool) async throws -> Void) async throws {
+    try space.create("Project check-in")
+    let id = space.current.id
+    space.openProjects(.create, in: id)
+    try await capture("project-start", true)
+    space.projectSheet = nil
+    try await Task.sleep(for: .milliseconds(380))
+    space.updateDraft("记住：Atlas 项目在等待法务确认。", for: id)
+    space.send(to: id)
+    guard let request = BotProject.start(topic: "Atlas", person: "小陈", chinese: true),
+          space.submitProject(request, in: id),
+          let response = space.messages.last, response.sources.count == 1,
+          response.text.contains("之前卡住"), !response.text.contains("法务"),
+          let offer = space.followUps[response.id], offer.state == .offered,
+          space.pendingReminders.isEmpty else { throw BotError.storage }
+    try await capture("check-in", false)
+    space.act(.dismiss, on: offer)
+    guard space.pendingReminders.isEmpty,
+          space.followUps[response.id]?.state == .dismissed else { throw BotError.storage }
+    print("PASS: cited check-in before opt-in, dismiss without scheduling")
+    guard let first = space.projects.first, first.status == "draft", !first.changed else { throw BotError.storage }
+    let sent = first.command("sent")
+    space.updateDraft("Keep this unsent", for: id)
+    guard !space.submitProject(sent, in: id, matching: first), space.draft == "Keep this unsent" else {
+        throw BotError.storage
+    }
+    space.updateDraft("", for: id)
+    guard space.submitProject(sent, in: id, matching: first),
+          let waiting = space.projects.first, waiting.status == "waiting",
+          !space.submitProject(sent, in: id, matching: first),
+          let another = BotProject.start(topic: "Harbor", person: "林静", chinese: true, update: "等待设计确认"),
+          space.submitProject(another, in: id), space.projects.count == 2 else { throw BotError.storage }
+    space.updateDraft("记住：Atlas 的排期调整到周五。", for: id)
+    space.send(to: id)
+    guard let changed = space.projects.first(where: { $0.id == first.id }), changed.changed else { throw BotError.storage }
+    space.openProjects(.list, in: id)
+    try await capture("projects", true)
+    space.projectSheet = nil
+    try await Task.sleep(for: .milliseconds(380))
+    space.openProjects(.detail(changed), in: id)
+    try await capture("project-changed", true)
+    space.projectSheet = nil
+    try await Task.sleep(for: .milliseconds(380))
+    guard space.submitProject(changed.command("refresh"), in: id, matching: changed),
+          let refreshed = space.projects.first, !refreshed.changed, refreshed.previous?.id == first.id,
+          refreshed.draft.text != first.draft.text,
+          let reminder = space.followUps[refreshed.id] else { throw BotError.storage }
+    space.act(.hour, on: reminder)
+    let progress = "法务已确认，小陈准备交接。"
+    guard space.submitProject(refreshed.command("update", update: progress), in: id, matching: refreshed),
+          let updated = space.projects.first, updated.progress == progress,
+          updated.previous?.id == refreshed.id, updated.draft.text != refreshed.draft.text,
+          !updated.draft.text.contains("法务"), space.pendingReminders.isEmpty,
+          space.followUps[refreshed.id]?.state == .canceled else { throw BotError.storage }
+    space.openProjects(.detail(updated), in: id)
+    try await capture("project-detail", true)
+    space.projectSheet = nil
+    guard space.submitProject(updated.command("finish"), in: id, matching: updated),
+          let done = space.projects.first, done.status == "done",
+          space.submitProject(done.command("reopen"), in: id, matching: done),
+          let reopened = space.projects.first, reopened.status == "draft",
+          reopened.previous?.id == updated.id, space.projects.count == 2 else { throw BotError.storage }
+    try space.create("Separate projects")
+    guard space.projects.isEmpty, !space.submitProject(reopened.command("finish"), in: id, matching: reopened),
+          let original = space.bots.first(where: { $0.id == id }) else { throw BotError.storage }
+    space.open(original)
+    guard space.projects.first == reopened else { throw BotError.storage }
+    print("PASS: project handoff, protected composer, stale action, two projects, changed notes, revised draft, reminder cleanup, finish and reopen")
 }
 #endif

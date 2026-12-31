@@ -58,11 +58,57 @@ public struct RouterSnapshot: Decodable, Sendable {
         let isBrief: Bool
         let due: Double?
     }
+    struct Project: Decodable, Sendable {
+        let id, version: Int
+        let previousID, progressID: Int?
+        let topic, person, status: String
+        let zh: Bool
+        let noteIDs: [Int]
+
+        var draft: CheckInDraft { CheckInDraft(recipient: person, topic: topic, chinese: zh) }
+
+        // Validate against the merged messages, since both a previous draft
+        // and an earlier update may be outside the incoming delta.
+        func valid(in messages: [Message], offers: Set<Int>) -> Bool {
+            func request(_ index: Int) -> ProjectRequest? {
+                guard messages.indices.contains(index), messages[index].role == "user",
+                      let input = ProjectRequest.parse(messages[index].text),
+                      draft.projectKey == input.draft.projectKey else { return nil }
+                return input
+            }
+            func draftAt(_ index: Int) -> CheckInDraft? {
+                guard index > 0, messages.indices.contains(index), messages[index].role == "bot",
+                      messages[index].briefSources != nil, let input = request(index - 1),
+                      input.kind.createsDraft, messages[index].text.hasPrefix(input.draft.opening + "\n\n")
+                else { return nil }
+                return input.draft
+            }
+            guard offers.contains(id), draftAt(id) == draft, version >= id,
+                  messages.indices.contains(version), messages[version].role == "bot",
+                  let event = request(version - 1) else { return false }
+            switch status {
+            case "draft": guard version == id else { return false }
+            case "waiting": guard event.kind == .sent else { return false }
+            case "done": guard event.kind == .finish else { return false }
+            default: return false
+            }
+            if let previousID, previousID >= id || draftAt(previousID) == nil { return false }
+            if let progressID, progressID >= id || request(progressID)?.progress == nil { return false }
+            guard noteIDs.count <= 3 else { return false }
+            var before = messages.count
+            for index in noteIDs {
+                guard index >= 0, index < before, messages[index].role == "user" else { return false }
+                before = index
+            }
+            return true
+        }
+    }
     struct Conversation: Decodable, Sendable {
         let id, name: String
         var messages: [Message]
         let messageStart, messageCount: Int?
         let followUps: [Reminder]?
+        let projects: [Project]?
         let controls: [RouterControl]?
         let provider: String?
     }
@@ -182,6 +228,14 @@ public struct RouterSnapshot: Decodable, Sendable {
                       let state = BotFollowUp.State(rawValue: item.state),
                       state != .scheduled || item.due != nil,
                       item.due.map({ abs($0) < 8_640_000_000_000 }) != false else { throw WorkspaceError.invalid }
+            }
+            if let projects = bot.projects {
+                var seen = Set<String>()
+                let offers = Set((bot.followUps ?? []).filter { !$0.isBrief }.map(\.id))
+                for project in projects {
+                    guard project.valid(in: bot.messages, offers: offers),
+                          seen.insert(project.draft.projectKey).inserted else { throw WorkspaceError.invalid }
+                }
             }
             var controls = Set<String>()
             for item in bot.controls ?? [] {

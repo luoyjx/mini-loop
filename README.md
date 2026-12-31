@@ -275,7 +275,12 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-31**, baseline `ca5b773`. Proactive now
+Architecture review **2026-12-31**, baseline `9affd8a`. Proactive keeps
+a [project check-in](docs/audits/proactive-projects-2026-12-31.md) in the
+current bot. A user can return to a draft, log a reply, review changed
+notes, compare drafts and close or reopen the check-in.
+
+Previous review **2026-12-31**, baseline `ca5b773`. Proactive now
 leads with **Draft a check-in**. The current bot prepares a draft and
 offers an optional reminder. See the
 [check-in example and verification](docs/audits/proactive-check-in-2026-12-31.md).
@@ -2179,11 +2184,11 @@ flowchart LR
     subgraph Proactive["Proactive · one continuous conversation per bot"]
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
-        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot search and message seek<br/>deadlines and brief source IDs"]
-        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>check-in drafts and cited briefs"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return<br/>draft a check-in · optional reminder"]
+        AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot search and message seek<br/>deadlines · projects · source IDs"]
+        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>project updates and cited briefs"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return<br/>projects · compare drafts · optional reminder"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return<br/>draft a check-in · optional reminder"]
+        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return<br/>projects · compare drafts · optional reminder"]
         AppleUI -->|chat, edit or wake| AppleDomain
         AppleDomain -->|search and commit turns or delivery| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2192,8 +2197,8 @@ flowchart LR
     end
 
     subgraph ConnectedRouter["Proactive Router · optional shared workspace"]
-        WorkspaceRouter["Independent Router Agent<br/>check-ins · routines · devices · task cards"]
-        RouterArchive[("Router SQLite<br/>history, tasks, memory, usage")]
+        WorkspaceRouter["Independent Router Agent<br/>projects · routines · devices · task cards"]
+        RouterArchive[("Router SQLite<br/>history, projects, tasks, memory, usage")]
         ProjectSource["Read-only connector<br/>local file or MCP resource"]
         BriefWorker["Brief specialist<br/>local briefs and drafts"]
         TaskPolicy["Task permissions<br/>scoped grants · versioned controls"]
@@ -2239,19 +2244,30 @@ restores its draft. Renaming it updates the display name and its uniqueness
 key. Messages, notes and drafts remain associated with the same bot ID.
 Create another bot to keep a new topic separate.
 
-**Draft a check-in** fills the composer with “Check in with Maya about Atlas”.
-You can edit the request or type “帮我跟进 Atlas，问问 Maya”. Once you submit
-it, Proactive drafts a message in this conversation. It can cite up to three
-current notes from this bot. For example, a note about a delay can prompt
-a question about blockers. The draft leaves the notes out of the message
-and keeps them available as sources for review.
-Only choosing a time on the follow-up offer schedules a reminder.
+**Start a project** collects a project name, contact, draft language and
+optional context. **Draft a check-in** still fills the composer with an
+example. Sending “帮我跟进 Atlas，问问小陈” opens the same experience.
+Each bot keeps one current check-in per project and contact. A user can
+mark a message sent, record progress, compare the latest two drafts and
+close or reopen the work. “What are my projects?” lists up to ten open
+items, with changed note references first.
 
-The offline Apple client uses Swift rules. The phone preview and the connected
-Router share the check-in rules in `phone.js`. Drafting uses the existing
-conversation, citation and follow-up records. It does not start a worker,
-contact the named person or send notes to a model. Sharing notes for a model
-reply still requires a separate one-time confirmation.
+**Storage and actions.** Swift maintains a `bot_projects` index in local
+SQLite. The phone preview stores project references with its transcript.
+The browser and Router share the turn rules in `phone-projects.js` and
+`phone.js`. In a connected workspace only the Router writes the shared
+project records and computes current note IDs. A stale project version
+cannot change progress. A matching older check-in can be displayed using
+its original offer and message pair. Loading history never runs a command.
+
+The local writer chooses a question from the latest relevant evidence.
+The draft keeps up to three note references. A new update stays in that
+bot's chat, separate from saved notes. The project view flags a change in
+the current references. Refreshing, recording progress or finishing
+retires the associated reminder. A new reminder requires a time choice.
+The check-in path never contacts anyone, polls an inbox, starts a worker
+or calls a model. Sharing notes still requires a separate one-time preview
+and confirmation.
 
 Each composer keeps oversized text in the current bot's draft and shows
 how far it exceeds the 4,000 UTF-16 code unit send limit. Sending checks

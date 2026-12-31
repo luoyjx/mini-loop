@@ -1,6 +1,7 @@
 $(SRCROOT)/../docs/proactive/phone.html
 $(SRCROOT)/../docs/proactive/phone.css
 $(SRCROOT)/../docs/proactive/phone.js
+$(SRCROOT)/../docs/proactive/phone-projects.js
 $(SRCROOT)/../docs/proactive/phone.webmanifest
 $(SRCROOT)/../docs/proactive/phone-sw.js
 $(SRCROOT)/../docs/proactive/work-sample.js

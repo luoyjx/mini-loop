@@ -105,14 +105,14 @@ function projection(messages, start = 0) {
 export function snapshot(state, base) {
   return {
     workspaceID: state.workspaceID, revision: state.revision, timeZone,
-    capabilities: ['routines', 'memory', 'delta', 'thresholds'],
+    capabilities: ['routines', 'memory', 'delta', 'thresholds', 'projects'],
     ...(base && { baseRevision: base.revision }),
     sources: state.sources.map(source => source.id),
     bots: state.bots.map(bot => ({
       id: bot.id, name: bot.name, messages: projection(bot.messages, base?.counts.get(bot.id)),
       ...(base && { messageStart: base.counts.get(bot.id) ?? 0, messageCount: bot.messages.length }),
       followUps: bot.followUps.map(({ baseline, ...item }) => ({ ...item, onlyIfChanged: baseline != null })),
-      controls: controls(bot)
+      projects: chat.projectsFor(bot), controls: controls(bot)
     }))
   }
 }
@@ -292,11 +292,13 @@ function turn(state, bot, cmd, at, models) {
         '. Send “Watch ' + state.sources[0].id + '” to start.' : 'No sources configured on the Router.'
       post(state, bot, [...list, config].join('\n'), at)
     } else if (question === 'what are you working on') {
-      post(state, bot, bot.jobs.slice(-10).reverse().map(j => '• ' + j.topic + ' · ' + j.state).join('\n') ||
-        'No briefs requested in this chat.', at)
+      const briefs = bot.jobs.slice(-10).reverse().map(j => '• ' + j.topic + ' · ' + j.state)
+      const projects = chat.projectsFor(bot)
+      if (projects.length || !briefs.length) briefs.unshift(chat.projectSummary(bot, projects, false))
+      post(state, bot, briefs.join('\n'), at)
     } else {
-      post(state, bot, 'I can draft a check-in, prepare a brief, watch a source or remind you later. ' +
-        'Try “Check in with Maya about Atlas.” I’ll draft a message here. Nothing goes to Maya. ' +
+      post(state, bot, 'I can follow a project, prepare a brief, watch a source or remind you later. ' +
+        'Try “Check in with Maya about Atlas.” I’ll draft a message here. Open Projects to log a reply or finish. Nothing goes to Maya. ' +
         'Try “What do you remember?” or “Send me a morning brief every weekday at 8 AM.” ' +
         'Ask “What are you watching?” to see available sources. I use ' + timeZone + ' for reminders.', at)
     }

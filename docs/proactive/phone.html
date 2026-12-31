@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="manifest" href="phone.webmanifest">
   <link rel="stylesheet" href="phone.css">
+  <script defer src="phone-projects.js"></script>
   <script defer src="work-sample.js"></script>
   <script defer src="phone.js"></script>
 </head>
@@ -58,6 +59,15 @@
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>
       </button>
     </div>
+    <div id="project-strip" hidden>
+      <button type="button" id="project-open" aria-haspopup="dialog">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></svg>
+        <strong></strong><span></span>
+      </button>
+      <button type="button" id="project-plus" aria-haspopup="dialog" aria-label="New project">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>
+      </button>
+    </div>
     <aside id="warning" role="alert" hidden></aside>
     <main id="stream" tabindex="-1"></main>
     <footer id="bottom">
@@ -90,6 +100,10 @@
   </div>
   <template id="quick-starts">
     <div class="quick-starts" role="group" aria-label="Start a message">
+      <button id="project-start" type="button" aria-haspopup="dialog" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 10v7m-3.5-3.5h7"/></svg>
+        <span>Start a project</span>
+      </button>
       <button type="button" data-example="checkin">
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M9 15l1-4 9-9 3 3-9 9-4 1z"/></svg>
         Draft a check-in
@@ -143,6 +157,15 @@
       </section>
       <p id="model-setup">Manage API keys and spending limits on the Mac running this Router.</p>
     </form>
+  </dialog>
+  <dialog id="project-sheet" aria-labelledby="project-title">
+    <div class="project-top">
+      <button id="project-back" type="button"></button>
+      <h2 id="project-title" tabindex="-1"></h2>
+      <button id="project-close" type="button"></button>
+    </div>
+    <div id="project-page"></div>
+    <p id="project-error" role="alert" hidden></p>
   </dialog>
   <dialog id="checkin-sheet" aria-labelledby="checkin-title">
     <div class="bar">

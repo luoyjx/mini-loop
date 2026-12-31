@@ -3,6 +3,7 @@
 // Served only by the Router, never included in the offline shell. The fragment
 // is removed before rendering and never used as a query string or cookie.
 const phoneRouter = (() => {
+  const projects = typeof module === 'object' && module.exports ? require('./phone-projects.js') : phoneProjects;
   const tokenKey = 'proactive:router:token:v1';
   const uuid = () => crypto.randomUUID();
   const networkError = 'Couldn’t confirm the update. Check your connection and try again.';
@@ -425,6 +426,7 @@ const phoneRouter = (() => {
           ![...bot.followUps, ...bot.controls].every(item => item && count(item.version) && count(item.messageID)) ||
           !bot.followUps.every(item => item.botID === bot.id && Number.isSafeInteger(item.id) &&
             bot.messages[item.messageID]?.role === 'bot') ||
+          !projects.valid(bot, true) ||
           !bot.controls.every(item => validControl(bot, item, data.execution)) ||
           new Set(bot.controls.map(item => item.id)).size !== bot.controls.length ||
           (data.models && !['inherit','local'].includes(bot.provider) &&

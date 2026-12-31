@@ -1633,7 +1633,7 @@
       "id": "AppleStore",
       "type": "database",
       "label": "Device-local SQLite",
-      "sublabel": "History, deadlines and source IDs",
+      "sublabel": "History · projects · source IDs",
       "pos": [
         485,
         7440
@@ -1647,7 +1647,7 @@
       "id": "AppleDomain",
       "type": "backend",
       "label": "Offline replies",
-      "sublabel": "Notes · check-ins · cited briefs",
+      "sublabel": "Notes · updates · cited briefs",
       "pos": [
         890,
         7440
@@ -1660,7 +1660,7 @@
     {
       "id": "AppleUI",
       "type": "frontend",
-      "label": "SwiftUI bot list and chat",
+      "label": "SwiftUI chat and projects",
       "sublabel": "macOS 14+ · iOS 17+ unverified",
       "pos": [
         1295,
@@ -1689,7 +1689,7 @@
       "id": "PhoneWeb",
       "type": "frontend",
       "label": "Phone web demo",
-      "sublabel": "Check-ins · optional reminders",
+      "sublabel": "Projects · optional reminders",
       "pos": [
         2105,
         7440
@@ -1703,7 +1703,7 @@
       "id": "WorkspaceRouter",
       "type": "backend",
       "label": "Independent Router Agent",
-      "sublabel": "Sync · check-ins · tasks · routines",
+      "sublabel": "Sync · projects · tasks · routines",
       "pos": [
         1285,
         7660
@@ -1717,7 +1717,7 @@
       "id": "RouterArchive",
       "type": "database",
       "label": "Router SQLite",
-      "sublabel": "History · tasks · usage",
+      "sublabel": "History · projects · tasks · usage",
       "pos": [
         585,
         7660
@@ -3920,8 +3920,9 @@
       "title": "Proactive · one conversation per bot",
       "items": [
         "The SwiftUI app opens with one bot named Proactive. Selecting a bot resumes its conversation. Renaming keeps its ID, history and draft. Creating another bot starts a separate topic.",
-        "Draft a check-in fills the composer. Submitting the request produces a draft with up to three current sources from this bot. The person chooses whether to set a reminder and when.",
-        "Swift handles offline Apple check-ins. The browser and connected Router use the same phone.js rules. Drafting reuses the chat, citation and follow-up records without worker dispatch, external delivery or model calls.",
+        "Start a project or send a check-in request. Each bot groups drafts by project and contact. The user can mark a draft sent, record progress, compare versions and finish or reopen a check-in.",
+        "Swift maintains bot_projects in SQLite. The browser stores project references with chat. The connected Router owns shared project records and current note IDs. The browser and Router share phone-projects.js and phone.js.",
+        "The project list surfaces changes to up to three note references. A new draft or closure retires the associated reminder. Scheduling requires a time choice. Project actions never contact someone, read email or call a model.",
         "Each bot keeps the full draft. Above 4,000 UTF-16 code units, the composer shows the excess and blocks sending. Mac and web leave Return to the input method during composition.",
         "Each bot resumes locally. SwiftUI seeks to its saved message in SQLite and opens up to 60 rows. Readers can page either way within 180 rows. A jump to the latest message or a successful send returns to 60 rows at most. Sending or reaching the end clears the position.",
         "Find in chat starts with the latest match in this bot. The Apple app uses a cancellable read-only SQLite query for message IDs. The web preview searches its in-memory history. The query stays local and temporary.",

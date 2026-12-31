@@ -176,7 +176,7 @@ input,textarea { font-size:max(1rem,16px); caret-color:var(--accent); }
   max-width:100%; font-size:.875rem; font-weight:550; padding:7px 12px; gap:7px; border-radius:var(--control);
   color:var(--accent); background:var(--raised); border:1px solid var(--edge);
 }
-.quick-starts [data-example="checkin"]:enabled,.draft-actions button:first-child {
+.quick-starts #project-start:enabled,.draft-actions button:first-child {
   color:var(--on-action); background:var(--send); border-color:transparent;
 }
 .draft-actions,.optional-timing div { display:flex; gap:8px; flex-wrap:wrap; }
@@ -323,14 +323,14 @@ input:not(#find-query):focus { outline:none; border-color:var(--accent); box-sha
 input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-shadow:inset 0 0 0 1px var(--error); }
 
 /* Bottom sheets stay above the software keyboard. */
-#sheet,#model-sheet,#task-sheet,#computer-sheet,#checkin-sheet {
+#sheet,#model-sheet,#task-sheet,#computer-sheet,#checkin-sheet,#project-sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);
   max-width:none; width:min(100% - var(--left) - var(--right),560px); margin:0 auto;
   max-height:calc(var(--height) - var(--top) - 8px); border:none; border-radius:var(--composer) var(--composer) 0 0;
   background:var(--paper); color:var(--ink); padding:12px var(--gutter) max(16px,var(--bottom));
   overflow-wrap:anywhere; overscroll-behavior:contain;
 }
-#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop,#computer-sheet::backdrop,#checkin-sheet::backdrop { background:rgb(16 18 40 / 36%); }
+#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop,#computer-sheet::backdrop,#checkin-sheet::backdrop,#project-sheet::backdrop { background:rgb(16 18 40 / 36%); }
 #sheet[open],#model-sheet[open],#task-sheet[open],#computer-sheet[open] { animation:rise .18s ease-out; }
 .bar { gap:6px; padding-bottom:11px; border-bottom:1px solid var(--line); text-align:center; }
 .bar button:first-child { color:var(--muted); font-size:.94rem; }
@@ -477,4 +477,65 @@ input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-sha
 }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { transition:none!important; animation:none!important; transform:none!important; }
+}
+
+/* Project progress stays visible without adding notices to the transcript. */
+#project-strip {
+  display:flex; flex:none; align-items:center; background:var(--rail); border-bottom:1px solid var(--line);
+  padding:0 calc(var(--gutter) - 8px) 0 var(--gutter); gap:6px; font-size:.875rem;
+}
+.listing #project-strip,.typing #project-strip,#phone:has(#find-bar:not([hidden])) #project-strip { display:none; }
+#project-open { flex:1; min-width:0; justify-content:flex-start; gap:8px; }
+#project-open strong { font-weight:610; white-space:nowrap; }
+#project-open span { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-left:5px; }
+#project-open .updated,.project-line .updated { color:var(--success); }
+#project-open .updated::before { content:"●"; margin-right:5px; font-size:.7em; }
+#project-plus:hover,.project-line:hover,.project-add:hover { background:var(--selection); }
+#project-sheet { overflow:auto; scrollbar-gutter:stable; }
+#project-sheet .project-top {
+  display:grid; grid-template-columns:minmax(54px,1fr) minmax(0,3fr) minmax(54px,1fr);
+  margin:-12px 0 0; padding:10px 0 8px; border-bottom:1px solid var(--line);
+  position:sticky; top:-12px; background:var(--paper); align-items:center; z-index:1;
+}
+#project-back { justify-self:start; }
+#project-close { grid-column:3; justify-self:end; }
+#project-title { grid-column:2; grid-row:1; outline:none; text-align:center; }
+#project-sheet h3 { margin:20px 0 8px; font-size:.9rem; font-weight:630; }
+#project-page { padding-bottom:8px; }
+#project-page p { white-space:pre-wrap; line-height:1.54; overflow-wrap:anywhere; }
+.project-form :is(select,textarea) {
+  display:block; width:100%; padding:12px; box-sizing:border-box; background:var(--bubble); border:1px solid var(--line);
+  border-radius:var(--control); color:var(--ink); font:inherit; min-height:46px;
+}
+.project-form textarea { min-height:6.5rem; }
+.project-form label { margin-top:15px; }
+.project-form :is(select,textarea):focus { outline:2px solid var(--accent); }
+.project-hint,.project-caution,#project-error { font-size:.875rem; margin-top:10px; color:var(--muted); }
+.project-caution { color:var(--caution); }
+#project-error { color:var(--error); }
+.project-line,.project-add { padding:8px 12px; width:100%; min-height:54px; border-bottom:1px solid var(--line); border-radius:0; }
+.project-line { color:var(--ink); text-align:left; gap:10px; }
+.project-line bdi { flex:1; font-weight:570; }
+.project-line span { flex:none; font-size:.85rem; color:var(--muted); }
+.project-line .chevron { font-size:1.3rem; }
+.project-state { display:flex; gap:12px; align-items:center; font-size:.86rem; color:var(--muted); margin:16px 0 12px; }
+.project-state span { font-weight:600; color:var(--accent); background:var(--selection); padding:5px 11px; border-radius:8px; }
+.project-copy,.project-change { background:var(--rail); padding:14px 16px; border-radius:var(--row); margin-top:6px; }
+.project-change { border-inline-start:3px solid var(--success); }
+.project-change h3:first-child { color:var(--success); margin-top:0!important; }
+.project-change p+p,.project-disclosure p+p { margin-top:8px; }
+.project-copy button { margin:6px 0 -7px auto; font-size:.93rem; }
+.project-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.project-primary,.project-secondary {
+  flex:1; width:100%; margin-top:14px; font-weight:600; padding:9px 14px; font-size:.94rem;
+  background:var(--bubble); min-width:fit-content;
+}
+.project-primary:enabled { color:var(--on-action); background:var(--send); }
+.project-secondary { background:var(--selection); }
+.project-finish { margin:16px auto 0; color:var(--muted); font-size:.88rem; }
+.project-disclosure { border-bottom:1px solid var(--line); }
+.project-disclosure summary { min-height:44px; padding:12px 0; font-size:.9rem; cursor:pointer; color:var(--accent); }
+.project-disclosure p { font-size:.94rem; color:var(--muted); margin-bottom:14px; }
+@media (min-width:700px) and (min-height:660px) {
+  #project-sheet { inset:0; margin:auto; max-height:calc(var(--height) - 60px); border-radius:var(--composer); box-shadow:var(--lift); }
 }

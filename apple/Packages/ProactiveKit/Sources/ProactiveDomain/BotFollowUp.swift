@@ -47,7 +47,6 @@ public struct BotFollowUp: Identifiable, Equatable, Sendable {
 /// bot replies and previously saved text never run through this interpreter.
 enum FollowUpCommand {
     case offer(String)
-    case checkIn(CheckInDraft)
     case schedule(title: String, due: Date, isBrief: Bool, ifChanged: Bool = false)
     case brief(String)
     case list
@@ -63,9 +62,6 @@ enum FollowUpCommand {
 
     static func parse(_ text: String, now: Date) -> Self? {
         let lower = text.lowercased()
-        if let draft = CheckInDraft.parse(text) {
-            return .checkIn(draft)
-        }
         if ["what are my reminders?", "what are my reminders", "list reminders", "list reminders."].contains(lower) {
             return .list
         }
@@ -139,19 +135,21 @@ enum FollowUpCommand {
     }
 }
 
-/// A local drafting request has no send authority. It only offers a follow-up.
-public struct CheckInDraft {
+/// Project drafts have no authority to contact a recipient.
+public struct CheckInDraft: Equatable, Sendable {
     let recipient: String
     let topic: String
     public let chinese: Bool
 
     static func parse(_ text: String) -> Self? {
-        guard text.lowercased().hasPrefix("check in with ") || text.hasPrefix("帮我跟进") else { return nil }
-        if let parts = text.wholeMatch(of: #/(?i)check in with ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) about ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?/#) {
+        let prefix = text.prefix(16).lowercased()
+        guard prefix.hasPrefix("check in with ") || prefix.hasPrefix("follow up with ") ||
+              text.hasPrefix("帮我跟进") || text.hasPrefix("跟进") else { return nil }
+        if let parts = text.wholeMatch(of: #/(?i)(?:check in|follow up) with ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) about ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?/#) {
             return Self(recipient: parts.1.trimmingCharacters(in: .whitespaces),
                         topic: parts.2.trimmingCharacters(in: .whitespaces), chinese: false)
         }
-        if let parts = text.wholeMatch(of: #/帮我跟进 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) *[，,] *问问 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?/#) {
+        if let parts = text.wholeMatch(of: #/(?:帮我)?跟进 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) *[，,] *问问 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?/#) {
             return Self(recipient: parts.2.trimmingCharacters(in: .whitespaces),
                         topic: parts.1.trimmingCharacters(in: .whitespaces), chinese: true)
         }
@@ -165,9 +163,9 @@ public struct CheckInDraft {
     /// Identify the original reply without adding flags to stored messages.
     public static func resolve(_ line: BotMessage, after prompt: BotMessage?) -> Self? {
         guard !line.isUser, let prompt, prompt.isUser, prompt.botID == line.botID,
-              prompt.id < line.id, let draft = parse(prompt.text),
-              line.text.hasPrefix(draft.opening + "\n\n") else { return nil }
-        return draft
+              prompt.id < line.id, let request = ProjectRequest.parse(prompt.text), request.kind.createsDraft,
+              line.text.hasPrefix(request.draft.opening + "\n\n") else { return nil }
+        return request.draft
     }
 
     /// The editor receives a request for the Router's normal one-time preview.
@@ -178,22 +176,28 @@ public struct CheckInDraft {
         return "Use \(topic) notes once: \(goal)"
     }
 
-    private var opening: String {
+    var opening: String {
         chinese ? "\(recipient)，你好！想跟进一下 \(topic) 的进展。"
             : "Hi \(recipient), could you share a quick update on \(topic)?"
     }
 
-    // Sources stay separate from the copyable draft. Only the question varies.
-    func message(using sources: [BotMessage.Source]) -> String {
-        let notes = sources.map(\.text).joined(separator: "\n")
+    // The freshest explicit evidence determines the question. Never splice
+    // raw notes or a pasted reply into text intended for someone else.
+    func message(evidence: String?) -> String {
+        let text = evidence ?? ""
+        let unresolved = text.contains(#/(?i)\b(?:not (?:yet|approved|resolved|confirmed)|still (?:waiting|blocked))\b|还没|尚未|未通过|未确认|待确认|未解决|未完成/#)
+        let cleared = text.contains(#/(?i)\b(?:unblocked|(?:no longer|not) (?:blocked|waiting|pending|delayed))\b|已解除|不再(?:等待|卡住|阻塞|延期)|解除阻塞/#)
         let question: String
-        if notes.contains(#/(?i)\b(?:blocked|blocker|waiting|pending|delayed)\b|卡住|阻塞|等待|延期/#) {
+        if unresolved || !cleared && text.contains(#/(?i)\b(?:blocked|blocker|waiting|pending|delayed)\b|卡住|阻塞|等待|延期/#) {
             question = chinese ? "之前卡住的地方解决了吗？还需要什么支持？"
                 : "Is anything still blocking progress? What would help move it forward?"
-        } else if notes.contains(#/(?i)\b(?:date|deadline|due|schedule)\b|日期|截止|排期/#) {
+        } else if cleared || text.contains(#/(?i)\b(?:approved|confirmed|resolved|completed)\b|已通过|已确认|已解决|通过了|已解除|已完成|搞定/#) {
+            question = chinese ? "谢谢你的更新！接下来由谁接手，预计什么时候完成？"
+                : "Thanks for the update. Who will take the next step, and when?"
+        } else if text.contains(#/(?i)\b(?:date|deadline|due|schedule|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|日期|截止|排期|周[一二三四五六日天]|明天|本周|时间|推迟/#) {
             question = chinese ? "目前还能按计划推进吗？如果排期有变化，麻烦告诉我。"
                 : "Is the current timeline still on track? Please flag any changes."
-        } else if !sources.isEmpty {
+        } else if evidence != nil {
             question = chinese ? "上次同步后有什么变化？接下来打算怎么推进？"
                 : "What has changed since our last update, and what comes next?"
         } else {

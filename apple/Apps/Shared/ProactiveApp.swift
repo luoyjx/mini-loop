@@ -34,18 +34,18 @@ struct ProactiveApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Bot…") { active?.nameEditor = .create }
                     .keyboardShortcut("n")
-                    .disabled(active == nil || active?.canCreateBot != true || active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
+                    .disabled(active == nil || active?.canCreateBot != true || active?.computerSheet != nil || active?.taskSheet != nil || active?.projectSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
             CommandGroup(after: .windowList) {
                 Button(active?.isConnected == true ? "Router Connection…" : "Connect to Router…") {
                     active?.connectionOpen = true
-                }.disabled(active == nil || active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.routerPreviewOpen == true)
+                }.disabled(active == nil || active?.computerSheet != nil || active?.taskSheet != nil || active?.projectSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.routerPreviewOpen == true)
                 if active?.routerPreviewURL != nil {
                     Button("Connected iPhone Preview") { active?.routerPreviewOpen = true }
-                        .disabled(active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.previewOpen == true)
+                        .disabled(active?.computerSheet != nil || active?.taskSheet != nil || active?.projectSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.previewOpen == true)
                 }
                 Button("iPhone Preview") { active?.previewOpen = true }
-                    .disabled(active == nil || active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.routerPreviewOpen == true)
+                    .disabled(active == nil || active?.computerSheet != nil || active?.taskSheet != nil || active?.projectSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
         }
         #else

@@ -20,7 +20,7 @@ function load(raw, legacy, sample, at = now()) {
       if (typeof bot.id !== 'string' || !bot.id || ids.has(bot.id) || typeof bot.name !== 'string' ||
           !validName(bot.name) || bot.name.trim() !== bot.name || names.has(folded(bot.name)) ||
           typeof bot.draft !== 'string' || !Array.isArray(bot.messages) ||
-          !bot.messages.every(m => ['bot','user'].includes(m.role) && typeof m.text === 'string') || !validateFollowUps(bot)) {
+          !bot.messages.every(m => ['bot','user'].includes(m.role) && typeof m.text === 'string') || !validateFollowUps(bot) || !projectRules.valid(bot)) {
         throw new Error('Invalid conversation');
       }
       ids.add(bot.id);
@@ -271,30 +271,20 @@ function briefWriter(bot, at) {
   };
 }
 
-// This intent only prepares text. It never dispatches work or contacts the person.
-function checkInRequest(text) {
-  const en = text.match(/^check in with ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) about ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?$/iu);
-  const zh = text.match(/^帮我跟进 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) *[，,] *问问 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?$/u);
-  if (!en && !zh) return null;
-  const person = (en ? en[1] : zh[2]).trim();
-  const topic = (en ? en[2] : zh[1]).trim();
-  return {person, topic, zh:!!zh, title:zh ? '跟进 ' + topic + '，联系 ' + person : 'Check in with ' + person + ' about ' + topic};
-}
+const projectRules = typeof module === 'object' && module.exports ? require('./phone-projects.js') :
+  typeof phoneProjects !== 'undefined' ? phoneProjects : null;
 
-// Keep raw notes in the source disclosure. No private sentence is spliced into the draft.
-function checkInDraft(request, notes) {
-  const {zh, person, topic} = request;
-  const context = notes.map(n => n.text).join('\n');
-  const lead = zh ? person + '，你好！想跟进一下 ' + topic + ' 的进展。' :
-    'Hi ' + person + ', could you share a quick update on ' + topic + '?';
-  const ask = /\b(?:blocked|blocker|waiting|pending|delayed)\b|卡住|阻塞|等待|延期/i.test(context)
-    ? (zh ? '之前卡住的地方解决了吗？还需要什么支持？' : 'Is anything still blocking progress? What would help move it forward?')
-    : /\b(?:date|deadline|due|schedule)\b|日期|截止|排期/i.test(context)
-      ? (zh ? '目前还能按计划推进吗？如果排期有变化，麻烦告诉我。' : 'Is the current timeline still on track? Please flag any changes.')
-      : notes.length
-        ? (zh ? '上次同步后有什么变化？接下来打算怎么推进？' : 'What has changed since our last update, and what comes next?')
-        : (zh ? '下一步准备怎么做？有需要我配合的地方吗？' : 'What’s the next step, and is there anything I can help with?');
-  return lead + '\n\n' + ask;
+function projectsFor(bot) {
+  let history;
+  return projectRules.project(bot, topic => {
+    if (!history) {
+      history = memory();
+      bot.messages.forEach((message, index) => {
+        if (message.role === 'user') history.add({...message, index});
+      });
+    }
+    return history.latest(topicWords(topic), 3).map(n => n.source.index);
+  });
 }
 
 // Called only on a new submission, before appending either message of the pair.
@@ -339,12 +329,11 @@ function followUpReply(bot, text, at) {
     }
     return respond('No brief scheduled. Try “Brief me on Atlas” or “Brief me on Atlas in 5 minutes.”');
   }
-  const request = checkInRequest(text);
-  if (request) {
-    const notes = currentNotes(bot, request.topic).slice(0, 3);
-    const offer = save(request.title, null, false);
-    return {...offer, text:checkInDraft(request, notes), briefSources:notes.map(n => n.index)};
+  if (/^(?:你在跟进什么|我在跟进什么|我有哪些项目|what are my projects|what are you working on|list projects)[?？。.]?$/i.test(text)) {
+    return respond(projectRules.summary(bot,projectsFor(bot),/^[你我]/.test(text)));
   }
+  const project = projectRules.turn(bot, text, at, {save,notes:currentNotes,change:changeFollowUp});
+  if (project) return project;
   const waiting = text.match(/^i['’]m waiting for ([\p{L}\p{N}][\p{L}\p{N} '&’\-]*)\.?$/iu);
   if (waiting && !/\b(no|not|never|nothing|nobody|without|but|unless|except)\b|n['’]t\b/i.test(waiting[1])) {
     return save('Follow up with ' + waiting[1].trim(), null, false);
@@ -949,7 +938,7 @@ function readingPositions(stream, latest, back, getStorage, page) {
 }
 
 if (typeof module === 'object' && module.exports) module.exports = {memory, note, factFor, correction, load, nameError, createBot, renameBot, selectBot, selected, send, memorySources, readingPositions, historyRange, findMessages, isSendKey, draftOverflow, draftStore, sendDraft, selectionStore, historyLock, retainConversation,
-  followUpReply, changeFollowUp, deliverFollowUps, validateFollowUps, scheduledFollowUps, topicWords, currentNotes};
+  followUpReply, changeFollowUp, deliverFollowUps, validateFollowUps, scheduledFollowUps, topicWords, currentNotes, projectsFor, projectSummary:projectRules.summary};
 if (typeof document !== 'undefined') startPhone();
 
 function startPhone() {
@@ -985,9 +974,14 @@ function mountPhone(router) {
   const examples = starter.querySelector('optgroup');
   const quickStarts = $('#quick-starts').content.firstElementChild;
   const quickButtons = quickStarts.querySelectorAll('[data-example]');
+  if (/^zh/i.test(navigator.language)) {
+    for (const button of quickButtons) button.lastChild.textContent =
+      button.dataset.example === 'checkin' ? '跟进示例' : '项目简报';
+  }
   const newTask = quickStarts.querySelector('#task-open');
   const remoteComputer = quickStarts.querySelector('#computer-open');
-  const checkInSheet = $('#checkin-sheet');
+  const checkInSheet = $('#checkin-sheet'), projectSheet = $('#project-sheet');
+  const startProject = quickStarts.querySelector('#project-start');
   const taskDialog = $('#task-sheet');
   const computerDialog = $('#computer-sheet');
   const arrived = new Set();
@@ -1024,6 +1018,29 @@ function mountPhone(router) {
   let refreshRouter, watchReplies, modelSheet, taskSheet, computerSheet, online = true;
   const partials = new Map();
   const modelDialog = $('#model-sheet');
+  function projectsEnabled() {
+    return !router || state.capabilities?.includes('projects');
+  }
+  function projectSession() {
+    const bot = selected(state);
+    return {
+      bot, enabled:projectsEnabled(), readOnly:state.access === 'read', connected:!!router, online,
+      busy:!!field.value || !!bot.draft || composer.hasAttribute('aria-busy'),
+      projects:router ? bot.projects ?? [] : projectsFor(bot),
+      welcome:listing || !bot.messages.length || welcomeOnly(bot)
+    };
+  }
+  const panel = projectPanel({$,element,start:startProject,session:projectSession,
+    review:reviewDraft,timing:followUpLine,
+    submit(text) {
+      if (listing || field.value || field.readOnly || composer.hasAttribute('aria-busy')) return false;
+      field.value = text;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      if (sendButton.disabled) return false;
+      composer.requestSubmit();
+      return true;
+    }
+  });
   function notice(message) {
     const warning = $('#warning');
     warning.hidden = !message;
@@ -1154,6 +1171,7 @@ function mountPhone(router) {
     document.body.classList.toggle('read-only', readOnly);
     if (readOnly) {
       if (checkInSheet.open) checkInSheet.close();
+      if (projectSheet.open) projectSheet.close();
       if (modelDialog.open) modelDialog.close();
       if (sheet.open) sheet.close();
       starter.querySelector('option[value="models"]')?.remove();
@@ -1170,8 +1188,8 @@ function mountPhone(router) {
     const oldCount = bot.messages.length;
     if (updated.messages.length < oldCount) throw new Error('Can’t verify the latest messages.');
     const modelChanged = canRefine(state, bot) !== canRefine(next, updated);
-    const controlsChanged = JSON.stringify([bot.followUps, bot.controls, state.sources, state.execution, state.access]) !==
-      JSON.stringify([updated.followUps, updated.controls, next.sources, next.execution, next.access]);
+    const controlsChanged = JSON.stringify([bot.followUps, bot.controls, bot.projects, state.sources, state.execution, state.access]) !==
+      JSON.stringify([updated.followUps, updated.controls, updated.projects, next.sources, next.execution, next.access]);
     const renamed = bot.name !== updated.name;
     for (const incoming of next.bots) {
       const previous = state.bots.find(b => b.id === incoming.id);
@@ -1471,9 +1489,7 @@ function mountPhone(router) {
 
   // Resolve the original turn by its stable offer ID, even after a snooze or delivery.
   function checkInAt(bot, index) {
-    const message = bot.messages[index], request = bot.messages[index - 1];
-    if (request?.role !== 'user' || message?.role !== 'bot' || !Array.isArray(message.briefSources)) return null;
-    return checkInRequest(request.text);
+    return projectRules.draftAt(bot, index);
   }
 
   function canRefine(workspace, bot) {
@@ -1489,6 +1505,18 @@ function mountPhone(router) {
     review.setAttribute('aria-haspopup', 'dialog');
     review.onclick = () => reviewDraft(message, request.zh);
     box.append(review);
+    if (projectsEnabled()) {
+      const more = element('button','continue-project',request.zh ? '查看项目' : 'View project');
+      more.type = 'button';
+      more.setAttribute('aria-haspopup','dialog');
+      more.onclick = () => {
+        const current = projectSession();
+        if (bot.id !== current.bot.id) return;
+        const project = current.projects.find(p => projectRules.key(p) === projectRules.key(request));
+        if (project) panel.show(project);
+      };
+      box.append(more);
+    }
     if (state.access === 'read') return box;
 
     // This just fills the composer. An explicit user send opens the usual
@@ -1524,15 +1552,19 @@ function mountPhone(router) {
       original.onclick = () => reviewDraft(bot.messages[item.id], checkIn.zh);
       box.append(original);
     }
-    const tomorrow = router ? 'Tomorrow, 9 AM (Router time)' : 'Tomorrow, 9 AM';
-    const status = {unchanged:'Checked · No changes', dismissed:'No reminder set', canceled:'Canceled', done:'Done'}[item.state];
+    const zh = checkIn?.zh;
+    const tomorrow = zh ? (router ? '明早 9 点（Router 时间）' : '明早 9 点') :
+      (router ? 'Tomorrow, 9 AM (Router time)' : 'Tomorrow, 9 AM');
+    const moveLabel = zh ? '更改时间' : 'Change time';
+    const status = {unchanged:'Checked · No changes', dismissed:zh ? '未设提醒' : 'No reminder set', canceled:zh ? '提醒已取消' : 'Canceled', done:zh ? '提醒已完成' : 'Done'}[item.state];
     if (status) box.append(element('small', '', status));
     if (item.state === 'scheduled') {
-      box.append(element('small', 'due', 'Next · ' + dueTime(item.due)));
-      const move = element('span', 'move', 'Change time ⌄');
+      const time = zh && !router ? new Date(item.due * 1000).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'}) : dueTime(item.due);
+      box.append(element('small', 'due', (zh ? '下次提醒 · ' : 'Next · ') + time));
+      const move = element('span', 'move', moveLabel + ' ⌄');
       const menu = element('select', '');
-      menu.setAttribute('aria-label', 'Change time · ' + item.title);
-      menu.append(new Option('Change time', ''), new Option('In 1 hour', 'hour'), new Option(tomorrow, 'tomorrow'));
+      menu.setAttribute('aria-label', moveLabel + ' · ' + item.title);
+      menu.append(new Option(moveLabel, ''), new Option(zh ? '一小时后' : 'In 1 hour', 'hour'), new Option(tomorrow, 'tomorrow'));
       menu.firstElementChild.disabled = true;
       menu.addEventListener('change', () => {
         const action = menu.value;
@@ -1544,8 +1576,8 @@ function mountPhone(router) {
     }
     const actions = {
       offered:[['hour', 'In 1 hour'], ['tomorrow', tomorrow], ['dismiss', 'Dismiss']],
-      scheduled:[['cancel', 'Cancel reminder']],
-      delivered:[['done', 'Done'], ['snooze', 'Snooze 15 min']]
+      scheduled:[['cancel', zh ? '取消提醒' : 'Cancel reminder']],
+      delivered:[['done', zh ? '完成提醒' : 'Done'], ['snooze', zh ? '推迟 15 分钟' : 'Snooze 15 min']]
     };
     if (state.access === 'read') {
       box.querySelector('.move')?.remove();
@@ -1790,11 +1822,13 @@ function mountPhone(router) {
     starter.disabled = !router && examples.disabled && !starter.querySelector('.pending');
     if (quickStarts.isConnected) {
       const blocked = examples.disabled || composer.hasAttribute('aria-busy');
+      startProject.disabled = blocked;
       for (const button of quickButtons) if (button.disabled !== blocked) button.disabled = blocked;
     }
   }
 
   function updateShortcuts(bot) {
+    panel.sync();
     if (computerSheet) {
       computerSheet.sync();
       remoteComputer.hidden = !computerSheet.available();
@@ -2323,7 +2357,7 @@ function mountPhone(router) {
     }
   });
   document.addEventListener('keydown', event => {
-    if (listing || sheet.open || modelDialog.open || checkInSheet.open || taskDialog.open || computerDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (listing || sheet.open || modelDialog.open || checkInSheet.open || projectSheet.open || taskDialog.open || computerDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       openFind();
@@ -2429,6 +2463,10 @@ function mountPhone(router) {
     sendButton.disabled = true;
     try {
       if (router) {
+        if (!projectsEnabled() && /^(?:check in with |follow up with |(?:帮我)?跟进)[^\n]*\n/iu.test(text.trim())) {
+          notice('Update the Router before sending a project update.');
+          return;
+        }
         const command = {type:'send', botID:id, text:text.trim()};
         if (state.models) command.expectedProvider = phoneRouter.effectiveProvider(state.models, selected(state).provider);
         const sent = await sendToRouter(command, version);
@@ -2448,7 +2486,8 @@ function mountPhone(router) {
         field.value = '';
         resizeField();
         reading.jump(id);
-        updateShortcuts(selected(state));
+        if (projectRules.parse(text.trim())) syncControls(false);
+        else updateShortcuts(selected(state));
         armFollowUps();
       });
     } finally {

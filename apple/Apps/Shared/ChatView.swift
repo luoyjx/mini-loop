@@ -72,6 +72,9 @@ struct ChatView: View {
             if store.findRequest != nil {
                 ChatFindBar(id: bot.id).padding(.horizontal, inset).padding(.vertical, 6)
                 Color.rule.frame(height: 1)
+            } else if !store.projects.isEmpty {
+                ProjectStrip(botID: bot.id).padding(.horizontal, inset).padding(.vertical, 4)
+                Color.rule.frame(height: 1)
             }
             if store.messages.isEmpty {
                 welcome(greeting: nil)
@@ -190,14 +193,19 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var starters: some View {
+        if store.supportsProjects {
+            Chip(store.usesChineseForProjects ? "跟进项目" : "Start a project", "folder.badge.plus", prominent: true) {
+                store.openProjects(.create, in: bot.id)
+            }
+        }
         ForEach(Starter.allCases, id: \.self) { starter in
             Button {
                 guard store.current.id == bot.id, store.draft.isEmpty, !store.readOnly, !store.transmitting else { return }
                 store.closeFind()
-                store.updateDraft(starter.example, for: bot.id)
+                store.updateDraft(store.usesChineseForProjects && starter == .checkIn ? "帮我跟进 Atlas，问问小陈" : starter.example, for: bot.id)
                 writing = true
             } label: {
-                Label(starter.rawValue, systemImage: starter.icon).followUpLabel()
+                Label(store.usesChineseForProjects ? (starter == .checkIn ? "跟进示例" : "项目简报") : starter.rawValue, systemImage: starter.icon).followUpLabel()
             }
             .interactive(.pill)
             .help("Insert an example to edit before sending")
@@ -505,9 +513,10 @@ private struct ConversationLine: View {
                     .help(prompt)
                 }
                 bubble
-                let checkIn = CheckInDraft.resolve(line, after: previous)
+                let project = line.isUser ? nil : store.projects.first { $0.id == line.id }
+                let checkIn = project?.checkIn ?? CheckInDraft.resolve(line, after: previous)
                 if let draft = checkIn {
-                    CheckInActions(line: line, draft: draft)
+                    CheckInActions(line: line, draft: draft, project: project)
                         .padding(.leading, contentInset).padding(.top, 5)
                 }
                 if !line.sources.isEmpty {
@@ -521,6 +530,9 @@ private struct ConversationLine: View {
                                 .followUpLabel()
                         }
                         .interactive(.pill).padding(.leading, contentInset).padding(.top, 5)
+                        if let linked = store.projects.first(where: { $0.id == item.id }) {
+                            ProjectLink(project: linked).padding(.leading, contentInset).padding(.top, 5)
+                        }
                     }
                     FollowUpLine(item: item, checkIn: checkIn)
                         .padding(.leading, contentInset).padding(.top, 5)
@@ -676,6 +688,7 @@ private struct CheckInActions: View {
     @ViewState private var reviewing = false
     let line: BotMessage
     let draft: CheckInDraft
+    let project: BotProject?
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -691,6 +704,7 @@ private struct CheckInActions: View {
         Button { reviewing = true } label: {
             Label(draft.chinese ? "编辑与复制" : "Edit & copy", systemImage: "doc.on.doc").followUpLabel()
         }.interactive(.pill)
+        if let project { ProjectLink(project: project) }
         if store.isConnected, !store.readOnly, store.capabilities.contains("memory"),
            !line.sources.isEmpty, store.effectiveProvider != "local" {
             Button {
@@ -708,7 +722,7 @@ private struct CheckInActions: View {
 }
 
 /// Edits are transient and never become the chat draft or a task.
-private struct CheckInEditor: View {
+struct CheckInEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ViewState private var text: String
     @ViewState private var copied = false
@@ -756,14 +770,15 @@ private struct CheckInEditor: View {
     }
 }
 
-private struct FollowUpLine: View {
+struct FollowUpLine: View {
     @Environment(BotStore.self) private var store
     let item: BotFollowUp
     let checkIn: CheckInDraft?
 
+    private var zh: Bool { checkIn?.chinese == true || item.title.hasPrefix("跟进 ") }
     private var tomorrow: String {
         let remoteZone = store.routerTimeZone.map { $0 != TimeZone.current.identifier } ?? false
-        if checkIn?.chinese == true { return remoteZone ? "明早 9 点（Router 时间）" : "明早 9 点" }
+        if zh { return remoteZone ? "明早 9 点（Router 时间）" : "明早 9 点" }
         return remoteZone ? "Tomorrow, 9 AM (Router time)" : "Tomorrow, 9 AM"
     }
 
@@ -792,7 +807,7 @@ private struct FollowUpLine: View {
                 }
             case .scheduled:
                 if let due = item.due {
-                    Label("Next · " + due.formatted(date: .abbreviated, time: .standard), systemImage: "clock")
+                    Label((zh ? "下次提醒 · " : "Next · ") + due.formatted(date: .abbreviated, time: .standard), systemImage: "clock")
                         .foregroundStyle(Color.muted).font(.callout)
                 }
                 ViewThatFits(in: .horizontal) {
@@ -805,9 +820,9 @@ private struct FollowUpLine: View {
                     HStack(spacing: 5) { completion }.fixedSize()
                     VStack(alignment: .leading) { completion }
                 }
-            case .dismissed: status("No reminder set")
-            case .canceled: status("Canceled")
-            case .done: status("Done")
+            case .dismissed: status(zh ? "未设提醒" : "No reminder set")
+            case .canceled: status(zh ? "提醒已取消" : "Canceled")
+            case .done: status(zh ? "提醒已完成" : "Done")
             }
         }
     }
@@ -818,11 +833,11 @@ private struct FollowUpLine: View {
     }
     @ViewBuilder private var scheduling: some View {
         Menu {
-            Button("In 1 hour") { store.act(.hour, on: item) }
+            Button(zh ? "一小时后" : "In 1 hour") { store.act(.hour, on: item) }
             Button(tomorrow) { store.act(.tomorrow, on: item) }
         } label: {
             HStack(spacing: 5) {
-                Text("Change time")
+                Text(zh ? "更改时间" : "Change time")
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .followUpLabel()
@@ -831,7 +846,7 @@ private struct FollowUpLine: View {
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif
-        action("Cancel reminder", .cancel)
+        action(zh ? "取消提醒" : "Cancel reminder", .cancel)
     }
 
     @ViewBuilder private var choices: some View {
@@ -840,8 +855,8 @@ private struct FollowUpLine: View {
         action("Dismiss", .dismiss)
     }
     @ViewBuilder private var completion: some View {
-        action("Done", .done)
-        action("Snooze 15 min", .snooze)
+        action(zh ? "完成提醒" : "Done", .done)
+        action(zh ? "推迟 15 分钟" : "Snooze 15 min", .snooze)
     }
     private func action(_ text: String, _ action: BotFollowUp.Action) -> some View {
         Button { store.act(action, on: item) } label: {
@@ -894,6 +909,11 @@ private struct Composer: View {
 
     private var shortcuts: some View {
         Menu {
+            if store.supportsProjects, !store.readOnly {
+                Button(store.usesChineseForProjects ? "跟进项目…" : "Start a project…") {
+                    store.openProjects(.create, in: bot.id)
+                }
+            }
             Section("Try a message") {
                 Button(Starter.checkIn.rawValue) { insert(Starter.checkIn.example) }
                 Button("Set a reminder") { insert("Remind me in 10 seconds to review the launch brief.") }
@@ -1006,6 +1026,12 @@ private struct Composer: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 6) {
                 shortcuts
+                if store.supportsProjects && store.projects.isEmpty && !store.readOnly {
+                    IconButton("folder.badge.plus", store.usesChineseForProjects ? "跟进项目" : "Start a project") {
+                        store.openProjects(.create, in: bot.id)
+                    }
+                    .foregroundStyle(Color.brand)
+                }
                 if store.canProposeTask {
                     IconButton("arrow.up.forward.square", "Delegate a task") {
                         store.openTask(.compose(bot.id))

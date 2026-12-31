@@ -10,9 +10,21 @@ Open the [design guide](../docs/proactive/design.html) in a browser to switch th
 
 On the welcome screen, **Draft a check-in** and **Get a brief** put editable examples in the message field. Review the draft and send it when ready. The clock menu keeps the same shortcuts available after the first message. A starter cannot replace a draft. See [comparisons and checks](../docs/audits/proactive-style-2026-12-31.md).
 
+## Continue a project
+
+Choose **Start a project** on the welcome screen or use the folder button in an existing chat. Enter the project, contact, draft language and optional context. **Draft in chat** prepares a message and adds the project to this bot. The combination of project and contact keeps two conversations about the same launch separate.
+
+- Open **Continue project**. After sending a message yourself, choose **I sent it**. Copying alone leaves the project at **Draft ready**.
+- Enter a reply or a short progress update and choose **Update & draft**. Review the prior version and the suggested next question. The comparison uses the bot's drafts. Edits made in the copy sheet stay temporary.
+- Add a matching saved note in the same bot. The project strip shows **Notes changed** if the current references differ. Review the notes and choose **Refresh from notes**.
+- Ask “What are my projects?” or “你在跟进什么？” for up to ten open projects, with changed notes first. Use **Finish** to close one or **Reopen & draft** to restart with current notes.
+- A new draft or closure retires that draft's reminder. Scheduling another is optional. A repeated starting request will leave an existing scheduled reminder intact.
+
+Project updates are part of chat. The Apple archive, local web preview and connected workspace are separate. In connected mode the Router stores the shared project state. The project actions do not require or call a model. See the [workflow and verification](../docs/audits/proactive-projects-2026-12-31.md).
+
 ## Draft a check-in
 
-Try “Remember that Atlas is waiting for a review.” Then send “Check in with Maya about Atlas”. In Chinese, try “帮我跟进 Atlas，问问小陈”. Proactive uses up to three current notes in this bot to choose a question. Review the sources and choose **Edit & copy**. Edits are temporary. Expand **Remind me later** only if you want to revisit the draft. Nobody is contacted.
+Try “Remember that Atlas is waiting for a review.” Then send “Check in with Maya about Atlas”. In Chinese, try “帮我跟进 Atlas，问问小陈”. Proactive chooses a question based on the latest project update or matching note and can cite up to three current notes. Review the sources and choose **Edit & copy**. Edits are temporary. Expand **Remind me later** only if you want to revisit the draft. Nobody is contacted.
 
 With a connected model and matching notes, **Refine with notes…** fills the composer with a separate request. Review the exact notes before choosing **Send once**. This step shares the approved input with the model provider. It does not deliver the message to your colleague.
 
@@ -134,7 +146,7 @@ xcodebuild -project apple/Proactive.xcodeproj -scheme Proactive-iOS \
 
 ## Phone web preview
 
-**Window → iPhone Preview** on Mac opens the [phone page](../docs/proactive/phone.html) in a 402-point WebKit view. It works locally. **Share QR code** optionally serves the seven public assets over HTTP on port 48577 to the same IPv4 subnet. Use a trusted network. Closing the panel leaves sharing on until you stop it or quit. The preview uses browser local storage, has no Router connection and cannot access native conversations. It is separate from the iOS app.
+**Window → iPhone Preview** on Mac opens the [phone page](../docs/proactive/phone.html) in a 402-point WebKit view. It works locally. **Share QR code** optionally serves the eight public assets over HTTP on port 48577 to the same IPv4 subnet. Use a trusted network. Closing the panel leaves sharing on until you stop it or quit. The preview uses browser local storage, has no Router connection and cannot access native conversations. It is separate from the iOS app.
 
 The web preview keeps the whole conversation in local storage and displays up to 180 messages at once. Scroll in either direction to see more. The double chevron in the top right jumps to the latest message without covering the text. Switching bots saves only a selection hint. Draft edits save separately for each bot. If another tab edits the same draft or local storage fills up, a warning identifies a copy kept in this tab. Closing the tab discards that copy. If sending fails, keep the tab open and retry.
 

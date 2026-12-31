@@ -115,6 +115,7 @@ public final class BotArchive {
             }
         } else {
             try upgradeFollowUpsIfNeeded()
+            try indexExistingCheckIns()
         }
     }
 
@@ -353,11 +354,24 @@ public final class BotArchive {
     @discardableResult public func send(_ raw: String, to id: String, now: Date = .now) throws -> [BotMessage] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, raw.utf16.count <= Self.messageLimitUTF16 else { throw BotError.input }
-        let command = FollowUpCommand.parse(text, now: now)
+        let request = ProjectRequest.parse(text)
+        let command = request == nil ? FollowUpCommand.parse(text, now: now) : nil
         return try db.transaction {
             guard let name = try db.read("SELECT name FROM bots WHERE id=?", [.string(id)], { $0.text(0) }).first
             else { throw BotError.missing }
-            let response = try reply(to: text, command: command, bot: id, name: name)
+            let current = try request.flatMap { try projects(for: id, matching: $0.draft.projectKey).first }
+            let issue = try request.flatMap { try projectIssue($0, current: current) }
+            let response: Reply
+            if let issue {
+                response = (issue, false, [])
+            } else if let request {
+                response = try projectReply(request, current: current, bot: id)
+            } else if ProjectRequest.hasDetails(text) {
+                response = (text.hasPrefix("跟进") || text.hasPrefix("帮我") ? "请打开项目，选择“记录进展”后重试。" :
+                            "Open the project and choose Add update to try again.", false, [])
+            } else {
+                response = try reply(to: text, command: command, bot: id, name: name)
+            }
             try append(text, to: id, user: true, at: now, corrected: response.corrected)
             try append(response.text, to: id, user: false, at: now)
             try db.run("UPDATE bots SET draft='', updated=? WHERE id=?", [.date(now), .string(id)])
@@ -367,10 +381,10 @@ public final class BotArchive {
             var pair = try rows(for: id, before: .max, limit: 2)
             guard pair.count == 2 else { throw BotError.storage }
             pair[1].sources = response.sources
+            if let request, issue == nil {
+                try saveProject(request, current: current, prompt: pair[0], answer: pair[1])
+            }
             switch command {
-            case .checkIn(let draft):
-                try saveBriefSources(for: pair[1])
-                try saveFollowUp(for: pair[1], title: draft.title, due: nil, isBrief: false)
             case .offer(let title):
                 try saveFollowUp(for: pair[1], title: title, due: nil, isBrief: false)
             case .schedule(let title, let due, let isBrief, let ifChanged):
@@ -388,9 +402,6 @@ public final class BotArchive {
 
     private func reply(to text: String, command: FollowUpCommand?, bot id: String, name: String) throws -> Reply {
         switch command {
-        case .checkIn(let draft):
-            let sources = try briefWriter(for: id)(draft.topic).sources
-            return (draft.message(using: sources), false, sources)
         case .offer:
             return ("Want me to remind you to follow up?", false, [])
         case .schedule(let title, let due, let isBrief, let ifChanged):
@@ -409,6 +420,7 @@ public final class BotArchive {
         case .usage(let help): return (help, false, [])
         case nil: break
         }
+        if let summary = try projectSummary(for: text, bot: id) { return (summary, false, []) }
         let previous: [String]
         var sources: [BotMessage.Source] = []
         let context = BotReply.context(for: text)
@@ -618,6 +630,182 @@ extension BotArchive {
         let indices = Dictionary(uniqueKeysWithValues: page.indices.map { (page[$0].id, $0) })
         for (message, source) in citations {
             if let index = indices[message] { page[index].sources.append(source) }
+        }
+    }
+}
+
+// MARK: - Project check-ins
+
+extension BotArchive {
+    // A single row per project and contact. Content and citations stay in
+    // their original messages. The revision is the last accepted bot reply.
+    private func createProjectIndex() throws {
+        try db.run("""
+            CREATE TABLE IF NOT EXISTS bot_projects (
+              bot TEXT NOT NULL REFERENCES bots(id), pair TEXT NOT NULL,
+              draft INTEGER NOT NULL REFERENCES messages(seq), previous INTEGER REFERENCES messages(seq),
+              version INTEGER NOT NULL REFERENCES messages(seq), progress INTEGER REFERENCES messages(seq),
+              status TEXT NOT NULL CHECK(status IN ('draft','waiting','done')), PRIMARY KEY(bot,pair)
+            )
+            """)
+    }
+
+    /// An existing check-in has an actual offer and its matching draft reply.
+    /// Never turn imported chat text or a reminder title alone into a project.
+    private func indexExistingCheckIns() throws {
+        guard try hasTable("bot_follow_ups"), try !hasTable("bot_projects") else { return }
+        try db.transaction {
+            guard try !hasTable("bot_projects") else { return }
+            let rows = try db.read("""
+                SELECT f.bot,f.id,f.title,p.body,d.body FROM bot_follow_ups f
+                JOIN messages d ON d.seq=f.id AND d.bot=f.bot AND d.is_user=0
+                JOIN messages p ON p.seq=f.id-1 AND p.bot=f.bot AND p.is_user=1
+                WHERE f.brief=0 AND (f.title LIKE 'Check in with %' OR f.title LIKE '跟进 %')
+                ORDER BY f.id
+                """) { ($0.text(0), $0.integer(1), $0.text(2), $0.text(3), $0.text(4)) }
+            guard !rows.isEmpty else { return }
+            try createProjectIndex()
+            for (bot, seq, title, prompt, answer) in rows {
+                guard let draft = CheckInDraft.parse(prompt), title == draft.title,
+                      answer.hasPrefix(draft.opening + "\n\n") else { continue }
+                try db.run("""
+                    INSERT INTO bot_projects(bot,pair,draft,version,status) VALUES (?,?,?,?,'draft')
+                    ON CONFLICT(bot,pair) DO UPDATE SET previous=draft,draft=excluded.draft,version=excluded.version
+                    """, [.string(bot), .string(draft.projectKey), .number(seq), .number(seq)])
+            }
+        }
+    }
+
+    public func projects(for id: String) throws -> [BotProject] {
+        try projects(for: id, matching: nil)
+    }
+
+    private func projects(for id: String, matching key: String?) throws -> [BotProject] {
+        guard try hasTable("bot_projects") else { return [] }
+        let filter = key == nil ? "" : " AND p.pair=?"
+        let arguments: [BotValue] = [.string(id)] + (key.map { [.string($0)] } ?? [])
+        let records = try db.read("""
+            SELECT p.draft,p.previous,p.version,p.status,p.progress,d.body,u.body FROM bot_projects p
+            JOIN messages d ON d.bot=p.bot AND d.seq=p.draft-1 AND d.is_user=1
+            LEFT JOIN messages u ON u.bot=p.bot AND u.seq=p.progress AND u.is_user=1
+            WHERE p.bot=? \(filter) ORDER BY p.version DESC
+            """, arguments) { row in
+                (draft: row.integer(0), previous: row.integer(1), version: row.integer(2), status: row.text(3),
+                 progressID: row.integer(4), prompt: row.text(5), update: row.optional(6))
+            }
+        guard !records.isEmpty else { return [] }
+        let notes = try briefWriter(for: id)
+        func message(_ seq: Int64) throws -> BotMessage {
+            guard let line = try readMessages(for: id, before: seq + 1, limit: 1).first,
+                  line.id == seq, !line.isUser else { throw BotError.storage }
+            return line
+        }
+        return try records.map { record in
+            guard let draft = ProjectRequest.parse(record.prompt)?.draft else { throw BotError.storage }
+            let progress = record.update.flatMap { ProjectRequest.parse($0)?.progress }
+            return try BotProject(checkIn: draft, status: record.status, draft: message(record.draft),
+                                  previous: record.previous == 0 ? nil : message(record.previous),
+                                  progress: progress, notes: notes(draft.topic).sources, version: record.version,
+                                  progressID: record.progressID == 0 ? nil : record.progressID)
+        }
+    }
+
+    /// Keep the overview readable in chat. Only the project, contact and
+    /// suggested next step belong here. Evidence stays in the project view.
+    private func projectSummary(for text: String, bot id: String) throws -> String? {
+        let question = text.last.map { "?？。.".contains($0) } == true ? String(text.dropLast()) : text
+        let chinese: Bool
+        switch question.lowercased() {
+        case "你在跟进什么", "我在跟进什么", "我有哪些项目": chinese = true
+        case "what are my projects", "what are you working on", "list projects": chinese = false
+        default: return nil
+        }
+        let active = try projects(for: id).filter { $0.status != "done" }
+        guard !active.isEmpty else {
+            return chinese ? "当前没有进行中的项目。点“开始跟进项目”交代一件新任务。" :
+                "No open projects. Choose Start a project to begin."
+        }
+        let ordered = active.filter(\.changed) + active.filter { !$0.changed }
+        var lines = [chinese ? "进行中 · \(active.count)" : "Open projects · \(active.count)"]
+        for project in ordered.prefix(10) {
+            let next: String
+            if project.changed {
+                next = chinese ? "笔记有变化，核对后更新草稿" : "Notes changed. Review and redraft."
+            } else if project.status == "waiting" {
+                next = chinese ? "等待回复，收到后记录进展" : "Waiting for reply. Add an update when it arrives."
+            } else {
+                next = chinese ? "核对草稿，发出后标记" : "Review the draft and mark it sent after sending."
+            }
+            lines.append("• \(project.topic) · \(project.person) — \(next)")
+        }
+        lines.append(chinese ? "打开项目列表可以继续跟进。" : "Open Projects to continue.")
+        return lines.joined(separator: "\n")
+    }
+
+    private func projectIssue(_ request: ProjectRequest, current: BotProject?) throws -> String? {
+        guard request.accepts(current) else {
+            return request.draft.chinese ? "项目已变化，请从项目列表打开最新进展。" :
+                "This project has changed. Open Projects to see the latest version."
+        }
+        if request.kind == .start, let current,
+           try !followUps(where: "id=? AND bot=? AND state='scheduled'",
+                           [.number(current.id), .string(current.botID)]).isEmpty {
+            return request.draft.chinese ? "这个项目已有提醒。请从项目列表继续，原提醒已保留。" :
+                "This project has a reminder. Open Projects to continue. I kept the original reminder."
+        }
+        return nil
+    }
+
+    private func projectReply(_ request: ProjectRequest, current: BotProject?, bot id: String) throws -> Reply {
+        let draft = request.draft
+        switch request.kind {
+        case .sent:
+            return (draft.chinese ? "已记录你发出的消息。等\(draft.recipient)回复后，点“记录进展”继续。" :
+                    "Marked as sent by you. When \(draft.recipient) replies, choose Add update to continue.", false, [])
+        case .finish:
+            return (draft.chinese ? "\(draft.topic) 的这次跟进已结束。可以在项目列表中重新开启。" :
+                    "Closed this check-in for \(draft.topic). You can reopen it in Projects.", false, [])
+        default:
+            let sources = try current?.notes ?? briefWriter(for: id)(draft.topic).sources
+            var evidence = request.progress ?? sources.first?.text
+            if request.kind == .refresh, let progressID = current?.progressID,
+               progressID > (sources.first?.id ?? 0) {
+                evidence = current?.progress
+            }
+            return (draft.message(evidence: evidence), false, sources)
+        }
+    }
+
+    /// Runs inside the same write transaction as the new message pair, so
+    /// replacing a draft cannot leave the old reminder active after a failure.
+    private func saveProject(_ request: ProjectRequest, current: BotProject?,
+                             prompt: BotMessage, answer: BotMessage) throws {
+        let id = answer.botID
+        try createProjectIndex()
+        if let current, request.kind != .sent {
+            try db.run("""
+                UPDATE bot_follow_ups SET state=CASE state
+                  WHEN 'offered' THEN 'dismissed' WHEN 'scheduled' THEN 'canceled' ELSE 'done' END
+                WHERE id=? AND bot=? AND state IN ('scheduled','offered','delivered')
+                """, [.number(current.id), .string(id)])
+        }
+        if request.kind.createsDraft {
+            try saveBriefSources(for: answer)
+            try saveFollowUp(for: answer, title: request.draft.title, due: nil, isBrief: false)
+            let progress = request.kind == .refresh ? current?.progressID : (request.progress == nil ? nil : prompt.id)
+            try db.run("""
+                INSERT INTO bot_projects(bot,pair,draft,previous,version,progress,status)
+                VALUES (?,?,?,?,?,?,'draft') ON CONFLICT(bot,pair) DO UPDATE SET draft=excluded.draft,
+                previous=excluded.previous,version=excluded.version,progress=excluded.progress,status='draft'
+                """, [.string(id), .string(request.draft.projectKey), .number(answer.id),
+                      current.map { .number($0.id) } ?? .null, .number(answer.id),
+                      progress.map(BotValue.number) ?? .null])
+        } else {
+            try db.run("""
+                UPDATE bot_projects SET status=?,version=? WHERE bot=? AND pair=?
+                """, [.string(request.kind == .sent ? "waiting" : "done"), .number(answer.id),
+                      .string(id), .string(request.draft.projectKey)])
+            guard db.updated else { throw BotError.storage }
         }
     }
 }

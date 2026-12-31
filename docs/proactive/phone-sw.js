@@ -2,9 +2,9 @@
 
 // Keep the mobile shell and the legacy migration fixture together across upgrades.
 const prefix = 'proactive-phone:' + self.registration.scope + ':';
-const revision = prefix + 'bots-21';
+const revision = prefix + 'bots-22';
 const shell = [
-  'phone.html', 'phone.webmanifest', 'phone.css', 'phone.js', 'apple-touch-icon.png', 'work-sample.js'
+  'phone.html', 'phone.webmanifest', 'phone.css', 'phone.js', 'phone-projects.js', 'apple-touch-icon.png', 'work-sample.js'
 ].map(path => new URL(path, self.location.href).href);
 
 self.addEventListener('install', event => {

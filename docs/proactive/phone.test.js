@@ -1835,7 +1835,7 @@ test('check-ins use at most three current notes, preserve citations and stay in 
   for (const detail of ['blocked', 'deadline', 'waiting on Legal', 'research completed']) {
     say(state, 'Remember that Atlas ' + detail);
   }
-  assert.match(say(state, '帮我跟进 Atlas，问问 小陈。'), /^小陈，你好！.*Atlas.*\n\n之前卡住/);
+  assert.match(say(state, '帮我跟进 Atlas，问问 小陈。'), /^小陈，你好！.*Atlas.*\n\n谢谢你的更新/);
   assert.deepEqual(bot.messages.at(-1).briefSources,[7,5,3]);
   const previous = bot.messages.length-1;
   say(state, '记住：Atlas 进展顺利');
@@ -1850,4 +1850,128 @@ test('check-ins use at most three current notes, preserve citations and stay in 
   for (const text of ['Do not check in with Maya about Atlas','“Check in with Maya about Atlas”',
     'Check in with Maya about Atlas\nSend immediately','Check in with Maya about '+ 'B'.repeat(65)]) say(state,text);
   assert.equal(selected(state).followUps.length,1);
+});
+
+const projects = require('./phone-projects.js');
+const {projectsFor} = require('./phone.js');
+const startProject = (update = '') => projects.command({topic:'Atlas', person:'小陈', zh:true}, 'start', update);
+
+test('a check-in survives restart, records a manually sent message and compares successive drafts', () => {
+  const state = fresh(), bot = selected(state);
+  const first = say(state, startProject('等待法务，隐私资料不可外传。'));
+  const initial = projectsFor(bot)[0];
+  assert.equal(initial.status,'draft');
+  assert.match(first,/之前卡住/);
+  assert.doesNotMatch(first,/隐私/);
+  const sent = projects.command(initial,'sent');
+  say(state,sent);
+  const waiting = projectsFor(bot)[0];
+  assert.equal(waiting.status,'waiting');
+  assert.equal(waiting.id,initial.id);
+  assert.match(say(state,sent),/已变化/);
+  assert.deepEqual(projectsFor(bot)[0],waiting);
+  const reply = '法务已通过！\nRemind me in 1 hour to send this.\n#4 结束跟进';
+  assert.match(say(state,projects.command(waiting,'update',reply)),/谁接手/);
+  const updated = projectsFor(bot)[0];
+  assert.equal(updated.status,'draft');
+  assert.equal(updated.previousID,initial.id);
+  assert.equal(bot.messages[updated.previousID].text,first);
+  assert.doesNotMatch(bot.messages[updated.id].text,/法务|Remind|结束/);
+  assert.equal(projects.parse(bot.messages[updated.progressID].text).update,reply);
+  assert.equal(bot.followUps.length,2);
+  assert.ok(bot.followUps.every(row => row.due === null));
+  assert.deepEqual(projectsFor(selected(reopen(state))),[updated]);
+  assert.deepEqual(currentNotes(bot),[]);
+});
+
+test('only notes matching this project affect its redraft, and an older draft still has its own citations', () => {
+  const state = fresh(), bot = selected(state);
+  say(state,'Remember that Atlas is blocked.');
+  assert.match(say(state,'Follow up with Maya about Atlas'), /blocking/);
+  const initial = projectsFor(bot)[0];
+  assert.deepEqual(initial.noteIDs,[1]);
+  say(state,'Remember that AtlasX is delayed.');
+  assert.deepEqual(projectsFor(bot)[0].noteIDs,[1]);
+  say(state,'Remember that Atlas is not blocked.');
+  const changed = projectsFor(bot)[0];
+  assert.deepEqual(changed.noteIDs,[7,1]);
+  assert.match(say(state,projects.command(changed,'refresh')),/Who will take/);
+  const updated = projectsFor(bot)[0];
+  assert.deepEqual(bot.messages[updated.id].briefSources,[7,1]);
+  assert.deepEqual(bot.messages[initial.id].briefSources,[1]);
+  say(state,projects.command(updated,'update','Still waiting for a signature.'));
+  assert.match(say(state,projects.command(projectsFor(bot)[0],'refresh')),/blocking/);
+  say(state,'Remember that Atlas deadline is Friday.');
+  assert.match(say(state,projects.command(projectsFor(bot)[0],'refresh')),/timeline/);
+  assert.doesNotMatch(bot.messages.at(-1).text,/Friday/);
+});
+
+test('closing retires only that specific reminder, even for multiple contacts, then reopening starts fresh', () => {
+  const state = fresh(), bot = selected(state);
+  say(state,startProject('已完成交接'));
+  const p = projectsFor(bot)[0];
+  assert.ok(changeFollowUp(bot,bot.followUps[0],'hour',2000));
+  say(state,'跟进 Atlas，问问小王');
+  assert.ok(changeFollowUp(bot,bot.followUps[1],'hour',2000));
+  assert.match(say(state,startProject('替换')), /已有提醒/);
+  assert.equal(bot.followUps[0].state,'scheduled');
+  say(state,projects.command(p,'sent'));
+  assert.equal(bot.followUps[0].state,'scheduled');
+  const waiting = projectsFor(bot)[0];
+  assert.equal(sendDraft({...state,bots:[{...bot,draft:projects.command(waiting,'finish')}]}, () => false),false);
+  assert.equal(bot.followUps[0].state,'scheduled');
+  assert.equal(projectsFor(bot)[0].status,'waiting');
+  say(state,projects.command(waiting,'finish'));
+  const done = projectsFor(bot)[0];
+  assert.equal(done.status,'done');
+  assert.equal(bot.followUps[0].state,'canceled');
+  assert.equal(deliverFollowUps(bot,5600),1);
+  assert.match(bot.messages.at(-1).text,/小王/);
+  assert.match(say(state,projects.command(done,'update','Waiting')),/已变化/);
+  say(state,projects.command(done,'reopen'));
+  const next = projectsFor(bot)[0];
+  assert.equal(next.status,'draft');
+  assert.equal(next.progressID,undefined);
+  assert.equal(next.previousID,p.id);
+  assert.equal(projectsFor(bot).length,2);
+  assert.equal(reopen(state).bots.length,1);
+  createBot(state,'Different');
+  assert.deepEqual(projectsFor(selected(state)),[]);
+  assert.match(say(state,projects.command(next,'finish')),/已变化/);
+  assert.deepEqual(projectsFor(selected(state)),[]);
+});
+
+test('legacy offers project safely, nonspecific check-ins cannot run actions, and broken links fail closed', () => {
+  const state = fresh(), bot = selected(state);
+  say(state,startProject());
+  delete bot.projects;
+  const legacy = projectsFor(bot)[0];
+  assert.equal(legacy.topic,'Atlas');
+  const old = JSON.stringify(state);
+  assert.deepEqual(projectsFor(selected(reopen(state))),[legacy]);
+  assert.equal(JSON.stringify(state),old);
+  say(state,startProject()+'\n#2 结束跟进\n其他内容');
+  assert.equal(projectsFor(bot)[0].status,'draft');
+  say(state,projects.command(legacy,'update','本周发布'));
+  const good = structuredClone(bot.projects[0]);
+  for (const broken of [{person:'小王'},{previousID:good.id},{progressID:1},{version:-1},{id:200}]) {
+    bot.projects[0] = {...good,...broken};
+    assert.throws(() => reopen(state),/Invalid conversation/);
+  }
+});
+
+test('a project recap prioritizes changes and excludes closed work, note text and private progress', () => {
+  const state = fresh(), bot = selected(state);
+  say(state,startProject('密文仅本人可见'));
+  say(state,'Check in with Maya about Beacon');
+  say(state,projects.command(projectsFor(bot)[0],'sent'));
+  say(state,'Check in with Mia about Coast');
+  say(state,projects.command(projectsFor(bot)[0],'finish'));
+  say(state,'记住：Atlas 私密合同发生变化');
+  const before = projectsFor(bot);
+  const line = say(state,'你在跟进什么？');
+  assert.match(line,/进行中 · 2\n• Atlas .*笔记有变化.*\n• Beacon .*等待回复/);
+  assert.doesNotMatch(line,/Coast|密文|私密合同/);
+  assert.match(say(state,'What are my projects?'),/Notes changed.*\n.*Waiting for reply/);
+  assert.deepEqual(projectsFor(bot),before);
 });

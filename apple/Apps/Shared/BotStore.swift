@@ -32,6 +32,16 @@ struct BotNameEditor: Identifiable {
     static let create = BotNameEditor(bot: nil)
 }
 
+struct ProjectSheet: Identifiable {
+    enum Page {
+        case list
+        case create
+        case detail(BotProject)
+    }
+    let id: String // Bot shown when the panel opened.
+    let page: Page
+}
+
 // Both workspaces page the same conversation view. This read interface
 // intentionally has no send, control, or scheduler methods.
 private protocol ChatHistory {
@@ -42,6 +52,7 @@ private protocol ChatHistory {
     func saveReadingPosition(_ position: Int64?, for id: String) throws
     func readingPositions() throws -> [String: Int64]
     func followUps(for id: String) throws -> [BotFollowUp]
+    func projects(for id: String) throws -> [BotProject]
     func messagePage(for id: String, around anchor: Int64?, limit: Int) throws -> BotArchive.MessagePage
     func messages(for id: String, before cursor: Int64, limit: Int) throws -> [BotMessage]
     func messages(for id: String, after cursor: Int64, limit: Int) throws -> [BotMessage]
@@ -165,6 +176,12 @@ final class BotStore {
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
     private(set) var followUps: [Int64: BotFollowUp] = [:]
+    private(set) var projects: [BotProject] = []
+    var projectSheet: ProjectSheet?
+    var supportsProjects: Bool { !isConnected || capabilities.contains("projects") }
+    var canChangeProjects: Bool {
+        supportsProjects && draft.isEmpty && !transmitting && !readOnly && syncIssue == nil && unconfirmedProvider == nil
+    }
     private(set) var pendingReminders: [BotFollowUp] = []
     private(set) var arrived: Set<String> = []
     @ObservationIgnored private var wake: Task<Void, Never>?
@@ -424,6 +441,7 @@ final class BotStore {
 
     private func show(_ bot: Bot, page: BotArchive.MessagePage? = nil) {
         flushReadingPosition()
+        projectSheet = nil
         closeFind()
         scrollRequest = nil
         current = bot
@@ -589,6 +607,43 @@ final class BotStore {
             pendingReminders = []
             retryFollowUps()
         }
+        do {
+            let currentProjects = supportsProjects ? try archive.projects(for: current.id) : []
+            if projects != currentProjects { projects = currentProjects }
+        } catch {
+            projects = []
+            notify("Couldn’t load projects in this chat.", warning: true)
+        }
+    }
+
+    func openProjects(_ page: ProjectSheet.Page, in id: String) {
+        guard current.id == id, supportsProjects else { return }
+        if case .detail(let project) = page, !projects.contains(project) { return }
+        if case .create = page, readOnly { return }
+        projectSheet = ProjectSheet(id: id, page: page)
+    }
+
+    /// Project buttons submit a normal turn to this bot. Keep the exact text in
+    /// the composer for retry on failure, and never replace an unrelated draft.
+    @discardableResult
+    func submitProject(_ text: String, in id: String, matching project: BotProject? = nil) -> Bool {
+        guard id == current.id, canChangeProjects, !text.isEmpty,
+              text.utf16.count <= BotArchive.messageLimitUTF16 else { return false }
+        if let project, !projects.contains(project) { return false }
+        updateDraft(text, for: id)
+        send(to: id)
+        return true
+    }
+
+    func showDraft(for project: BotProject) {
+        guard current.id == project.botID, projects.contains(project) else { return }
+        do {
+            try reveal(project.id)
+            closeFind()
+            sourceVisit = nil
+            expandedSourceID = nil
+            scrollRequest = .later(project.id)
+        } catch { notify("Couldn’t open this draft.", warning: true) }
     }
 
     private func retryFollowUps() {

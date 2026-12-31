@@ -68,6 +68,9 @@ struct WorkspaceView: View {
         .sheet(item: $store.taskSheet) { sheet in
             TaskSheetView(sheet: sheet).environment(store).tint(Color.brand)
         }
+        .sheet(item: $store.projectSheet) { sheet in
+            ProjectSheetView(sheet: sheet).environment(store).tint(Color.brand)
+        }
         .sheet(item: $store.nameEditor) { editor in
             BotNameForm(bot: editor.bot).environment(store).tint(Color.brand)
         }

@@ -16,6 +16,12 @@ For 0.10.0 see [Delegate a task](TASKS.md). The connected composer can send sele
 
 In 0.11.0 the clock menu also offers [Remote computer](COMPUTERS.md) when the operator grants a destination. Open an approved cloud PC or remote browser portal, or view a managed VNC display and explicitly opt into control. These grants are independent of remote task preparation.
 
+## Project check-ins
+
+Choose **Start a project** in the current bot. A project and contact identify one check-in. The `projects` capability enables shared actions using the same chat permission, send receipt and SQLite transaction as other messages. The Router projects current note IDs alongside project status on full and incremental reads. Native and web clients validate those references against the merged chat. Updating an earlier version cannot overwrite a newer project action.
+
+Ask “What are my projects?” or “你在跟进什么？” to get a summary. **I sent it** records a user report. **Add update** records progress and prepares another draft. **Finish** closes the check-in. A replacement draft or closure retires its linked reminder. These actions never call a provider or deliver mail. Updates are visible to readers of this bot. A separate **Send once** request covers only the previewed saved notes and prompt. See [project checks](../docs/audits/proactive-projects-2026-12-31.md).
+
 ## Connected office work
 
 The connected clients use the same bot history for recurring work, memory and specialist results. Try the following in a disposable bot. The clock menu inserts examples without sending them.

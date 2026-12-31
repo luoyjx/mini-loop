@@ -110,7 +110,7 @@ private struct LocalNetwork: Sendable {
 private enum PhoneAssets {
     static let types = [
         "phone.html": "text/html; charset=utf-8", "phone.webmanifest": "application/manifest+json",
-        "phone.css": "text/css", "phone.js": "text/javascript",
+        "phone.css": "text/css", "phone.js": "text/javascript", "phone-projects.js": "text/javascript",
         "work-sample.js": "text/javascript", "phone-sw.js": "text/javascript",
         "apple-touch-icon.png": "image/png"
     ]

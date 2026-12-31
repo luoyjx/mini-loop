@@ -89,6 +89,10 @@ public final class RouterHistory {
     public func prepare(_ operation: RouterOperation) throws -> RouterRequest {
         guard snapshot.access != .read else { throw WorkspaceError.forbidden }
         switch operation {
+        case .send(_, let text) where !snapshot.capabilities.contains("projects") &&
+            ProjectRequest.hasDetails(text.trimmingCharacters(in: .whitespacesAndNewlines)):
+            // An older Router might treat a private update as free-form model input.
+            throw WorkspaceError.rejected("Update this Router before sharing project updates.")
         case .create where snapshot.execution?.scoped == true:
             throw WorkspaceError.rejected("This device can only use its assigned bots.")
         case .dispatch(let id, let task):
@@ -262,6 +266,28 @@ public final class RouterHistory {
         }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
     }
 
+    /// Current notes come from the Router. Rebuilding them from the visible
+    /// transcript could surface a forgotten fact or a superseded correction.
+    public func projects(for id: String) throws -> [BotProject] {
+        let bot = try conversation(id)
+        func message(_ index: Int) -> BotMessage {
+            lines(bot, in: index..<(index + 1))[0]
+        }
+        return (bot.projects ?? []).map { row in
+            let progress = row.progressID.flatMap { ProjectRequest.parse(bot.messages[$0].text)?.progress }
+            return BotProject(checkIn: row.draft, status: row.status, draft: message(row.id),
+                              previous: row.previousID.map(message), progress: progress,
+                              notes: row.noteIDs.map { source(bot, at: $0) }, version: Int64(row.version),
+                              progressID: row.progressID.map { Int64($0 + 1) })
+        }
+    }
+
+    private func source(_ bot: RouterSnapshot.Conversation, at index: Int) -> BotMessage.Source {
+        let ref = bot.messages[index]
+        return BotMessage.Source(id: Int64(index + 1), text: ref.text,
+                                 time: Date(timeIntervalSince1970: ref.at), originalStamp: nil)
+    }
+
     // The Router projects this excerpt only for nonadjacent replies. Never
     // infer the prompt from the latest turn or an index in the visible page.
     private func replyPreview(_ message: RouterSnapshot.Message, at index: Int) -> String? {
@@ -273,11 +299,7 @@ public final class RouterHistory {
     private func lines(_ bot: RouterSnapshot.Conversation, in range: Range<Int>) -> [BotMessage] {
         range.map { i in
             let item = bot.messages[i]
-            let sources = (item.briefSources ?? []).map { index in
-                let ref = bot.messages[index]
-                return BotMessage.Source(id: Int64(index + 1), text: ref.text,
-                                         time: Date(timeIntervalSince1970: ref.at), originalStamp: nil)
-            }
+            let sources = (item.briefSources ?? []).map { source(bot, at: $0) }
             return BotMessage(id: Int64(i + 1), botID: bot.id, isUser: item.role == "user", text: item.text,
                               time: Date(timeIntervalSince1970: item.at), originalStamp: nil, sources: sources,
                               receipt: item.receipt, modelInfo: item.modelInfo,

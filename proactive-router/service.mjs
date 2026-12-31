@@ -16,6 +16,7 @@ export const defaultDirectory = join(homedir(), 'Library/Application Support/dev
 const shell = new Map([
   ['phone.html', 'text/html; charset=utf-8'], ['phone.css', 'text/css; charset=utf-8'],
   ['phone.js', 'text/javascript; charset=utf-8'], ['phone-remote.js', 'text/javascript; charset=utf-8'],
+  ['phone-projects.js', 'text/javascript; charset=utf-8'],
   ['phone-computer.js', 'text/javascript; charset=utf-8'],
   ['apple-touch-icon.png', 'image/png']
 ])
