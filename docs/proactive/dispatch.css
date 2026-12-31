@@ -1,0 +1,88 @@
+:root {
+  color-scheme: light dark;
+  --accent: #503bc4; --send: #5943d6; --selection: #eae7ff;
+  --outgoing: #efedff; --outgoing-ink: #30265e;
+  --ink: #191b2f; --muted: #60647b; --line: #e2e4ef; --edge: #c8cbde;
+  --paper: white; --rail: #f7f8fc; --raised: white;
+  --success: #107355; --caution: #93550c; --error: #b23449;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #b9afff; --send: #6851dc; --selection: #353052;
+    --outgoing: #302b50; --outgoing-ink: #eae7ff;
+    --ink: #f4f4fc; --muted: #b0b3ca; --line: #343747; --edge: #555971;
+    --paper: #15161f; --rail: #191b26; --raised: #20222f;
+    --success: #6adbb3; --caution: #ffc477; --error: #ff99ac;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; font: 1rem/1.48 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--ink); background: var(--rail) }
+h1,h2,p,dl,dd { margin: 0 }
+h1,h2 { font-size: 1.125rem; line-height: 1.3; letter-spacing: -.025em; font-weight: 650 }
+small,aside,.date { font-size: .8125rem; color: var(--muted) }
+header,.brand,.controls,.bot,.cardTitle,.actions,.badge { display: flex; align-items: center; gap: 10px }
+header { justify-content: space-between; padding: 10px clamp(16px,4vw,64px); background: var(--paper); border-bottom: 1px solid var(--line) }
+.brand { font-size: 1.125rem; font-weight: 650; letter-spacing: -.035em }
+img { border-radius: 8px }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7 }
+button,select,textarea { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--edge); border-radius: 12px }
+button,select,summary { cursor: pointer; font-size: .9375rem; font-weight: 550; transition: background .14s, transform .14s }
+button,select { min-height: 44px; padding: 8px 16px }
+#reset { padding: 0; width: 44px; display: grid; place-items: center }
+select { font-size: .875rem; padding: 6px 10px; max-width: 100%; min-width: 0 }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+#task:focus { outline: 0 }
+.primary { color: white; background: var(--send); border-color: transparent }
+.stop { color: var(--error) }
+@media (hover:hover) {
+  button:hover:not(:disabled),select:hover { background: var(--selection) }
+  .primary:hover:not(:disabled) { background: #4832bd }
+  summary:hover { text-decoration: underline }
+}
+button:active:not(:disabled),summary:active { transform: scale(.975) }
+button:disabled { opacity: .55; cursor: default }
+main { width: min(680px, 100% - 32px); margin: 0 auto 4rem }
+aside { text-align: center; padding: 20px 0 14px; text-wrap: balance }
+.thread { background: var(--paper); border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 10px 32px #1f215009; overflow-wrap: anywhere }
+.bot { padding: 18px 28px; border-bottom: 1px solid var(--line); gap: 12px }
+.bot svg { width: 42px; height: 42px; stroke: none }
+.messages { padding: 16px 32px 32px }
+.date { text-align: center; font-weight: 500 }
+.outgoing { margin: 16px 0 26px auto; width: fit-content; max-width: 85%; padding: 10px 16px; background: var(--outgoing); color: var(--outgoing-ink); border-radius: 18px 18px 4px 18px }
+.reply { max-width: 29em; margin: 0 0 14px 2px }
+article { border-radius: 18px; background: var(--raised); border: 1px solid var(--line); padding: 20px; max-width: 520px; box-shadow: 0 3px 12px #2020420a; scroll-margin: 12px }
+.cardTitle { gap: 12px }
+.badge { background: var(--selection); border-radius: 12px; width: 42px; height: 42px; flex: none; justify-content: center; color: var(--accent) }
+#status { color: var(--accent); font-weight: 600; display: block; margin-bottom: 2px }
+.good, #status.good { color: var(--success) }
+.warn, #status.warn { color: var(--caution) }
+#contents { margin-top: 16px; font-size: .9375rem }
+#contents p + p { margin-top: 8px }
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; margin: 0 0 12px; font-size: .875rem }
+dt,.hint,details p { color: var(--muted) }
+.hint,details p { font-size: .875rem }
+summary { color: var(--accent); line-height: 44px; font-size: .875rem }
+.mail { white-space: pre-wrap; border-block: 1px solid var(--line); padding-block: 14px; margin-bottom: 12px }
+textarea { display: block; resize: vertical; padding: 12px; margin-top: 6px; width: 100%; min-height: 180px; font-size: 1rem }
+.actions:not(:empty) { margin-top: 16px; flex-wrap: wrap; gap: 8px }
+@media (max-width: 600px) {
+  body { background: var(--paper) }
+  header { padding: 8px 14px; gap: 6px }
+  .controls { min-width: 0; gap: 6px }
+  .brand { font-size: 0; gap: 0 }
+  #reset { flex: none }
+  aside { background: var(--rail); font-size: .75rem; padding: 8px 12px }
+  main { width: 100% }
+  .thread { box-shadow: none; border: 0 }
+  .bot { padding: 14px 18px }
+  .messages { padding: 12px 16px }
+  .outgoing { margin: 12px 0 22px auto }
+  article { padding: 16px }
+  dl { column-gap: 12px }
+  h2 { font-size: 1.0625rem }
+  button { font-size: .875rem; padding-inline: 12px }
+  .actions button { flex-grow: 1 }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; transform: none !important }
+}

@@ -275,7 +275,13 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-31**, baseline `8c6b789`. Proactive 0.9.1
+Architecture review **2026-12-31**, baseline `c18cb90`. The Proactive
+[task handoff study](docs/PROACTIVE_TASK_INTERACTIONS.md) and
+[offline card prototype](docs/proactive/dispatch.html) explore separate
+decisions for starting work and sending a result. No client, Router,
+device authority, storage or execution path changed.
+
+Previous review **2026-12-31**, baseline `8c6b789`. Proactive 0.9.1
 shares a [visual language](docs/proactive/design.html) across SwiftUI and
 the phone web client. Welcome shortcuts fill the existing draft editor.
 The user still sends each message. The client and Router boundaries,

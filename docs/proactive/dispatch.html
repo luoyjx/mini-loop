@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Task handoff study · Proactive</title>
+  <link rel="icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="dispatch.css">
+  <script defer src="dispatch-model.js"></script>
+  <script defer src="dispatch.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="apple-touch-icon.png" alt="" width="30" height="30">Proactive</div>
+    <div class="controls">
+      <select id="scenario" aria-label="Simulation scenario"></select>
+      <button id="reset" aria-label="Restart simulation" title="Restart simulation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 6M4 5v6h6"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <aside>Offline simulation · No devices connected or emails sent</aside>
+    <div class="thread">
+      <div class="bot">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="13" fill="#5943D6"/>
+          <path d="M6 28 19 9l5 8-8 11Z" fill="white"/>
+          <path d="M19 28 27 16l7 12Z" fill="#C7BDFF"/>
+        </svg>
+        <div><h1>Atlas launch</h1><small id="host"></small></div>
+      </div>
+      <div class="messages">
+        <div class="date">Today</div>
+        <p class="outgoing">Keep an eye on the launch date for me.</p>
+        <p class="reply">The Atlas launch moved to Friday. Want me to draft an update for Maya?</p>
+        <article aria-labelledby="task" id="card">
+          <div class="cardTitle">
+            <div class="badge">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="m3 6 9 7 9-7"/></svg>
+            </div>
+            <div>
+              <small id="status" role="status"></small>
+              <h2 id="task" tabindex="-1">Launch update for Maya</h2>
+            </div>
+          </div>
+          <div id="contents"></div>
+          <div class="actions" id="actions"></div>
+        </article>
+        <noscript>Enable JavaScript to try the task card.</noscript>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

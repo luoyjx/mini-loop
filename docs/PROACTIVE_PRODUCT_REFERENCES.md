@@ -12,6 +12,8 @@ Grok Bot 最贴近「一个 Bot，一条长期对话」。Muse 展示了连续�
 
 2026-12-30 核对了以下 12 张公开原图和对应说明。每张图均在浏览器里打开查看，包含媒体实测、厂商演示和商店宣传三类。未登录这些产品做端到端测试。原图链接指向发布方，图片可能随版本调整。下文把画面可见的行为、公开文档和本项目的选择分开记录。截图无法证明私有存储格式或内部调度方案。
 
+2026-12-31 新增[任务派发、远程控制与执行权限研究](PROACTIVE_TASK_INTERACTIONS.md)，对照 dot、Duet、Muse、Grok Bot、Teams、Slack 和 GitHub 的画面与文档。[离线交互样例](proactive/dispatch.html)演示同一张卡片从派发到回执的变化，未接入真实邮箱或设备。
+
 ## xAI Grok Bot · 让人一眼知道在和谁说话
 
 - [桌面端 · 协作对话](https://media.x.ai/cdn-cgi/image/fit%3Dscale-down%2Conerror%3Dredirect%2Cwidth%3D720%2Cheight%3D415%2Cf%3Dauto/v1/website/grok-bot-guides-grok-bot-for-mobile-app-development-bots-handoff-chat-a5851460.jpg)（官方指南截图，[xAI · App development 原文](https://grok.com/guides/bot/grok-bot-for-mobile-app-development)）。左侧选中 Mobile Orchestrator，右侧消息之间穿插向其他 Bot 发信的简短记录。人可以继续输入。
