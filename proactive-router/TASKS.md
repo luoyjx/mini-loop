@@ -2,6 +2,8 @@
 
 A task belongs to one bot and one chosen host. The connected Mac, iOS client and phone page use the same card. A separate worker prepares the text while the Router keeps responding to chat. Opening the card, writing a normal message or receiving a model reply cannot dispatch it. A task never needs to grant the worker general access to a computer.
 
+In 0.11.0 a person can separately open [Remote computer](COMPUTERS.md) from task details or the clock menu. Task workers have no display or input privileges. A computer shown in that menu can be a different machine from the task host.
+
 ## Try a local task
 
 Use Node 22.24 from the repository root. For Node 22.12 use `node --experimental-sqlite`. Start a single [Router](README.md#run-the-connected-workspace) and connect **This Mac**. For a named Mac in the foreground run the following instead of the login job.

@@ -76,6 +76,23 @@ final class BotStore {
     private(set) var access = RouterAccess.chat
     private(set) var execution: RouterExecution?
     var taskSheet: TaskSheet?
+    var computerSheet: ComputerPanel?
+    var computers: [RouterComputer] {
+        guard isConnected, !readOnly else { return [] }
+        return execution?.computers?.filter { $0.botIDs.contains(current.id) } ?? []
+    }
+
+    func openComputers(for id: String) {
+        guard id == current.id, !computers.isEmpty, let router, parent?.connected === self,
+              !transmitting, syncIssue == nil, taskSheet == nil, computerSheet == nil else { return }
+        computerSheet = ComputerPanel(botID: id, client: router.client.computerClient(
+            workspaceID: router.snapshot.workspaceID, botID: id))
+    }
+
+    func closeComputers() {
+        computerSheet?.stop()
+        computerSheet = nil
+    }
     var readOnly: Bool { access == .read }
     var canCreateBot: Bool { !readOnly && execution?.scoped != true }
     var canProposeTask: Bool { !readOnly && execution?.permissions.contains("dispatch") == true }
@@ -547,6 +564,10 @@ final class BotStore {
                 capabilities = router.snapshot.capabilities
                 access = router.snapshot.access
                 execution = router.snapshot.execution
+                if let sheet = computerSheet, sheet.botID != current.id || computers.isEmpty ||
+                    sheet.target.map({ !computers.contains($0) }) == true {
+                    closeComputers()
+                }
                 unconfirmedProvider = router.unconfirmedProvider(for: current.id)
                 models = router.models
                 provider = router.provider(for: current.id)
@@ -659,6 +680,7 @@ extension BotStore {
         if let router, !router.unsavedDrafts.isEmpty {
             parent.bufferedDrafts[router.draftNamespace] = router.unsavedDrafts
         }
+        closeComputers()
         setPolling(false)
         sending?.cancel()
         sending = nil

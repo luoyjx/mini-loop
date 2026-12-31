@@ -62,6 +62,9 @@ struct WorkspaceView: View {
         .sheet(isPresented: $store.connectionOpen, onDismiss: { store.modelOptionsOpen = false }) {
             RouterForm().environment(store).tint(Color.brand)
         }
+        .sheet(item: $store.computerSheet) { panel in
+            ComputerSheetView(panel: panel).environment(store).tint(Color.brand)
+        }
         .sheet(item: $store.taskSheet) { sheet in
             TaskSheetView(sheet: sheet).environment(store).tint(Color.brand)
         }

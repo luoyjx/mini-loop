@@ -101,6 +101,10 @@
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6M9 4H3v16h6"/></svg>
         New task
       </button>
+      <button type="button" id="computer-open" aria-haspopup="dialog" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+        Remote computer
+      </button>
     </div>
   </template>
   <dialog id="sheet" aria-labelledby="sheet-title">
@@ -173,6 +177,59 @@
       </details>
     </div>
     <p id="task-error" role="alert" hidden></p>
+  </dialog>
+  <dialog id="computer-sheet" aria-labelledby="computer-title">
+    <div class="computer-top">
+      <div>
+        <h2 id="computer-title" tabindex="-1">Remote computer</h2>
+        <p id="computer-bot"></p>
+      </div>
+      <button type="button" id="computer-done">Close</button>
+    </div>
+    <div id="computer-setup">
+      <label for="computer-target">Connect to</label>
+      <select id="computer-target" dir="auto"></select>
+      <div class="computer-destination">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+        <div><strong id="computer-kind"></strong><p id="computer-address" dir="ltr"></p></div>
+      </div>
+      <fieldset id="computer-modes">
+        <legend>Session access</legend>
+        <label><input type="radio" name="remote-mode" value="view" checked>View only</label>
+        <label><input type="radio" name="remote-mode" value="control">Control</label>
+      </fieldset>
+      <p id="computer-note"></p>
+      <button type="button" id="computer-connect" class="computer-primary">Connect</button>
+      <a id="computer-link" class="computer-primary" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Open in browser ↗</a>
+    </div>
+    <div id="computer-live" hidden>
+      <div class="computer-tools">
+        <strong id="computer-status"></strong>
+        <span id="computer-time"></span>
+        <button type="button" id="computer-zoom" aria-pressed="false">Actual size</button>
+      </div>
+      <div id="computer-display">
+        <canvas id="computer-screen" width="0" height="0" aria-label="Remote screen"></canvas>
+      </div>
+      <div id="computer-input" hidden>
+        <div class="computer-tools">
+          <select id="computer-pointer" aria-label="Action on screen tap">
+            <option value="click">Tap to click</option>
+            <option value="rightClick">Right-click</option>
+            <option value="scrollUp">Scroll up</option>
+            <option value="scrollDown">Scroll down</option>
+          </select>
+          <select id="computer-key" aria-label="Keyboard key"></select>
+          <button type="button" id="computer-press">Press</button>
+        </div>
+        <div class="computer-tools">
+          <input id="computer-text" type="text" aria-label="Text for remote computer" placeholder="Type on remote…" enterkeyhint="send" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false">
+          <button type="button" id="computer-type" disabled>Send text</button>
+        </div>
+      </div>
+      <p id="computer-hint" role="status"></p>
+    </div>
+    <p id="computer-error" role="alert" hidden></p>
   </dialog>
   <main id="router-login" hidden>
     <form id="connect" autocomplete="off">

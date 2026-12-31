@@ -618,7 +618,8 @@ const phoneRouter = (() => {
       window.addEventListener('pageshow', watch);
       return watch;
     }
-    return {initial, storage, post, listen, watchReplies, disconnect, uuid};
+    const computer = typeof phoneComputer === 'undefined' ? null : phoneComputer.transport(token, workspaceID);
+    return {initial, storage, post, computer, listen, watchReplies, disconnect, uuid};
   }
 
   function authenticate(ready) {

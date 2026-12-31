@@ -21,6 +21,15 @@ On the welcome screen, **Set a reminder** and **Get a brief** put editable examp
 
 [Integration checks and screenshots](../docs/audits/proactive-router-2026-12-30.md) cover both the Mac client and mobile WebKit. The following examples describe the default local mode.
 
+## Remote computers in 0.11.0
+
+1. Connect to a [Router](../proactive-router/README.md) with at least one [remote computer assigned to this bot and device](../proactive-router/COMPUTERS.md). Open **Remote computer…** from the clock menu or **Task details**. You can leave a message draft in place. The list shows the available destinations and whether each supports viewing, control or browser access.
+2. For a remote browser or cloud desktop, review the full HTTPS address and choose **Open in browser**. The client verifies the approved destination with the Router before handing the URL to the system. Sign in directly with the provider. Ending the provider session is a separate action on its website.
+3. For a VNC target, **View screen** starts a view-only session. Devices with control permission can explicitly turn on **Allow clicks and typing** before connecting. **Next tap** switches between left click, right click and scrolling. **Keys** sends one named key. The text field sends 1–120 printable ASCII characters to the computer. Avoid entering credentials there.
+4. **Disconnect** closes the viewer. Changing bots, dismissing the sheet or moving the app to the background clears the picture and attempts to end the session. The Router limits a session to 15 minutes and closes inactive connections after 45 seconds. A network interruption can leave the last input uncertain. Check the screen before entering it again.
+
+Screen images and controls use a separate, memory-only transport. They do not enter the chat transcript, model context or command retry queue. The Mac connected check uses a private local RFB fixture to exercise the screen and inputs. It checks provider URL handoffs without opening an external website. The iOS target uses the shared Swift code and still needs native SDK and device validation.
+
 ## Delegate work in 0.10.0
 
 1. Connect to the [Router](../proactive-router/README.md). **Router connection** shows your device name, bot scope and task permissions. A device restricted to assigned bots cannot create another bot. Ordinary chat access alone leaves task dispatch unavailable.
@@ -133,6 +142,8 @@ The web preview keeps the whole conversation in local storage and displays up to
 | [Phone styles](../docs/proactive/phone.css) and [design checks](../docs/proactive/design.test.mjs) | Match the native color pairs, avatar tones and corner sizes, and verify text contrast |
 | [RouterForm.swift](Apps/Shared/RouterForm.swift) | Connection, Mac project grants, in-chat actions and receipts |
 | [WorkspaceRouter.swift](Packages/ProactiveKit/Sources/ProactiveDomain/WorkspaceRouter.swift) | Authenticated transport, commands and snapshot validation |
+| [RouterComputers.swift](Packages/ProactiveKit/Sources/ProactiveDomain/RouterComputers.swift) | Scoped destination checks, ephemeral computer requests, PNG validation and pointer mapping |
+| [ComputerPanel.swift](Apps/Shared/ComputerPanel.swift) and [ComputerSheetView.swift](Apps/Shared/ComputerSheetView.swift) | Explicit connection review, VNC viewing, user input and disconnect |
 | [RouterHistory.swift](Packages/ProactiveKit/Sources/ProactiveDomain/RouterHistory.swift) | Shared messages with device-local navigation and drafts |
 | [WorkspaceView.swift](Apps/Shared/WorkspaceView.swift) | Mac sidebar, iOS navigation stack and name-only bot creation |
 | [ChatView.swift](Apps/Shared/ChatView.swift) | The current bot’s messages, find bar, highlighted matches and composer |

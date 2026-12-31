@@ -16,6 +16,7 @@ export const defaultDirectory = join(homedir(), 'Library/Application Support/dev
 const shell = new Map([
   ['phone.html', 'text/html; charset=utf-8'], ['phone.css', 'text/css; charset=utf-8'],
   ['phone.js', 'text/javascript; charset=utf-8'], ['phone-remote.js', 'text/javascript; charset=utf-8'],
+  ['phone-computer.js', 'text/javascript; charset=utf-8'],
   ['apple-touch-icon.png', 'image/png']
 ])
 
@@ -27,7 +28,7 @@ function loadAssets() {
       // Keep this web client outside the offline shell and its cache scope.
       body = body.toString('utf8').replace('<head>', '<head><meta name="proactive-router" content="v1">')
         .replace('  <link rel="manifest" href="phone.webmanifest">', '')
-        .replace('src="work-sample.js"', 'src="phone-remote.js"')
+        .replace('src="work-sample.js"', 'src="phone-computer.js"></script>\n  <script defer src="phone-remote.js"')
     }
     assets.set('/connected/' + name, { type, body })
   }
@@ -88,6 +89,18 @@ function listener(workspace, authorize, assets, origin) {
         return send(200, workspace.workerRequest(actor, await authenticatedCommand()))
       }
       workspace.assertAccess(actor)
+      if (request.method === 'POST' && request.url === '/v1/computers') {
+        const controller = new AbortController()
+        response.once('close',() => { if (!response.writableFinished) controller.abort() })
+        const cmd = await authenticatedCommand()
+        const data = await workspace.computerRequest(actor,cmd,controller.signal)
+        if (data === null) return send(204)
+        if (Buffer.isBuffer(data)) {
+          response.writeHead(200,{...headers,'Content-Type':'image/png','Content-Length':data.length})
+          return response.end(data)
+        }
+        return send(200,data)
+      }
       if (request.method === 'GET' && request.url === '/v1/streams') return send(200, workspace.streams(actor))
       const cursor = request.headers['x-proactive-base']
       const query = /^\/v1\/workspace(?:\?since=([0-9]+))?$/.exec(request.url)
@@ -108,6 +121,7 @@ function listener(workspace, authorize, assets, origin) {
       throw new Reject(404, 'Unknown route.')
     } catch (error) {
       if (error instanceof Reject) send(error.status, { error: error.message })
+      else if (request.url === '/v1/computers') send(503,{error:'Remote connection interrupted. Check the computer before reconnecting.'})
       else send(503, { error: 'Couldn’t confirm this update. Retry the same command.' })
     }
   }

@@ -34,18 +34,18 @@ struct ProactiveApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Bot…") { active?.nameEditor = .create }
                     .keyboardShortcut("n")
-                    .disabled(active == nil || active?.canCreateBot != true || active?.taskSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
+                    .disabled(active == nil || active?.canCreateBot != true || active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
             CommandGroup(after: .windowList) {
                 Button(active?.isConnected == true ? "Router Connection…" : "Connect to Router…") {
                     active?.connectionOpen = true
-                }.disabled(active == nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.routerPreviewOpen == true)
+                }.disabled(active == nil || active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.previewOpen == true || active?.routerPreviewOpen == true)
                 if active?.routerPreviewURL != nil {
                     Button("Connected iPhone Preview") { active?.routerPreviewOpen = true }
-                        .disabled(active?.taskSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.previewOpen == true)
+                        .disabled(active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.previewOpen == true)
                 }
                 Button("iPhone Preview") { active?.previewOpen = true }
-                    .disabled(active == nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.routerPreviewOpen == true)
+                    .disabled(active == nil || active?.computerSheet != nil || active?.taskSheet != nil || active?.nameEditor != nil || active?.connectionOpen == true || active?.routerPreviewOpen == true)
             }
         }
         #else
@@ -59,6 +59,7 @@ struct ProactiveApp: App {
                 .onChange(of: scenePhase) {
                     if scenePhase == .active { store.catchUp() }
                     else { store.active.flushReadingPosition() }
+                    if scenePhase == .background { store.connected?.closeComputers() }
                     store.connected?.setPolling(scenePhase != .background)
                 }
                 .onDisappear { store.active.flushReadingPosition() }

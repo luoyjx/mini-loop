@@ -302,7 +302,7 @@ textarea {
   background:var(--bubble); color:var(--muted); opacity:1;
 }
 label { display:block; margin:20px 0 7px; font-size:.89rem; font-weight:570; }
-input:not(#find-query),#reply-model,#task-sheet select,#task-instruction {
+input:not(#find-query,[type="radio"]),#reply-model,#task-sheet select,#task-instruction,#computer-sheet select {
   width:100%; min-height:48px; padding:8px 12px; border:1px solid var(--line);
   border-radius:var(--control); background:var(--bubble); color:var(--ink);
 }
@@ -310,15 +310,15 @@ input:not(#find-query):focus { outline:none; border-color:var(--accent); box-sha
 input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-shadow:inset 0 0 0 1px var(--error); }
 
 /* Bottom sheets stay above the software keyboard. */
-#sheet,#model-sheet,#task-sheet {
+#sheet,#model-sheet,#task-sheet,#computer-sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);
   max-width:none; width:min(100% - var(--left) - var(--right),560px); margin:0 auto;
   max-height:calc(var(--height) - var(--top) - 8px); border:none; border-radius:var(--composer) var(--composer) 0 0;
   background:var(--paper); color:var(--ink); padding:12px var(--gutter) max(16px,var(--bottom));
   overflow-wrap:anywhere; overscroll-behavior:contain;
 }
-#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop { background:rgb(16 18 40 / 36%); }
-#sheet[open],#model-sheet[open],#task-sheet[open] { animation:rise .18s ease-out; }
+#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop,#computer-sheet::backdrop { background:rgb(16 18 40 / 36%); }
+#sheet[open],#model-sheet[open],#task-sheet[open],#computer-sheet[open] { animation:rise .18s ease-out; }
 .bar { gap:6px; padding-bottom:11px; border-bottom:1px solid var(--line); text-align:center; }
 .bar button:first-child { color:var(--muted); font-size:.94rem; }
 #error { color:var(--error); font-size:.86rem; margin-top:7px; min-height:22px; }
@@ -348,8 +348,84 @@ input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-sha
 #model-sheet #model-cost { color:var(--ink); }
 @keyframes rise { from { transform:translateY(20px); opacity:.75; } }
 
+/* The current bot stays visible in the heading, including at actual size. */
+#computer-sheet { overflow:auto; font-size:.94rem; }
+#computer-sheet p { color:var(--muted); font-size:.875rem; }
+#computer-sheet select {
+  display:block; font:inherit; font-size:max(1rem,16px); cursor:pointer;
+  text-overflow:ellipsis; min-width:0;
+}
+#computer-sheet :is(a,select):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#computer-title:focus { outline:none; }
+.computer-top {
+  display:flex; gap:10px; justify-content:space-between; align-items:center; z-index:1;
+  position:sticky; top:-12px; background:var(--paper); padding-block:12px; margin-top:-12px;
+  border-bottom:1px solid var(--line);
+}
+.computer-top>div { min-width:0; }
+.computer-top h2,.computer-top p { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+#computer-done { padding-inline:10px; background:var(--bubble); }
+.computer-destination {
+  display:flex; align-items:center; gap:12px; padding:14px 0;
+}
+.computer-destination svg { color:var(--accent); }
+.computer-destination strong { font-size:.92rem; font-weight:600; }
+#computer-modes { border:none; padding:0; margin:4px 0 12px; min-inline-size:0; }
+#computer-modes legend { padding:0; font-size:.87rem; font-weight:570; }
+#computer-modes label {
+  display:inline-flex; align-items:center; justify-content:center; margin:7px 0 0; padding:6px;
+  min-height:46px; gap:7px; width:calc(50% - 4px); cursor:pointer; border:1px solid var(--line);
+  border-radius:var(--control); font-size:.88rem;
+}
+#computer-modes label:has(:checked) { background:var(--selection); color:var(--accent); border-color:var(--accent); }
+#computer-modes input { width:16px; height:16px; margin:0; }
+#computer-modes:has([value="control"]:checked)+#computer-note { color:var(--caution); }
+#computer-sheet #computer-error { color:var(--error); margin-top:12px; }
+.computer-primary {
+  display:flex; align-items:center; justify-content:center; margin-top:16px; min-height:48px; width:100%;
+  background:var(--send); font-weight:600; border-radius:var(--row); color:var(--on-action); text-decoration:none;
+}
+#computer-connect:disabled { background:var(--bubble); color:var(--muted); opacity:1; }
+#computer-sheet.live {
+  --gutter:clamp(10px,3vw,20px);
+  width:calc(100% - var(--left) - var(--right)); height:calc(var(--height) - var(--top));
+  max-height:none; padding-bottom:max(8px,var(--bottom)); border-radius:0;
+}
+#computer-sheet.live::backdrop { background:var(--paper); }
+.live #computer-done { color:var(--error); }
+#computer-live { display:flex; flex-direction:column; max-width:1440px; margin:auto; height:calc(100% - 60px); min-height:245px; }
+.computer-tools {
+  display:flex; align-items:center; gap:7px; padding-block:5px; flex:none;
+  font-variant-numeric:tabular-nums; font-size:.865rem;
+}
+.computer-tools button { padding-inline:9px; background:var(--bubble); }
+#computer-status { font-weight:600; color:var(--success); }
+.control #computer-status { color:var(--caution); }
+#computer-time { color:var(--muted); }
+#computer-zoom { margin-left:auto; }
+#computer-display {
+  flex:auto; overflow:auto; background:var(--rail); border-radius:var(--row); border:1px solid var(--line);
+  min-height:110px; min-width:0; position:relative; overscroll-behavior:contain;
+}
+#computer-screen { display:block; object-fit:contain; width:100%; height:100%; position:absolute; inset:0; touch-action:manipulation; }
+.control #computer-screen { cursor:crosshair; }
+.zoomed #computer-screen { width:auto; height:auto; position:static; margin:auto; }
+#computer-input { flex:none; margin-top:5px; }
+#computer-input :is(input,select) { flex:1; min-width:0; padding-inline:6px; min-height:44px; }
+#computer-input #computer-pointer { flex:1.3; }
+#computer-type:enabled { color:var(--on-action); background:var(--send); }
+#computer-hint { min-height:1.4em; margin-top:6px; }
+@media (max-height:520px) {
+  .computer-top { padding-block:4px; }
+  #computer-sheet.live .computer-top p { display:none; }
+  #computer-live { height:calc(100% - 44px); }
+  .live:has(#computer-input:not([hidden])) #computer-live { min-height:316px; }
+  .computer-tools { padding-block:2px; }
+}
+
 /* Adjust for pointers, short keyboards, narrow screens and system preferences. */
 @media (hover:hover) {
+  #computer-sheet button:enabled:hover,.computer-primary:hover { filter:brightness(.92); }
   .task-card button:enabled:hover,#task-save:enabled:hover { filter:brightness(.92); }
   .task-link:hover,.task-scope summary:hover,#task-conflict summary:hover { text-decoration:underline; }
   :is(.source button,.receipt summary):hover { text-decoration:underline; }

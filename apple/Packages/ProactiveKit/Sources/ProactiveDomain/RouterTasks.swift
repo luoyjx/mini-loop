@@ -9,6 +9,7 @@ public struct RouterExecution: Decodable, Sendable, Equatable {
         public let botIDs: [String]?
     }
 
+    public let computers: [RouterComputer]?
     public let hosts: [Host]
     public let permissions: Set<String>
     public let mailFrom: String?
@@ -16,7 +17,9 @@ public struct RouterExecution: Decodable, Sendable, Equatable {
     public let scoped: Bool
 
     var isValid: Bool {
-        !device.isEmpty && Set(hosts.map(\.id)).count == hosts.count &&
+        let targets = computers ?? []
+        return Set(targets.map(\.id)).count == targets.count && targets.allSatisfy(\.valid) &&
+            !device.isEmpty && Set(hosts.map(\.id)).count == hosts.count &&
             hosts.allSatisfy { !$0.id.isEmpty && !$0.label.isEmpty }
     }
 

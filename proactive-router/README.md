@@ -14,6 +14,8 @@ On Mac open **Window → Connect to Router… → This Mac → Connect**. Then u
 
 For 0.10.0 see [Delegate a task](TASKS.md). The connected composer can send selected notes to a named host. The original card tracks pickup, cancellation, editing and a separate decision for [Outlook](GRAPH.md). A remote device can request a local TextEdit copy. Opening it requires the Mac owner’s confirmation.
 
+In 0.11.0 the clock menu also offers [Remote computer](COMPUTERS.md) when the operator grants a destination. Open an approved cloud PC or remote browser portal, or view a managed VNC display and explicitly opt into control. These grants are independent of remote task preparation.
+
 ## Connected office work
 
 The connected clients use the same bot history for recurring work, memory and specialist results. Try the following in a disposable bot. The clock menu inserts examples without sending them.
@@ -109,6 +111,7 @@ Use the HTTPS origin in the native connection form or add `/connected/phone.html
 | Module | Responsibility |
 | --- | --- |
 | [devices](devices.mjs) | Issue expiring read, chat or worker grants locally. Re-check access after receiving a write body. |
+| [Computer access](computers.mjs) and [VNC viewer](rfb.mjs) | Read private destinations, recheck device and bot permissions, launch a fixed HTTPS URL or handle an expiring RFB session. Frames and input bypass chat and storage. |
 | [task policy](tasks.mjs) and [runtime](task-runtime.mjs) | Project available actions per caller. Keep one card per job, revalidate grants, handle leases, stop acknowledgements, handoff and uncertain submissions. |
 | [task harness](task-harness.mjs) and [remote worker](remote-worker.mjs) | Process selected text through a fixed child process on this host or an explicitly selected outbound worker. |
 | [mail connector](graph-mail.mjs) | Verify the approved Outlook draft, submit it once and check for its matching sent copy. |

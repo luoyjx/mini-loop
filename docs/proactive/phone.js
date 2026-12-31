@@ -954,7 +954,9 @@ function mountPhone(router) {
   const quickStarts = $('#quick-starts').content.firstElementChild;
   const quickButtons = quickStarts.querySelectorAll('[data-example]');
   const newTask = quickStarts.querySelector('#task-open');
+  const remoteComputer = quickStarts.querySelector('#computer-open');
   const taskDialog = $('#task-sheet');
+  const computerDialog = $('#computer-sheet');
   const arrived = new Set();
   let wake, checking = false;
   const back = $('#back-answer');
@@ -986,7 +988,7 @@ function mountPhone(router) {
     : draftStore(() => localStorage, () => sessionStorage);
   const selection = selectionStore(() => router ? router.storage : localStorage);
   const mode = router ? 'Router' : 'Local demo';
-  let refreshRouter, watchReplies, modelSheet, taskSheet, online = true;
+  let refreshRouter, watchReplies, modelSheet, taskSheet, computerSheet, online = true;
   const partials = new Map();
   const modelDialog = $('#model-sheet');
   function notice(message) {
@@ -1067,6 +1069,10 @@ function mountPhone(router) {
     }
     const account = element('optgroup', '');
     account.label = 'Connection';
+    if (typeof phoneComputer !== 'undefined' && router.computer) {
+      computerSheet = phoneComputer.sheet(() => state, router.computer);
+      remoteComputer.addEventListener('click', () => computerSheet.open());
+    }
     if (state.execution) {
       taskSheet = phoneRouter.taskSheet(() => state, sendToRouter, revealTask);
       newTask.addEventListener('click', () => taskSheet.open());
@@ -1093,6 +1099,7 @@ function mountPhone(router) {
 
   function setConnection(isOnline) {
     online = isOnline;
+    if (!online || listing) computerSheet?.dismiss();
     const phone = $('#phone'), connection = online ? 'connected' : 'reconnecting';
     if (phone.dataset.connection !== connection) phone.dataset.connection = connection;
     const status = online ? (state.access === 'read' ? 'Read only' : 'Connected') : 'Reconnecting…';
@@ -1106,6 +1113,7 @@ function mountPhone(router) {
 
   function syncAccess() {
     const readOnly = state.access === 'read';
+    computerSheet?.sync();
     field.readOnly = readOnly;
     $('[data-go="new"]').disabled = readOnly || !!state.execution?.scoped;
     $('[data-go="rename"]').disabled = readOnly;
@@ -1507,6 +1515,13 @@ function mountPhone(router) {
     } else {
       const details = element('details', 'task-scope');
       details.append(element('summary', '', 'Task input · Notes only'), notes);
+      if (computerSheet?.available()) {
+        const open = element('button', '', 'Remote computer…');
+        open.type = 'button';
+        open.setAttribute('aria-haspopup', 'dialog');
+        open.addEventListener('click', () => computerSheet.open());
+        details.append(open);
+      }
       box.append(details);
     }
     if (card.detail && card.phase !== 'proposed') box.append(element('p', 'task-note', card.detail));
@@ -1643,6 +1658,13 @@ function mountPhone(router) {
   }
 
   function updateShortcuts(bot) {
+    if (computerSheet) {
+      computerSheet.sync();
+      remoteComputer.hidden = !computerSheet.available();
+      const option = starter.querySelector('option[value="computer"]');
+      if (remoteComputer.hidden) option?.remove();
+      else if (!option) starter.insertBefore(new Option('Remote computer…', 'computer'), examples);
+    }
     starter.querySelector('.pending')?.remove();
     const pending = scheduledFollowUps(bot);
     if (pending.length) {
@@ -1711,6 +1733,7 @@ function mountPhone(router) {
     const command = starter.value;
     starter.value = '';
     if (listing || sheet.open) return;
+    if (computerSheet && command === 'computer') return computerSheet.open();
     if (taskSheet && command === 'dispatch' && !newTask.hidden) return taskSheet.open();
     if (taskSheet && command === 'access') return taskSheet.open(null, true);
     if (taskSheet && command.startsWith('task:')) return revealTask(state.selectedID, command.slice(5));
@@ -2160,7 +2183,7 @@ function mountPhone(router) {
     }
   });
   document.addEventListener('keydown', event => {
-    if (listing || sheet.open || modelDialog.open || taskDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (listing || sheet.open || modelDialog.open || taskDialog.open || computerDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       openFind();

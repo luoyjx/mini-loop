@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:http'
 import { issue, revoke } from '../../proactive-router/devices.mjs'
+import { startDisplay } from '../../proactive-router/rfb-fixture.mjs'
 import { startService } from '../../proactive-router/service.mjs'
 
 // The Debug application creates a temporary native archive. Both it and
@@ -125,8 +126,14 @@ async function localGraph(url, options) {
   throw new Error('Unexpected mail fixture request')
 }
 
-let service, relay, mailboxTimer
+let service, relay, mailboxTimer, display
 try {
+  display = await startDisplay(directory)
+  writeFileSync(join(directory, 'computers.json'), JSON.stringify([
+    {id:'browser', label:'Research', kind:'browser', url:'https://example.org/browser'},
+    {id:'cloud', label:'Office PC', kind:'desktop', url:'https://example.org/desktop'},
+    {id:'studio', label:'Studio', kind:'vnc', socket:'studio.sock', control:true}
+  ]), {mode:0o600, flag:'wx'})
   service = await startService({ directory, port: 0, sources: { Atlas: file }, interval: 300, streamReply, mailOptions: { fetchImpl: localGraph } })
   mailboxTimer = setInterval(() => {
     if (!existsSync(join(directory, 'load-test-mailbox'))) return
@@ -149,6 +156,11 @@ try {
     assert.equal(denials, 1)
     assert.equal(lostReceipts, 1)
     assert.equal(revoked, true)
+    assert.deepEqual(display.events, [
+      {type:'pointer', mask:1, x:706, y:32}, {type:'pointer', mask:0, x:706, y:32},
+      {type:'key', down:true, key:65}, {type:'key', down:false, key:65},
+      {type:'key', down:true, key:0xff0d}, {type:'key', down:false, key:0xff0d}
+    ])
   }
 } finally {
   clearInterval(mailboxTimer)
@@ -157,5 +169,6 @@ try {
     relay.closeAllConnections()
   }
   await service?.close()
+  await display?.close()
   rmSync(directory, { recursive: true, force: true })
 }

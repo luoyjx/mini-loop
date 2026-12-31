@@ -9,6 +9,7 @@ import { evaluateThresholds, needsThresholdCheck } from './threshold.mjs'
 import { quietUntil } from './routines.mjs'
 import { prepareBrief } from './brief-harness.mjs'
 import { taskRuntime } from './task-runtime.mjs'
+import { computerRuntime } from './computers.mjs'
 import { owner, permitsBot } from './devices.mjs'
 import { forbidden, jobIn } from './tasks.mjs'
 import {
@@ -47,6 +48,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   const running = new Map()
   const models = modelRuntime({ store, directory, clock, streamReply, onError })
   const tasks = taskRuntime({ directory, store, clock, manual, onError, taskWorker, mailOptions, hostLabel:hostLabel.trim() })
+  const computers = computerRuntime({directory,store,clock,onError})
   let closingModels, closingTasks
 
   // Only the local file picker can amend this private allow-list. The network
@@ -172,6 +174,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
   }
   function view(cursor, actor = owner) {
     assertAccess(actor)
+    computers.sync()
     const prefix = actor.id + '/'
     const base = cursors.get(prefix + cursor)
     const result = models.view(base)
@@ -183,6 +186,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       if (cursors.size > 64) cursors.delete(cursors.keys().next().value)
     }
     tasks.project(result,actor)
+    computers.project(result,actor)
     return result
   }
 
@@ -426,6 +430,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
     reconcileWorkers()
   } catch (error) {
     closed = true
+    computers.close()
     tasks.close()
     models.close()
     store.close()
@@ -434,7 +439,7 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
 
   return {
     get workspaceID() { return store.state.workspaceID },
-    get revision() { syncSources(); models.sync(); tasks.sync(); return store.state.revision },
+    get revision() { syncSources(); models.sync(); tasks.sync(); computers.sync(); return store.state.revision },
     snapshot(cursor,actor) { syncSources(); models.sync(); tasks.sync(); return view(cursor,actor) },
     streams(actor = owner) {
       assertAccess(actor)
@@ -443,12 +448,14 @@ export function openWorkspace({ directory, sources = {}, clock = now, manual = f
       return frame
     },
     assertAccess, workerRequest: tasks.workerRequest, dispatchTasks:tasks.dispatch,
+    computerRequest: computers.request,
     command, runDue, refreshSources, dispatch,
     settled: () => Promise.all([closingTasks, closingModels, ...Array.from(running.values(), task => task.promise)]),
     close() {
       if (closed) return
       closed = true
       fetching.abort()
+      computers.close()
       closingTasks = tasks.close()
       closingModels = models.close()
       clearTimeout(alarm)

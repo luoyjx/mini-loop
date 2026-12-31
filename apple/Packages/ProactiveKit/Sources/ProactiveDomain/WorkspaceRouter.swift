@@ -435,6 +435,11 @@ public struct WorkspaceRouter: Sendable {
         }
     }
 
+    public func computerClient(workspaceID: String, botID: String) -> ComputerClient {
+        ComputerClient(url: endpoint.appending(path: "v1/computers"), token: token,
+                       workspaceID: workspaceID, botID: botID)
+    }
+
     public func streams() async throws -> RouterStreams {
         let url = endpoint.appending(path: "v1/streams")
         guard let bytes = try await perform(url, body: nil, limit: 1_048_576),

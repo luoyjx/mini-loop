@@ -365,6 +365,58 @@ func runRouterCheck(_ local: BotStore) {
             }
             try await capture("task-receipt")
             print("PASS native single-use approval, fixture acceptance, stale decision and sent-copy check")
+            @MainActor func computerCheck() async throws {
+                let before = reopened.draft
+                let computers = reopened.computers
+                guard let desktop = computers.first(where: { $0.kind == .desktop }),
+                      let browser = computers.first(where: { $0.kind == .browser }),
+                      let studio = computers.first(where: { $0.transport == .vnc }),
+                      let snapshot = try await client.fetch() else { throw BotError.storage }
+                let connection = client.computerClient(workspaceID: snapshot.workspaceID, botID: atlas)
+                guard try await connection.open(browser).absoluteString == "https://example.org/browser",
+                      try await connection.open(desktop).absoluteString == "https://example.org/desktop"
+                else { throw BotError.storage }
+                reopened.openComputers(for: atlas)
+                guard let panel = reopened.computerSheet else { throw BotError.storage }
+                try await capture("computer-picker")
+                panel.select(desktop)
+                try await capture("computer-web")
+                panel.select(studio)
+                guard !panel.control else { throw BotError.storage }
+                try await capture("computer-review")
+                panel.connect()
+                try await waitFor("view-only desktop") { panel.image != nil }
+                panel.send(.text("blocked"))
+                guard !panel.sending, panel.display?.mode == .view else { throw BotError.storage }
+                try await capture("computer-view")
+                panel.stop()
+                guard panel.image == nil, panel.display == nil else { throw BotError.storage }
+                try await Task.sleep(for: .milliseconds(280))
+                panel.control = true
+                panel.connect()
+                try await waitFor("control desktop") { panel.image != nil }
+                guard let initial = panel.image, let live = panel.display, live.mode == .control,
+                      let point = live.pixel(at: CGPoint(x: 353, y: 16), in: CGSize(width: 400, height: 240))
+                else { throw BotError.storage }
+                panel.send(.pointer(.click, x: point.x, y: point.y))
+                try await waitFor("remote click") { !panel.sending && panel.image != nil && panel.image !== initial }
+                try await capture("computer-control")
+                panel.send(.text("A"))
+                try await waitFor("text") { !panel.sending && panel.image != nil }
+                try await Task.sleep(for: .milliseconds(40))
+                panel.send(.key(.enter))
+                try await waitFor("key") { !panel.sending && panel.image != nil }
+                reopened.closeComputers()
+                guard panel.image == nil, panel.display == nil, reopened.draft == before else { throw BotError.storage }
+                try await Task.sleep(for: .milliseconds(300))
+                do {
+                    _ = try await connection.frame(live)
+                    throw BotError.storage
+                } catch WorkspaceError.stale {}
+                print("PASS native browser and cloud destinations verified without launching an external browser")
+                print("PASS VNC view, control, updated pixels, pointer, keyboard, disconnect and preserved draft")
+            }
+            try await computerCheck()
             reopened.disconnect()
 
             @MainActor func recoveryCheck() async throws {

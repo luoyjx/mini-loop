@@ -10,7 +10,7 @@
     "quality_profile": "showcase",
     "viewBox": [
       2500,
-      8510
+      8720
     ],
     "views": [
       {
@@ -1846,7 +1846,7 @@
       "sublabel": "Replies, reminders and triage",
       "pos": [
         1030,
-        8290
+        8500
       ],
       "size": [
         310,
@@ -1860,7 +1860,7 @@
       "sublabel": "Read-only sample · child process",
       "pos": [
         1510,
-        8290
+        8500
       ],
       "size": [
         310,
@@ -1874,10 +1874,52 @@
       "sublabel": "Simulated office connectors",
       "pos": [
         550,
-        8290
+        8500
       ],
       "size": [
         310,
+        82
+      ]
+    },
+    {
+      "id": "WebConsole",
+      "type": "external",
+      "label": "Hosted web console",
+      "sublabel": "External sign-in",
+      "pos": [
+        640,
+        8290
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "ComputerAccess",
+      "type": "security",
+      "label": "Computer access",
+      "sublabel": "Device · bot · target · mode",
+      "pos": [
+        1285,
+        8290
+      ],
+      "size": [
+        285,
+        82
+      ]
+    },
+    {
+      "id": "VNCDisplay",
+      "type": "backend",
+      "label": "VNC viewer",
+      "sublabel": "Private socket or mutual TLS",
+      "pos": [
+        1985,
+        8290
+      ],
+      "size": [
+        285,
         82
       ]
     }
@@ -2062,7 +2104,10 @@
         "ChatAdapters",
         "TaskPolicy",
         "RemoteWorker",
-        "GraphMail"
+        "GraphMail",
+        "WebConsole",
+        "ComputerAccess",
+        "VNCDisplay"
       ],
       "pad": 45
     },
@@ -3814,6 +3859,59 @@
       "from": "ReferenceRouter",
       "to": "ConnectorFixture",
       "label": "MCP · stdio"
+    },
+    {
+      "id": "computer-access",
+      "from": "WorkspaceRouter",
+      "to": "ComputerAccess",
+      "label": "User gesture",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "via": [
+        [
+          1427.5,
+          7774
+        ],
+        [
+          1630,
+          7774
+        ],
+        [
+          1630,
+          7963
+        ],
+        [
+          1190,
+          7963
+        ],
+        [
+          1190,
+          8242
+        ],
+        [
+          1427.5,
+          8242
+        ]
+      ],
+      "labelAt": [
+        1308,
+        8230
+      ]
+    },
+    {
+      "id": "computer-web",
+      "from": "ComputerAccess",
+      "to": "WebConsole",
+      "label": "Approved URL",
+      "variant": "dashed"
+    },
+    {
+      "id": "computer-vnc",
+      "from": "ComputerAccess",
+      "to": "VNCDisplay",
+      "label": "View or control",
+      "variant": "security"
     }
   ],
   "cards": [
@@ -3838,7 +3936,8 @@
         "The earlier Node.js research example still has its own simulated MCP server and specialist. Neither service invokes a mini-loop runtime.",
         "Connected task cards stay attached to the original bot. The Router checks the authenticated device, bot, allowed host and version before acting. Existing read and chat grants gain no task privileges.",
         "The local child or a separately granted remote worker prepares a brief or email draft from the supplied text. Remote workers poll over outbound HTTPS for short leases. A Mac handoff waits for a person to open the draft locally.",
-        "Outlook is optional. A single-use decision binds one reviewed account, recipient, subject and body. Editing invalidates the decision. An uncertain send requires checking the original message, with no automatic resend. A Sent Items copy does not prove delivery."
+        "Outlook is optional. A single-use decision binds one reviewed account, recipient, subject and body. Editing invalidates the decision. An uncertain send requires checking the original message, with no automatic resend. A Sent Items copy does not prove delivery.",
+        "Remote computers are optional. A person chooses a target in the current bot. Hosted consoles require separate provider sign-in. Managed VNC defaults to viewing, with explicit input permission and expiring, in-memory sessions. Display data and input never enter chat history."
       ]
     },
     {

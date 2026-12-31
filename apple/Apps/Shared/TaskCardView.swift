@@ -106,6 +106,13 @@ struct TaskCardView: View {
             #endif
             DisclosureGroup("Task details") {
                 VStack(alignment: .leading, spacing: 6) {
+                    if !store.computers.isEmpty {
+                        Button { store.openComputers(for: botID) } label: {
+                            Label("Remote computer…", systemImage: "desktopcomputer").foregroundStyle(Color.brand)
+                        }
+                        .interactive(.link)
+                        .disabled(store.transmitting || store.syncIssue != nil)
+                    }
                     Text(verbatim: "Task · " + item.id).textSelection(.enabled)
                     Text("Updated \(Date(timeIntervalSince1970: card.updatedAt).formatted(date: .abbreviated, time: .standard))")
                     if card.phase != "proposed" {

@@ -19,7 +19,9 @@ function validGrant(data) {
   return ['read','chat','worker'].includes(data.scope) &&
     list(data.bots, v => /^[a-zA-Z0-9_-]{1,128}$/.test(v)) &&
     list(data.permissions, v => data.scope === 'chat' && rights.includes(v)) &&
-    list(data.hosts, v => data.scope === 'chat' && /^(local|cloud-[a-f0-9]{16})$/.test(v))
+    list(data.hosts, v => data.scope === 'chat' && /^(local|cloud-[a-f0-9]{16})$/.test(v)) &&
+    list(data.computers, v => data.scope === 'chat' && /^[a-z][a-z0-9_-]{0,47}:(open|view|control)$/.test(v)) &&
+    (!data.computers || new Set(data.computers.map(v => v.split(':')[0])).size === data.computers.length)
 }
 function grant(directory, id) {
   if (!allowedID.test(id)) return
@@ -28,13 +30,14 @@ function grant(directory, id) {
       validGrant(data) && Number.isSafeInteger(data.expires)) return data
 }
 
-export function issue(directory, label, destination, scope = 'read', days = 30, {bots, permissions, hosts} = {}) {
+export function issue(directory, label, destination, scope = 'read', days = 30, {bots, permissions, hosts, computers} = {}) {
   if (!isAbsolute(destination) || !/^[\p{L}\p{N} ._()-]{1,64}$/u.test(label) || !label.trim() ||
-      !validGrant({ scope, bots, permissions, hosts }) || !Number.isInteger(days) || days < 1 || days > 365) throw new Error('Invalid settings')
+      !validGrant({ scope, bots, permissions, hosts, computers }) || !Number.isInteger(days) || days < 1 || days > 365) throw new Error('Invalid settings')
   privateDirectory(directory)
   const token = randomBytes(32).toString('base64url')
   const data = { id: digest(token), label: label.trim(), scope, expires: Date.now() + days * 86400000,
-    ...(bots && { bots }), ...(permissions && { permissions }), ...(hosts && { hosts }) }
+    ...(bots && { bots }), ...(permissions && { permissions }), ...(hosts && { hosts }),
+    ...(computers && { computers }) }
   const fd = openSync(destination, 'wx', 0o600)
   try {
     writeFileSync(fd, token + '\n')
@@ -76,7 +79,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const {values, positionals:args} = parseArgs({allowPositionals:true, options:{
       data:{type:'string'}, days:{type:'string'}, scope:{type:'string'},
-      bots:{type:'string'}, permissions:{type:'string'}, hosts:{type:'string'}
+      bots:{type:'string'}, permissions:{type:'string'}, hosts:{type:'string'}, computers:{type:'string'}
     }})
     const root = resolve(values.data ?? join(homedir(), 'Library/Application Support/dev.miniloop.proactive/Router'))
     privateDirectory(root)
@@ -88,11 +91,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } else if (args[0] === 'revoke' && args.length === 2) revoke(root, args[1])
     else if (args[0] === 'issue' && args.length === 3) {
       console.log(JSON.stringify(issue(root, args[1], args[2], values.scope, Number(values.days ?? 30), {
-        bots: values.bots?.split(','), permissions: values.permissions?.split(','), hosts: values.hosts?.split(',')
+        bots: values.bots?.split(','), permissions: values.permissions?.split(','), hosts: values.hosts?.split(','),
+        computers: values.computers?.split(',')
       })))
     } else throw new Error()
   } catch {
-    console.error('Use list, revoke ID or issue LABEL /new/private/file [--scope read|chat|worker] [--days 1..365] [--bots ID,ID] [--permissions dispatch,stop,send,cloud] [--hosts local,cloud-ID].')
+    console.error('Use list, revoke ID or issue LABEL /new/private/file [--scope read|chat|worker] [--days 1..365] [--bots ID,ID] [--permissions dispatch,stop,send,cloud] [--hosts local,cloud-ID] [--computers ID:view,ID:control,ID:open].')
     process.exitCode = 1
   }
 }

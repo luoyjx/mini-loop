@@ -802,6 +802,12 @@ private struct Composer: View {
                     }
                 }.disabled(!store.draft.isEmpty || store.readOnly)
             }
+            if !store.computers.isEmpty {
+                Button { store.openComputers(for: bot.id) } label: {
+                    Label("Remote computer…", systemImage: "desktopcomputer")
+                }
+                .disabled(store.transmitting || store.syncIssue != nil)
+            }
             if !store.taskCards.isEmpty {
                 Menu("Jump to task") {
                     ForEach(store.taskCards) { item in

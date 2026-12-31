@@ -275,7 +275,12 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-31**, baseline `0049997`. Proactive 0.10.0
+Architecture review **2026-12-31**, baseline `e401e90`. Proactive 0.11.0
+adds [remote computers](proactive-router/COMPUTERS.md) to connected
+conversations. HTTPS consoles and protected VNC displays have separate
+device and bot permissions. See [verification and limits](docs/audits/proactive-computers-2026-12-31.md).
+
+Previous review **2026-12-31**, baseline `0049997`. Proactive 0.10.0
 adds [scoped tasks](proactive-router/TASKS.md) in connected chat, an
 optional HTTPS specialist and an optional single-use Outlook action.
 The host Mac can approve a private TextEdit copy. See the
@@ -2189,6 +2194,9 @@ flowchart LR
         TaskPolicy["Task permissions<br/>scoped grants · versioned controls"]
         RemoteWorker["Optional remote worker<br/>outbound HTTPS · granted text"]
         GraphMail["Outlook via Microsoft Graph<br/>optional · one approved email"]
+        ComputerAccess["Computer access<br/>device · bot · target · mode"]
+        WebConsole["Hosted web console<br/>external sign-in"]
+        VNCDisplay["VNC viewer<br/>private socket or mutual TLS"]
         ModelGate["Intent and budget<br/>chat or one-time note grant"]
         ChatAdapters["Provider adapters<br/>Chat Completions · Messages"]
         WorkspaceRouter -->|new chat only| ModelGate
@@ -2197,6 +2205,9 @@ flowchart LR
         WorkspaceRouter -->|read one grant| ProjectSource
         WorkspaceRouter -->|job and receipt| BriefWorker
         WorkspaceRouter -->|typed card| TaskPolicy
+        WorkspaceRouter -->|user gesture| ComputerAccess
+        ComputerAccess -->|approved URL| WebConsole
+        ComputerAccess -->|view or control| VNCDisplay
         TaskPolicy -->|lease and result| RemoteWorker
         TaskPolicy -->|approved envelope| GraphMail
         TaskPolicy -->|fixed local task| BriefWorker
@@ -2353,11 +2364,23 @@ the host and input. A separate specialist gets only the selected text.
 The local child has a fixed entry point. An optional remote worker polls
 over HTTPS and reports through a bounded lease. Versioned controls stay
 on one message, with a link from the result. A TextEdit handoff needs
-local owner confirmation on the Mac. There is no remote shell or screen
-control. The optional [Graph connector](proactive-router/GRAPH.md) uses
+local owner confirmation on the Mac. Task workers have no remote shell
+or screen access. The optional [Graph connector](proactive-router/GRAPH.md) uses
 a separate delegated mailbox and a short-lived single-action decision.
 An ambiguous submission can be checked, never automatically repeated.
 See [task operations](proactive-router/TASKS.md) for setup and limits.
+
+**Computer access.** In connected mode a person can choose a configured
+cloud computer, remote browser or VNC display from the current bot.
+An external web console handles its own login and session lifetime.
+The Router can also connect to a private Unix socket or a VNC gateway
+using mutual TLS. Viewing and controlling require separate access from
+task dispatch. Clients start in view mode and require an explicit choice
+to enable input. Only the Router's memory holds display sessions, with
+a 45-second idle timeout and a 15-minute limit. Revocation closes the
+managed connection. Frames and input stay out of chat, model requests
+and SQLite. The [operator guide](proactive-router/COMPUTERS.md) describes
+the supported RFB subset and the external console boundary.
 
 **Model boundary.** Cloud replies are off by default. Only a Mac connected
 to its local Router can edit private provider keys and limits in the app.
