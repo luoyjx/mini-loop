@@ -22,6 +22,7 @@ The connected clients use the same bot history for recurring work, memory and sp
 
 | Message | What to expect |
 | --- | --- |
+| `Check in with Maya about Atlas` | A local draft using up to three current notes in this bot. Open the citations or edit a copy. Scheduling a follow-up is optional. The Router does not contact Maya, start a job or use a provider. |
 | `Remind me every weekday at 9 AM ET to review the pipeline.` | A dated next occurrence, pause, resume and cancel controls. Use `Move routine 1 to 10 AM.` to reschedule the matching number. |
 | `Send me a morning brief every weekday at 8 AM ET.` | A summary of the current bot's notes and recent verified sources. Ask `What are my routines?` for the schedule. |
 | `Brief me on Atlas every Monday at 9 AM if anything changes.` | A comparison against the last summary. A quiet check updates the control without creating an empty message. |

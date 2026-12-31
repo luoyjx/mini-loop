@@ -311,18 +311,18 @@ struct LongChatCheck {
             let welcome = """
             const $ = selector => document.querySelector(selector);
             const field = $('textarea'), hint = $('.message').textContent;
-            const reminder = $('[data-example="remind"]'), brief = $('[data-example="brief"]');
-            for (const control of [reminder, brief, $('#composer button'), $('#find-chat')]) {
+            const checkIn = $('[data-example="checkin"]'), brief = $('[data-example="brief"]');
+            for (const control of [checkIn, brief, $('#composer button'), $('#find-chat')]) {
               const bounds = control.getBoundingClientRect();
               if (bounds.height < 44 || bounds.width < 44) throw Error('Small touch target');
             }
             if (parseFloat(getComputedStyle(brief).fontSize) < 14 || $('#log .quick-starts')) {
               throw Error('Incorrect starter size or placement');
             }
-            reminder.click();
+            checkIn.click();
             const draft = field.value;
             brief.click();
-            if (!draft.startsWith('Remind me') || !brief.disabled || field.value !== draft) {
+            if (draft !== 'Check in with Maya about Atlas' || !brief.disabled || field.value !== draft) {
               throw Error('A starter replaced a draft');
             }
             field.value = '';

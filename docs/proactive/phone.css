@@ -176,6 +176,19 @@ input,textarea { font-size:max(1rem,16px); caret-color:var(--accent); }
   max-width:100%; font-size:.875rem; font-weight:550; padding:7px 12px; gap:7px; border-radius:var(--control);
   color:var(--accent); background:var(--raised); border:1px solid var(--edge);
 }
+.quick-starts [data-example="checkin"]:enabled,.draft-actions button:first-child {
+  color:var(--on-action); background:var(--send); border-color:transparent;
+}
+.draft-actions,.optional-timing div { display:flex; gap:8px; flex-wrap:wrap; }
+.draft-actions { margin-top:12px; }
+.draft-actions button { font-size:.9rem; padding:8px 14px; font-weight:580; }
+.draft-actions+.follow-up { margin-top:2px; }
+.optional-timing summary { color:var(--muted); cursor:pointer; font-size:.9rem; line-height:44px; min-height:44px; }
+#checkin-body { box-sizing:border-box; min-height:7.5em; width:100%; margin-top:16px; padding:12px; resize:vertical; max-height:45vh;
+  background:var(--rail); border:1px solid var(--edge); border-radius:var(--row); line-height:1.5; }
+#checkin-body:focus-visible { outline:2px solid var(--accent); }
+#checkin-sheet p { margin-top:8px; font-size:.88rem; color:var(--muted); }
+#checkin-sheet #checkin-status { color:var(--success); min-height:1.5em; }
 .quick-starts button:disabled,.follow-up button:disabled { color:var(--muted); }
 .follow-up { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 18px; align-items:center; }
 .source+.follow-up { margin-top:2px; }
@@ -310,14 +323,14 @@ input:not(#find-query):focus { outline:none; border-color:var(--accent); box-sha
 input:not(#find-query)[aria-invalid="true"] { border-color:var(--error); box-shadow:inset 0 0 0 1px var(--error); }
 
 /* Bottom sheets stay above the software keyboard. */
-#sheet,#model-sheet,#task-sheet,#computer-sheet {
+#sheet,#model-sheet,#task-sheet,#computer-sheet,#checkin-sheet {
   position:fixed; inset:auto var(--right) calc(100% - var(--offset) - var(--height)) var(--left);
   max-width:none; width:min(100% - var(--left) - var(--right),560px); margin:0 auto;
   max-height:calc(var(--height) - var(--top) - 8px); border:none; border-radius:var(--composer) var(--composer) 0 0;
   background:var(--paper); color:var(--ink); padding:12px var(--gutter) max(16px,var(--bottom));
   overflow-wrap:anywhere; overscroll-behavior:contain;
 }
-#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop,#computer-sheet::backdrop { background:rgb(16 18 40 / 36%); }
+#sheet::backdrop,#model-sheet::backdrop,#task-sheet::backdrop,#computer-sheet::backdrop,#checkin-sheet::backdrop { background:rgb(16 18 40 / 36%); }
 #sheet[open],#model-sheet[open],#task-sheet[open],#computer-sheet[open] { animation:rise .18s ease-out; }
 .bar { gap:6px; padding-bottom:11px; border-bottom:1px solid var(--line); text-align:center; }
 .bar button:first-child { color:var(--muted); font-size:.94rem; }

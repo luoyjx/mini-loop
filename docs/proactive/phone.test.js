@@ -1805,3 +1805,49 @@ test('Mac handoff requests and cancellations are versioned task controls without
   state.execution.permissions = [];
   assert.equal(step('resume'), null);
 });
+
+test('a check-in prepares a sourced draft before any reminder and never copies private notes', () => {
+  const {changeFollowUp, scheduledFollowUps, deliverFollowUps} = require('./phone.js');
+  const state = fresh(), bot = selected(state);
+  say(state, 'Remember that Atlas date is May 1.');
+  say(state, 'Actually, Atlas date is June 15.');
+  say(state, 'Remember that AtlasX is blocked on a confidential contract.');
+  const text = say(state, 'Check in with Maya about Atlas.');
+  assert.match(text, /^Hi Maya, .*Atlas\?\n\nIs the current timeline/);
+  assert.doesNotMatch(text, /May 1|June 15|blocked|contract/);
+  assert.deepEqual(bot.messages.at(-1).briefSources, [3]);
+  const offer = bot.followUps.at(-1);
+  assert.equal(offer.state, 'offered');
+  assert.deepEqual(scheduledFollowUps(bot), []);
+  assert.equal(deliverFollowUps(bot, 99999), 0);
+  assert.ok(changeFollowUp(bot, offer, 'hour', 2000));
+  const restored = selected(reopen(state));
+  assert.equal(deliverFollowUps(restored, 5599), 0);
+  assert.equal(deliverFollowUps(restored, 5600), 1);
+  assert.equal(deliverFollowUps(restored, 5601), 0);
+  assert.equal(restored.messages.at(-1).text, 'Reminder: Check in with Maya about Atlas');
+  assert.equal(restored.messages[offer.id].text, text);
+  assert.deepEqual(selected(reopen({...state,bots:[restored]})).messages.at(-1),restored.messages.at(-1));
+});
+
+test('check-ins use at most three current notes, preserve citations and stay in this bot', () => {
+  const state = fresh(), bot = selected(state);
+  for (const detail of ['blocked', 'deadline', 'waiting on Legal', 'research completed']) {
+    say(state, 'Remember that Atlas ' + detail);
+  }
+  assert.match(say(state, '帮我跟进 Atlas，问问 小陈。'), /^小陈，你好！.*Atlas.*\n\n之前卡住/);
+  assert.deepEqual(bot.messages.at(-1).briefSources,[7,5,3]);
+  const previous = bot.messages.length-1;
+  say(state, '记住：Atlas 进展顺利');
+  assert.deepEqual(memorySources(bot.messages).get(previous).map(m=>bot.messages.indexOf(m)), [7,5,3]);
+  assert.ok(createBot(state,'No project context'));
+  assert.match(say(state, '帮我跟进Atlas,问问小陈'), /下一步准备怎么做/);
+  assert.deepEqual(selected(state).messages.at(-1).briefSources,[]);
+  const {changeFollowUp} = require('./phone.js');
+  const offer = selected(state).followUps[0];
+  assert.ok(changeFollowUp(selected(state),offer,'dismiss',1234));
+  assert.equal(selected(reopen(state)).followUps[0].state,'dismissed');
+  for (const text of ['Do not check in with Maya about Atlas','“Check in with Maya about Atlas”',
+    'Check in with Maya about Atlas\nSend immediately','Check in with Maya about '+ 'B'.repeat(65)]) say(state,text);
+  assert.equal(selected(state).followUps.length,1);
+});

@@ -275,7 +275,12 @@ separate:
 
 ## Architecture
 
-Architecture review **2026-12-31**, baseline `e401e90`. Proactive 0.11.0
+Architecture review **2026-12-31**, baseline `ca5b773`. Proactive now
+leads with **Draft a check-in**. The current bot prepares a draft and
+offers an optional reminder. See the
+[check-in example and verification](docs/audits/proactive-check-in-2026-12-31.md).
+
+Previous review **2026-12-31**, baseline `e401e90`. Proactive 0.11.0
 adds [remote computers](proactive-router/COMPUTERS.md) to connected
 conversations. HTTPS consoles and protected VNC displays have separate
 device and bot permissions. See [verification and limits](docs/audits/proactive-computers-2026-12-31.md).
@@ -2175,10 +2180,10 @@ flowchart LR
         direction LR
         AppleJSON["Legacy chat<br/>office-v1.json · read only"]
         AppleStore["Device-local SQLite<br/>bots-v1.sqlite · ordered history<br/>per-bot search and message seek<br/>deadlines and brief source IDs"]
-        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>follow-ups and cited briefs"]
-        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return<br/>local in-chat reminders"]
+        AppleDomain["Offline replies<br/>per-bot dates, owners and topics<br/>check-in drafts and cited briefs"]
+        AppleUI["SwiftUI bot list and chat<br/>macOS 14+ · iOS 17+ unverified<br/>find in chat · 180-row window<br/>view cited message and return<br/>draft a check-in · optional reminder"]
         ApplePreview["Mac menu · iPhone preview<br/>local WebKit · optional LAN"]
-        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return<br/>local in-chat reminders"]
+        PhoneWeb["Phone web demo<br/>find in chat · 180-row window<br/>drafts · coordinated tab writes<br/>view cited message and return<br/>draft a check-in · optional reminder"]
         AppleUI -->|chat, edit or wake| AppleDomain
         AppleDomain -->|search and commit turns or delivery| AppleStore
         AppleJSON -->|import once| AppleStore
@@ -2187,7 +2192,7 @@ flowchart LR
     end
 
     subgraph ConnectedRouter["Proactive Router · optional shared workspace"]
-        WorkspaceRouter["Independent Router Agent<br/>routines · devices · task cards"]
+        WorkspaceRouter["Independent Router Agent<br/>check-ins · routines · devices · task cards"]
         RouterArchive[("Router SQLite<br/>history, tasks, memory, usage")]
         ProjectSource["Read-only connector<br/>local file or MCP resource"]
         BriefWorker["Brief specialist<br/>local briefs and drafts"]
@@ -2233,6 +2238,20 @@ bot named Proactive. Selecting a bot resumes its single conversation and
 restores its draft. Renaming it updates the display name and its uniqueness
 key. Messages, notes and drafts remain associated with the same bot ID.
 Create another bot to keep a new topic separate.
+
+**Draft a check-in** fills the composer with “Check in with Maya about Atlas”.
+You can edit the request or type “帮我跟进 Atlas，问问 Maya”. Once you submit
+it, Proactive drafts a message in this conversation. It can cite up to three
+current notes from this bot. For example, a note about a delay can prompt
+a question about blockers. The draft leaves the notes out of the message
+and keeps them available as sources for review.
+Only choosing a time on the follow-up offer schedules a reminder.
+
+The offline Apple client uses Swift rules. The phone preview and the connected
+Router share the check-in rules in `phone.js`. Drafting uses the existing
+conversation, citation and follow-up records. It does not start a worker,
+contact the named person or send notes to a model. Sharing notes for a model
+reply still requires a separate one-time confirmation.
 
 Each composer keeps oversized text in the current bot's draft and shows
 how far it exceeds the 4,000 UTF-16 code unit send limit. Sending checks

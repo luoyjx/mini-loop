@@ -368,6 +368,9 @@ public final class BotArchive {
             guard pair.count == 2 else { throw BotError.storage }
             pair[1].sources = response.sources
             switch command {
+            case .checkIn(let draft):
+                try saveBriefSources(for: pair[1])
+                try saveFollowUp(for: pair[1], title: draft.title, due: nil, isBrief: false)
             case .offer(let title):
                 try saveFollowUp(for: pair[1], title: title, due: nil, isBrief: false)
             case .schedule(let title, let due, let isBrief, let ifChanged):
@@ -385,6 +388,9 @@ public final class BotArchive {
 
     private func reply(to text: String, command: FollowUpCommand?, bot id: String, name: String) throws -> Reply {
         switch command {
+        case .checkIn(let draft):
+            let sources = try briefWriter(for: id)(draft.topic).sources
+            return (draft.message(using: sources), false, sources)
         case .offer:
             return ("Want me to remind you to follow up?", false, [])
         case .schedule(let title, let due, let isBrief, let ifChanged):

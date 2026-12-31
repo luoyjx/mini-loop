@@ -643,6 +643,19 @@ func runInterfaceCheck(_ space: BotStore) {
             guard let update = space.messages.last, update.text.contains("Casey owns Atlas."),
                   space.followUps[update.id]?.state == .delivered else { throw BotError.storage }
             print("PASS: reschedule, quiet check, change alert, search preserved while due and jump to delivery")
+            space.closeFind()
+            try space.create("Project check-in")
+            say("记住：Atlas 项目在等待法务确认。")
+            say("帮我跟进 Atlas，问问小陈")
+            guard let response = space.messages.last, response.sources.count == 1,
+                  response.text.contains("之前卡住"), !response.text.contains("法务"),
+                  let offer = space.followUps[response.id], offer.state == .offered,
+                  space.pendingReminders.isEmpty else { throw BotError.storage }
+            try await capture("check-in")
+            space.act(.dismiss, on: offer)
+            guard space.pendingReminders.isEmpty,
+                  space.followUps[response.id]?.state == .dismissed else { throw BotError.storage }
+            print("PASS: cited check-in before opt-in, dismiss without scheduling")
             exit(EXIT_SUCCESS)
         } catch {
             print("Interface check failed: \(error)")

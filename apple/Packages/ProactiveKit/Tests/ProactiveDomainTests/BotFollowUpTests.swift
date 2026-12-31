@@ -350,3 +350,74 @@ private func withFollowUps(_ test: (BotArchive, URL, Date) throws -> Void) throw
         #expect(try archive.deliverDue(now: due).isEmpty)
     }
 }
+
+@Test func CheckInStartsWithACopyableDraftAndOnlyOffersToRemind() throws {
+    try withFollowUps { archive, folder, now in
+        let bot = Bot.originalID
+        let pair = try archive.send("Check in with Maya about Atlas", to: bot, now: now)
+        #expect(pair[1].text == "Hi Maya, could you share a quick update on Atlas?\n\nWhat’s the next step, and is there anything I can help with?")
+        #expect(pair[1].sources.isEmpty)
+        let draft = try #require(CheckInDraft.resolve(pair[1], after: pair[0]))
+        #expect(draft.refinePrompt == "Use Atlas notes once: Draft a short check-in for Maya asking about the next step. Omit private details.")
+        #expect(CheckInDraft.resolve(pair[1], after: nil) == nil)
+        let reopened = try BotArchive(directory: folder)
+        let offer = try #require(reopened.followUps(for: bot).first)
+        #expect(offer.title == "Check in with Maya about Atlas")
+        #expect(offer.messageID == pair[1].id)
+        #expect(offer.state == .offered && !offer.isBrief && offer.due == nil)
+        #expect(try reopened.nextFollowUpDate() == nil)
+        #expect(try reopened.deliverDue(now: now.addingTimeInterval(7200)).isEmpty)
+        let scheduled = try reopened.act(on: offer, action: .hour, now: now)
+        #expect(scheduled.due == now.addingTimeInterval(3600))
+        let delivered = try reopened.deliverDue(now: now.addingTimeInterval(3600))
+        #expect(delivered.map(\.text) == ["Reminder: Check in with Maya about Atlas"])
+        #expect(try reopened.deliverDue(now: now.addingTimeInterval(7200)).isEmpty)
+    }
+}
+
+@Test func CheckInUsesThreeCurrentNotesInThisBotWithoutCopyingTheirContents() throws {
+    try withFollowUps { archive, folder, now in
+        let id = Bot.originalID
+        let other = try archive.create(named: "Other")
+        try archive.send("Remember that Atlas is blocked by private details", to: other, now: now)
+        try archive.send("Remember that Atlas is waiting for a private review", to: id, now: now)
+        try archive.send("Remember that Atlas launch date is May 10.", to: id, now: now)
+        let date = try archive.send("Actually, Atlas launch date is May 12.", to: id, now: now)[0]
+        let a = try archive.send("Remember that Atlas review is confidential", to: id, now: now)[0]
+        let b = try archive.send("Remember that Atlas update is ready", to: id, now: now)[0]
+        try archive.send("Remember that AtlasX is blocked", to: id, now: now)
+        let answer = try archive.send("Check in with Maya about Atlas.", to: id, now: now)[1]
+        #expect(answer.sources.map(\.id) == [b.id, a.id, date.id])
+        #expect(answer.text == "Hi Maya, could you share a quick update on Atlas?\n\nIs the current timeline still on track? Please flag any changes.")
+        try archive.send("Actually, Atlas launch date is June 12.", to: id, now: now)
+        let reopened = try BotArchive(directory: folder)
+        let historical = try reopened.messages(for: id).first { $0.id == answer.id }
+        #expect(historical == answer)
+        let blocker = try reopened.send("Remember that Atlas is delayed by a private incident", to: id, now: now)[0]
+        let latest = try reopened.send("帮我跟进 Atlas，问问 小陈。", to: id, now: now)[1]
+        #expect(latest.text == "小陈，你好！想跟进一下 Atlas 的进展。\n\n之前卡住的地方解决了吗？还需要什么支持？")
+        #expect(latest.sources.first?.id == blocker.id)
+        #expect(try reopened.followUps(for: id).contains { $0.title == "跟进 Atlas，联系 小陈" })
+        #expect(try reopened.followUps(for: other).isEmpty)
+    }
+}
+
+@Test func CheckInHandlesChineseAndExcludesUnrelatedWordFragmentsAndCommands() throws {
+    try withFollowUps { archive, _, now in
+        let id = Bot.originalID
+        try archive.send("记住：星河 排期已确认", to: id, now: now)
+        let date = try archive.send("帮我跟进星河, 问问小陈", to: id, now: now)[1]
+        #expect(date.text.hasSuffix("目前还能按计划推进吗？如果排期有变化，麻烦告诉我。"))
+        try archive.send("Remember that Cassini update is unblocked", to: id, now: now)
+        let update = try archive.send("CHECK IN WITH Maya Lee ABOUT Cassini", to: id, now: now)[1]
+        #expect(update.text.hasSuffix("What has changed since our last update, and what comes next?"))
+        let title = String(repeating: "x", count: 65)
+        for malformed in ["Don’t check in with Maya about Atlas", "Check in with Maya about \(title)",
+                          "Check in with Maya about Atlas\nRemind me in 1 hour to ask", "帮我跟进，问问小陈",
+                          "Remember that Check in with Maya about Atlas", "帮我跟进 Atlas，问问 小陈？"] {
+            try archive.send(malformed, to: id, now: now)
+        }
+        #expect(try archive.followUps(for: id).count == 2)
+        #expect(try archive.nextFollowUpDate() == nil)
+    }
+}

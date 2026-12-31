@@ -1,5 +1,8 @@
 import SwiftUI
 import ProactiveDomain
+#if os(iOS)
+import UIKit
+#endif
 #if os(macOS)
 import AppKit
 
@@ -204,13 +207,13 @@ struct ChatView: View {
 }
 
 private enum Starter: String, CaseIterable {
-    case reminder = "Set a reminder"
+    case checkIn = "Draft a check-in"
     case brief = "Get a brief"
 
-    var icon: String { self == .reminder ? "clock" : "doc.text" }
+    var icon: String { self == .checkIn ? "square.and.pencil" : "doc.text" }
     var example: String {
         switch self {
-        case .reminder: "Remind me in 10 seconds to review the launch brief."
+        case .checkIn: "Check in with Maya about Atlas"
         case .brief: "Brief me on Atlas"
         }
     }
@@ -415,7 +418,8 @@ private struct Timeline: View {
                 }
                 .onChange(of: store.sourceVisit) { previous, visit in
                     guard store.current.id == bot.id, let target = visit ?? previous,
-                          store.expandedSourceID == target.answerID else { return }
+                          store.expandedSourceID == target.answerID ||
+                          store.followUps[target.answerID]?.id == target.sourceID else { return }
                     // Keep the question above the answer, or room for the next message after a note.
                     proxy.scrollTo(visit?.sourceID ?? target.answerID, anchor: UnitPoint(x: 0.5, y: 0.28))
                 }
@@ -501,11 +505,26 @@ private struct ConversationLine: View {
                     .help(prompt)
                 }
                 bubble
+                let checkIn = CheckInDraft.resolve(line, after: previous)
+                if let draft = checkIn {
+                    CheckInActions(line: line, draft: draft)
+                        .padding(.leading, contentInset).padding(.top, 5)
+                }
                 if !line.sources.isEmpty {
                     sourceDisclosure.padding(.leading, contentInset)
                 }
                 if !line.isUser, let item = store.followUps[line.id] {
-                    FollowUpLine(item: item).padding(.leading, contentInset).padding(.top, 5).disabled(store.transmitting || store.readOnly)
+                    if item.messageID != item.id, !item.isBrief,
+                       item.title.hasPrefix("Check in with ") || item.title.hasPrefix("跟进 ") {
+                        Button { store.viewOriginal(for: item) } label: {
+                            Text(item.title.hasPrefix("跟进 ") ? "查看原始消息" : "View original message")
+                                .followUpLabel()
+                        }
+                        .interactive(.pill).padding(.leading, contentInset).padding(.top, 5)
+                    }
+                    FollowUpLine(item: item, checkIn: checkIn)
+                        .padding(.leading, contentInset).padding(.top, 5)
+                        .disabled(store.transmitting || store.readOnly)
                 }
                 ForEach(store.controls[line.id] ?? []) { item in
                     if let card = item.card {
@@ -652,22 +671,124 @@ private struct ConversationLine: View {
     }
 }
 
+private struct CheckInActions: View {
+    @Environment(BotStore.self) private var store
+    @ViewState private var reviewing = false
+    let line: BotMessage
+    let draft: CheckInDraft
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) { buttons }.fixedSize()
+            VStack(alignment: .leading) { buttons }
+        }
+        .sheet(isPresented: $reviewing) {
+            CheckInEditor(original: line.text, chinese: draft.chinese)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button { reviewing = true } label: {
+            Label(draft.chinese ? "编辑与复制" : "Edit & copy", systemImage: "doc.on.doc").followUpLabel()
+        }.interactive(.pill)
+        if store.isConnected, !store.readOnly, store.capabilities.contains("memory"),
+           !line.sources.isEmpty, store.effectiveProvider != "local" {
+            Button {
+                guard store.current.id == line.botID, store.draft.isEmpty, !store.transmitting else { return }
+                store.closeFind()
+                store.updateDraft(draft.refinePrompt, for: line.botID)
+            } label: {
+                Text(draft.chinese ? "用模型重写…" : "Refine with notes…").followUpLabel()
+            }
+            .interactive(.pill)
+            .disabled(!store.draft.isEmpty || store.transmitting)
+            .help("Fill the composer. Send the request to preview the notes before sharing.")
+        }
+    }
+}
+
+/// Edits are transient and never become the chat draft or a task.
+private struct CheckInEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var text: String
+    @ViewState private var copied = false
+    @FocusState private var focused: Bool
+    let chinese: Bool
+
+    init(original: String, chinese: Bool) {
+        self.chinese = chinese
+        _text = ViewState(initialValue: original)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(chinese ? "跟进草稿" : "Check-in draft").font(.title2.bold())
+            TextEditor(text: $text)
+                .accessibilityLabel(chinese ? "跟进草稿" : "Check-in draft")
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 120).padding(8).focused($focused)
+                .background(Color.surface, in: .rect(cornerRadius: Corner.control))
+                .fieldOutline($focused, radius: Corner.control)
+                .onChange(of: text) { copied = false }
+            Text(chinese ? "只复制正文，不会发送。关闭后不保留修改。" :
+                "Copy the text to use elsewhere. Nothing is sent. Closing discards your edits.")
+                .font(.callout).foregroundStyle(Color.muted)
+            HStack {
+                Spacer(minLength: 0)
+                Chip(chinese ? "关闭" : "Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Chip(copied ? (chinese ? "已复制" : "Copied") : (chinese ? "复制" : "Copy"), prominent: true) {
+                    #if os(macOS)
+                    NSPasteboard.general.clearContents()
+                    copied = NSPasteboard.general.setString(text, forType: .string)
+                    #elseif os(iOS)
+                    UIPasteboard.general.string = text
+                    copied = true
+                    #endif
+                }
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(22)
+        .background(Color.paper).foregroundStyle(Color.ink)
+        #if os(macOS)
+        .frame(width: 460, height: 360)
+        #endif
+    }
+}
+
 private struct FollowUpLine: View {
     @Environment(BotStore.self) private var store
     let item: BotFollowUp
+    let checkIn: CheckInDraft?
 
     private var tomorrow: String {
-        guard let zone = store.routerTimeZone, zone != TimeZone.current.identifier else { return "Tomorrow, 9 AM" }
-        return "Tomorrow, 9 AM (Router time)"
+        let remoteZone = store.routerTimeZone.map { $0 != TimeZone.current.identifier } ?? false
+        if checkIn?.chinese == true { return remoteZone ? "明早 9 点（Router 时间）" : "明早 9 点" }
+        return remoteZone ? "Tomorrow, 9 AM (Router time)" : "Tomorrow, 9 AM"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             switch item.state {
             case .offered:
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) { choices }.fixedSize()
-                    VStack(alignment: .leading) { choices }
+                if let checkIn {
+                    Menu {
+                        Button(checkIn.chinese ? "一小时后" : "In 1 hour") { store.act(.hour, on: item) }
+                        Button(tomorrow) { store.act(.tomorrow, on: item) }
+                        Button(checkIn.chinese ? "不用提醒" : "Dismiss") { store.act(.dismiss, on: item) }
+                    } label: {
+                        Label(checkIn.chinese ? "需要稍后提醒吗？" : "Remind me later", systemImage: "clock")
+                            .font(.callout).foregroundStyle(Color.muted)
+                            #if os(iOS)
+                            .frame(minHeight: 44)
+                            #endif
+                    }
+                    .menuStyle(.button).interactive(.link)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) { choices }.fixedSize()
+                        VStack(alignment: .leading) { choices }
+                    }
                 }
             case .scheduled:
                 if let due = item.due {
@@ -774,7 +895,8 @@ private struct Composer: View {
     private var shortcuts: some View {
         Menu {
             Section("Try a message") {
-                Button("Set a reminder") { insert(Starter.reminder.example) }
+                Button(Starter.checkIn.rawValue) { insert(Starter.checkIn.example) }
+                Button("Set a reminder") { insert("Remind me in 10 seconds to review the launch brief.") }
                 Button("Suggest a follow-up") { insert("I’m waiting for Legal to approve the Atlas brief.") }
                 Button("Get a project brief") { insert(Starter.brief.example) }
                 Button("Check for changes") { insert("Brief me on Atlas in 10 seconds if anything changes") }
@@ -785,7 +907,7 @@ private struct Composer: View {
                     if store.capabilities.contains("routines") { routines }
                     if store.capabilities.contains("memory") { memory }
                     if store.effectiveProvider != "local" {
-                        Button("Draft a check-in") { insert("Draft a short launch date check-in for Maya.") }
+                        Button("Ask the model for a draft") { insert("Draft a short launch date check-in for Maya.") }
                     }
                     Button("What can you do?") { insert("What can you do?") }
                     Button("Delegate a brief") { insert("Prepare a brief on Atlas") }

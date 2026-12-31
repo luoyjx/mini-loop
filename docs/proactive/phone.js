@@ -271,6 +271,32 @@ function briefWriter(bot, at) {
   };
 }
 
+// This intent only prepares text. It never dispatches work or contacts the person.
+function checkInRequest(text) {
+  const en = text.match(/^check in with ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) about ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?$/iu);
+  const zh = text.match(/^帮我跟进 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) *[，,] *问问 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?$/u);
+  if (!en && !zh) return null;
+  const person = (en ? en[1] : zh[2]).trim();
+  const topic = (en ? en[2] : zh[1]).trim();
+  return {person, topic, zh:!!zh, title:zh ? '跟进 ' + topic + '，联系 ' + person : 'Check in with ' + person + ' about ' + topic};
+}
+
+// Keep raw notes in the source disclosure. No private sentence is spliced into the draft.
+function checkInDraft(request, notes) {
+  const {zh, person, topic} = request;
+  const context = notes.map(n => n.text).join('\n');
+  const lead = zh ? person + '，你好！想跟进一下 ' + topic + ' 的进展。' :
+    'Hi ' + person + ', could you share a quick update on ' + topic + '?';
+  const ask = /\b(?:blocked|blocker|waiting|pending|delayed)\b|卡住|阻塞|等待|延期/i.test(context)
+    ? (zh ? '之前卡住的地方解决了吗？还需要什么支持？' : 'Is anything still blocking progress? What would help move it forward?')
+    : /\b(?:date|deadline|due|schedule)\b|日期|截止|排期/i.test(context)
+      ? (zh ? '目前还能按计划推进吗？如果排期有变化，麻烦告诉我。' : 'Is the current timeline still on track? Please flag any changes.')
+      : notes.length
+        ? (zh ? '上次同步后有什么变化？接下来打算怎么推进？' : 'What has changed since our last update, and what comes next?')
+        : (zh ? '下一步准备怎么做？有需要我配合的地方吗？' : 'What’s the next step, and is there anything I can help with?');
+  return lead + '\n\n' + ask;
+}
+
 // Called only on a new submission, before appending either message of the pair.
 // Loading old chat, seeing a note or posting a reminder never executes commands.
 function followUpReply(bot, text, at) {
@@ -312,6 +338,12 @@ function followUpReply(bot, text, at) {
       if (due !== null) return save(topic, due, true, !!brief[4]);
     }
     return respond('No brief scheduled. Try “Brief me on Atlas” or “Brief me on Atlas in 5 minutes.”');
+  }
+  const request = checkInRequest(text);
+  if (request) {
+    const notes = currentNotes(bot, request.topic).slice(0, 3);
+    const offer = save(request.title, null, false);
+    return {...offer, text:checkInDraft(request, notes), briefSources:notes.map(n => n.index)};
   }
   const waiting = text.match(/^i['’]m waiting for ([\p{L}\p{N}][\p{L}\p{N} '&’\-]*)\.?$/iu);
   if (waiting && !/\b(no|not|never|nothing|nobody|without|but|unless|except)\b|n['’]t\b/i.test(waiting[1])) {
@@ -955,6 +987,7 @@ function mountPhone(router) {
   const quickButtons = quickStarts.querySelectorAll('[data-example]');
   const newTask = quickStarts.querySelector('#task-open');
   const remoteComputer = quickStarts.querySelector('#computer-open');
+  const checkInSheet = $('#checkin-sheet');
   const taskDialog = $('#task-sheet');
   const computerDialog = $('#computer-sheet');
   const arrived = new Set();
@@ -1120,6 +1153,7 @@ function mountPhone(router) {
     $('[data-go="rename"]').title = readOnly ? '' : 'Rename bot';
     document.body.classList.toggle('read-only', readOnly);
     if (readOnly) {
+      if (checkInSheet.open) checkInSheet.close();
       if (modelDialog.open) modelDialog.close();
       if (sheet.open) sheet.close();
       starter.querySelector('option[value="models"]')?.remove();
@@ -1135,6 +1169,7 @@ function mountPhone(router) {
     const updated = selected(next);
     const oldCount = bot.messages.length;
     if (updated.messages.length < oldCount) throw new Error('Can’t verify the latest messages.');
+    const modelChanged = canRefine(state, bot) !== canRefine(next, updated);
     const controlsChanged = JSON.stringify([bot.followUps, bot.controls, state.sources, state.execution, state.access]) !==
       JSON.stringify([updated.followUps, updated.controls, next.sources, next.execution, next.access]);
     const renamed = bot.name !== updated.name;
@@ -1167,6 +1202,11 @@ function mountPhone(router) {
         resizeField();
       }
       if (renamed) updateIdentity(bot);
+      if (modelChanged) for (const el of stream.querySelectorAll('.draft-actions')) {
+        const index = Number(el.dataset.index);
+        const request = checkInAt(bot, index);
+        if (request) el.replaceWith(draftActions(bot, index, request));
+      }
       if (messages.length > oldCount || controlsChanged) syncControls(messages.length > oldCount);
     }
     if (sheet.open) validateName();
@@ -1396,9 +1436,94 @@ function mountPhone(router) {
     } catch { return followUpTime(at) + ' · Device time'; }
   }
 
+  // Edits are local to the review sheet. Never write a private edit to the transcript.
+  function reviewDraft(message, zh) {
+    const body = $('#checkin-body'), copy = $('#checkin-copy'), status = $('#checkin-status');
+    const label = zh ? '复制' : 'Copy';
+    $('#checkin-title').textContent = zh ? '跟进草稿' : 'Check-in draft';
+    $('#checkin-close').textContent = zh ? '关闭' : 'Close';
+    $('#checkin-hint').textContent = zh ? '只复制正文，不会发送。关闭后不保留修改。' :
+      'Copy the text to use elsewhere. Nothing is sent. Closing discards your edits.';
+    body.value = message.text;
+    body.oninput = () => {
+      copy.textContent = label;
+      status.textContent = '';
+      copy.disabled = !body.value.trim();
+    };
+    body.oninput();
+    copy.onclick = async () => {
+      const value = body.value;
+      try {
+        await navigator.clipboard.writeText(value);
+        if (checkInSheet.open && value === body.value) status.textContent = zh ? '已复制草稿' : 'Draft copied';
+      } catch {
+        if (!checkInSheet.open || value !== body.value) return;
+        body.focus();
+        body.select();
+        status.textContent = zh ? '已选中，请手动复制。' : 'Text selected. Copy it manually.';
+      }
+    };
+    $('#checkin-close').onclick = () => checkInSheet.close();
+    checkInSheet.onclose = () => { body.value = ''; copy.onclick = null; };
+    checkInSheet.showModal();
+    $('#checkin-title').focus();
+  }
+
+  // Resolve the original turn by its stable offer ID, even after a snooze or delivery.
+  function checkInAt(bot, index) {
+    const message = bot.messages[index], request = bot.messages[index - 1];
+    if (request?.role !== 'user' || message?.role !== 'bot' || !Array.isArray(message.briefSources)) return null;
+    return checkInRequest(request.text);
+  }
+
+  function canRefine(workspace, bot) {
+    return !!(router && workspace.access !== 'read' && workspace.capabilities?.includes('memory') &&
+      phoneRouter.effectiveProvider(workspace.models, bot.provider) !== 'local');
+  }
+
+  function draftActions(bot, index, request) {
+    const message = bot.messages[index], box = element('div', 'draft-actions');
+    box.dataset.index = index;
+    const review = element('button', '', request.zh ? '编辑与复制' : 'Edit & copy');
+    review.type = 'button';
+    review.setAttribute('aria-haspopup', 'dialog');
+    review.onclick = () => reviewDraft(message, request.zh);
+    box.append(review);
+    if (state.access === 'read') return box;
+
+    // This just fills the composer. An explicit user send opens the usual
+    // scoped preview. Only the existing one-time grant can call the model.
+    if (message.briefSources.length && canRefine(state, bot)) {
+      const refine = element('button', '', request.zh ? '用模型重写…' : 'Refine with notes…');
+      refine.type = 'button';
+      refine.className = 'refine';
+      refine.disabled = !!field.value || field.readOnly;
+      refine.title = request.zh ? '先预览要分享的笔记，确认后再交给模型。' : 'Preview which notes to share before asking the model.';
+      refine.onclick = () => {
+        if (selected(state).id !== bot.id) return;
+        if (field.value || field.readOnly || composer.hasAttribute('aria-busy')) {
+          field.focus();
+          return;
+        }
+        const goal = request.zh ? '帮我给' + request.person + '起草一条简短的中文跟进消息，询问下一步。不要透露内部细节。' :
+          'Draft a short check-in for ' + request.person + ' asking about the next step. Omit private details.';
+        prefill('router:Use ' + request.topic + ' notes once: ' + goal);
+      };
+      box.append(refine);
+    }
+    return box;
+  }
+
   function followUpLine(item) {
     const box = element('div', 'follow-up');
     box.dataset.index = item.messageID;
+    const bot = selected(state), checkIn = checkInAt(bot, item.id);
+    if (checkIn && item.messageID !== item.id) {
+      const original = element('button', '', checkIn.zh ? '查看原稿' : 'Review original draft');
+      original.type = 'button';
+      original.onclick = () => reviewDraft(bot.messages[item.id], checkIn.zh);
+      box.append(original);
+    }
     const tomorrow = router ? 'Tomorrow, 9 AM (Router time)' : 'Tomorrow, 9 AM';
     const status = {unchanged:'Checked · No changes', dismissed:'No reminder set', canceled:'Canceled', done:'Done'}[item.state];
     if (status) box.append(element('small', '', status));
@@ -1426,13 +1551,22 @@ function mountPhone(router) {
       box.querySelector('.move')?.remove();
       return box;
     }
+    let target = box;
+    if (checkIn && item.state === 'offered') {
+      const details = element('details', 'optional-timing');
+      const summary = element('summary', '', checkIn.zh ? '需要稍后提醒吗？' : 'Remind me later');
+      target = element('div', '');
+      details.append(summary, target);
+      box.append(details);
+      if (checkIn.zh) actions.offered = [['hour','1 小时后'],['tomorrow',router ? '明早 9 点（Router 时间）' : '明早 9 点'],['dismiss','不用提醒']];
+    }
     for (const [key, label] of actions[item.state] ?? []) {
       const button = element('button', '', label);
       button.dataset.followUp = key;
       button.type = 'button';
       button.setAttribute('aria-label', label + ' · ' + item.title);
       button.addEventListener('click', () => act(item, key));
-      box.append(button);
+      target.append(button);
     }
     return box;
   }
@@ -1650,6 +1784,9 @@ function mountPhone(router) {
 
   function updateStarterState() {
     examples.disabled = field.readOnly || !!field.value;
+    if (router) for (const button of stream.querySelectorAll('.draft-actions .refine')) {
+      button.disabled = examples.disabled || composer.hasAttribute('aria-busy');
+    }
     starter.disabled = !router && examples.disabled && !starter.querySelector('.pending');
     if (quickStarts.isConnected) {
       const blocked = examples.disabled || composer.hasAttribute('aria-busy');
@@ -1761,6 +1898,7 @@ function mountPhone(router) {
   function prefill(command) {
     if (listing || sheet.open || modelDialog.open || field.readOnly || field.value || composer.hasAttribute('aria-busy')) return;
     const template = router && command.startsWith('router:') ? command.slice(7) : {
+      checkin:'Check in with Maya about Atlas',
       remind:'Remind me in 10 seconds to review the launch brief.',
       offer:'I’m waiting for Legal to approve the Atlas brief.',
       brief:'Brief me on Atlas',
@@ -1883,6 +2021,8 @@ function mountPhone(router) {
         box.dataset.index = i;
         fragment.append(box);
       }
+      const checkIn = checkInAt(bot, i);
+      if (checkIn) fragment.append(draftActions(bot, i, checkIn));
       if (items.has(i)) fragment.append(followUpLine(items.get(i)));
       for (const item of controls.get(i) ?? []) fragment.append(routerControl(item, bot.id));
       if (results.has(i)) fragment.append(resultLink(results.get(i), bot.id));
@@ -2183,7 +2323,7 @@ function mountPhone(router) {
     }
   });
   document.addEventListener('keydown', event => {
-    if (listing || sheet.open || modelDialog.open || taskDialog.open || computerDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (listing || sheet.open || modelDialog.open || checkInSheet.open || taskDialog.open || computerDialog.open || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       openFind();

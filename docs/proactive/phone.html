@@ -68,9 +68,10 @@
       <form id="composer">
         <div class="shortcuts">
           <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-          <select id="starter" aria-label="Reminders and briefs" title="Reminders and briefs">
-            <option value="" disabled selected>Reminders and briefs</option>
+          <select id="starter" aria-label="Start work or follow up" title="Start work or follow up">
+            <option value="" disabled selected>Start work or follow up</option>
             <optgroup label="Try a message">
+              <option value="checkin">Draft a check-in</option>
               <option value="remind">Set a reminder</option>
               <option value="offer">Suggest a follow-up</option>
               <option value="brief">Get a project brief</option>
@@ -89,9 +90,9 @@
   </div>
   <template id="quick-starts">
     <div class="quick-starts" role="group" aria-label="Start a message">
-      <button type="button" data-example="remind">
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-        Set a reminder
+      <button type="button" data-example="checkin">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M9 15l1-4 9-9 3 3-9 9-4 1z"/></svg>
+        Draft a check-in
       </button>
       <button type="button" data-example="brief">
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/></svg>
@@ -142,6 +143,16 @@
       </section>
       <p id="model-setup">Manage API keys and spending limits on the Mac running this Router.</p>
     </form>
+  </dialog>
+  <dialog id="checkin-sheet" aria-labelledby="checkin-title">
+    <div class="bar">
+      <button type="button" id="checkin-close">Close</button>
+      <h2 id="checkin-title" tabindex="-1">Check-in draft</h2>
+      <button type="button" id="checkin-copy">Copy</button>
+    </div>
+    <textarea id="checkin-body" aria-labelledby="checkin-title" rows="6" dir="auto" autocomplete="off"></textarea>
+    <p id="checkin-hint"></p>
+    <p id="checkin-status" role="status"></p>
   </dialog>
   <dialog id="task-sheet" aria-labelledby="task-title">
     <div class="bar">

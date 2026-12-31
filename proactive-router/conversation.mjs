@@ -295,8 +295,8 @@ function turn(state, bot, cmd, at, models) {
       post(state, bot, bot.jobs.slice(-10).reverse().map(j => '• ' + j.topic + ' · ' + j.state).join('\n') ||
         'No briefs requested in this chat.', at)
     } else {
-      post(state, bot, 'I can remember project notes, set reminders, watch a read-only source or delegate a brief. ' +
-        'Try “Remember that Maya owns Atlas.” Then send “Prepare a brief on Atlas.” ' +
+      post(state, bot, 'I can draft a check-in, prepare a brief, watch a source or remind you later. ' +
+        'Try “Check in with Maya about Atlas.” I’ll draft a message here. Nothing goes to Maya. ' +
         'Try “What do you remember?” or “Send me a morning brief every weekday at 8 AM.” ' +
         'Ask “What are you watching?” to see available sources. I use ' + timeZone + ' for reminders.', at)
     }

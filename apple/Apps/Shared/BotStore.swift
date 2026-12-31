@@ -349,6 +349,16 @@ final class BotStore {
         } catch { notify("Couldn’t open the original message.", warning: true) }
     }
 
+    func viewOriginal(for item: BotFollowUp) {
+        guard item.botID == current.id, followUps[item.messageID] == item,
+              item.id != item.messageID else { return }
+        do {
+            try reveal(item.id)
+            closeFind()
+            sourceVisit = SourceVisit(sourceID: item.id, answerID: item.messageID)
+        } catch { notify("Couldn’t open the original message.", warning: true) }
+    }
+
     func backToAnswer(_ visit: SourceVisit) {
         guard sourceVisit == visit else { return }
         do {

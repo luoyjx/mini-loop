@@ -47,6 +47,7 @@ public struct BotFollowUp: Identifiable, Equatable, Sendable {
 /// bot replies and previously saved text never run through this interpreter.
 enum FollowUpCommand {
     case offer(String)
+    case checkIn(CheckInDraft)
     case schedule(title: String, due: Date, isBrief: Bool, ifChanged: Bool = false)
     case brief(String)
     case list
@@ -62,6 +63,9 @@ enum FollowUpCommand {
 
     static func parse(_ text: String, now: Date) -> Self? {
         let lower = text.lowercased()
+        if let draft = CheckInDraft.parse(text) {
+            return .checkIn(draft)
+        }
         if ["what are my reminders?", "what are my reminders", "list reminders", "list reminders."].contains(lower) {
             return .list
         }
@@ -132,5 +136,70 @@ enum FollowUpCommand {
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "MMM d, yyyy 'at' h:mm:ss a"
         return format.string(from: date)
+    }
+}
+
+/// A local drafting request has no send authority. It only offers a follow-up.
+public struct CheckInDraft {
+    let recipient: String
+    let topic: String
+    public let chinese: Bool
+
+    static func parse(_ text: String) -> Self? {
+        guard text.lowercased().hasPrefix("check in with ") || text.hasPrefix("帮我跟进") else { return nil }
+        if let parts = text.wholeMatch(of: #/(?i)check in with ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) about ([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?/#) {
+            return Self(recipient: parts.1.trimmingCharacters(in: .whitespaces),
+                        topic: parts.2.trimmingCharacters(in: .whitespaces), chinese: false)
+        }
+        if let parts = text.wholeMatch(of: #/帮我跟进 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63}?) *[，,] *问问 *([\p{L}\p{N}][\p{L}\p{N} '&’_-]{0,63})[.。]?/#) {
+            return Self(recipient: parts.2.trimmingCharacters(in: .whitespaces),
+                        topic: parts.1.trimmingCharacters(in: .whitespaces), chinese: true)
+        }
+        return nil
+    }
+
+    var title: String {
+        chinese ? "跟进 \(topic)，联系 \(recipient)" : "Check in with \(recipient) about \(topic)"
+    }
+
+    /// Identify the original reply without adding flags to stored messages.
+    public static func resolve(_ line: BotMessage, after prompt: BotMessage?) -> Self? {
+        guard !line.isUser, let prompt, prompt.isUser, prompt.botID == line.botID,
+              prompt.id < line.id, let draft = parse(prompt.text),
+              line.text.hasPrefix(draft.opening + "\n\n") else { return nil }
+        return draft
+    }
+
+    /// The editor receives a request for the Router's normal one-time preview.
+    /// No notes or edits from the private copy sheet are included.
+    public var refinePrompt: String {
+        let goal = chinese ? "帮我给\(recipient)起草一条简短的中文跟进消息，询问下一步。不要透露内部细节。"
+            : "Draft a short check-in for \(recipient) asking about the next step. Omit private details."
+        return "Use \(topic) notes once: \(goal)"
+    }
+
+    private var opening: String {
+        chinese ? "\(recipient)，你好！想跟进一下 \(topic) 的进展。"
+            : "Hi \(recipient), could you share a quick update on \(topic)?"
+    }
+
+    // Sources stay separate from the copyable draft. Only the question varies.
+    func message(using sources: [BotMessage.Source]) -> String {
+        let notes = sources.map(\.text).joined(separator: "\n")
+        let question: String
+        if notes.contains(#/(?i)\b(?:blocked|blocker|waiting|pending|delayed)\b|卡住|阻塞|等待|延期/#) {
+            question = chinese ? "之前卡住的地方解决了吗？还需要什么支持？"
+                : "Is anything still blocking progress? What would help move it forward?"
+        } else if notes.contains(#/(?i)\b(?:date|deadline|due|schedule)\b|日期|截止|排期/#) {
+            question = chinese ? "目前还能按计划推进吗？如果排期有变化，麻烦告诉我。"
+                : "Is the current timeline still on track? Please flag any changes."
+        } else if !sources.isEmpty {
+            question = chinese ? "上次同步后有什么变化？接下来打算怎么推进？"
+                : "What has changed since our last update, and what comes next?"
+        } else {
+            question = chinese ? "下一步准备怎么做？有需要我配合的地方吗？"
+                : "What’s the next step, and is there anything I can help with?"
+        }
+        return opening + "\n\n" + question
     }
 }

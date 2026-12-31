@@ -8,7 +8,13 @@ The Mac and iPhone clients open the last bot you used. Every bot has one continu
 
 Open the [design guide](../docs/proactive/design.html) in a browser to switch themes, copy a swatch or try the sample composer. Its examples stay on the page. The app itself follows the system appearance. Indigo marks primary actions and focus, a light tint separates your messages, and the bot replies directly on the page. A selection bar identifies the current bot. Changing a bot’s name updates its initials and keeps its color.
 
-On the welcome screen, **Set a reminder** and **Get a brief** put editable examples in the message field. Review the draft and send it when ready. The clock menu keeps the same shortcuts available after the first message. A starter cannot replace a draft. See [comparisons and checks](../docs/audits/proactive-style-2026-12-31.md).
+On the welcome screen, **Draft a check-in** and **Get a brief** put editable examples in the message field. Review the draft and send it when ready. The clock menu keeps the same shortcuts available after the first message. A starter cannot replace a draft. See [comparisons and checks](../docs/audits/proactive-style-2026-12-31.md).
+
+## Draft a check-in
+
+Try “Remember that Atlas is waiting for a review.” Then send “Check in with Maya about Atlas”. In Chinese, try “帮我跟进 Atlas，问问小陈”. Proactive uses up to three current notes in this bot to choose a question. Review the sources and choose **Edit & copy**. Edits are temporary. Expand **Remind me later** only if you want to revisit the draft. Nobody is contacted.
+
+With a connected model and matching notes, **Refine with notes…** fills the composer with a separate request. Review the exact notes before choosing **Send once**. This step shares the approved input with the model provider. It does not deliver the message to your colleague.
 
 ## Connect to the Router
 
